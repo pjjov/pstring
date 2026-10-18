@@ -48,7 +48,6 @@ install_man(
     'docs/manual/pstring-search.3',
     'docs/manual/pstring-transform.3',
     'docs/manual/pstring-wordexp.3',
-    'docs/manual/pstring.3',
 )
 
 if not meson.is_subproject()

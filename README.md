@@ -57,7 +57,6 @@ String functions are grouped in separate header files, each documented below.
 ## Documentation
 
 Reference documentation for each module (manual pages are in `docs/manual`):
-- [Common string operations](./docs/reference/pstring.md)
 - [Core types and functions](./docs/reference/pstring-core.md)
 - [Searching](./docs/reference/pstring-search.md)
 - [Transformations](./docs/reference/pstring-transform.md)
