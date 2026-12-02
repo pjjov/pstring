@@ -6,17 +6,17 @@
 */
 
 #include <limits.h>
-#include <pf_assert.h>
-#include <pf_test.h>
+#include <cpolyfill/assert.h>
+#include <cpolyfill/test.h>
 
 #include <pstring/encoding.h>
 #include <pstring/pstring.h>
 
 #define TEST_ENCODING(fn, from, to)                      \
     pstr__setlen(&dst, 0);                               \
-    pf_assert_ok(fn(&dst, &PSTRWRAP(from)));             \
-    pf_assert(pstrlen(&dst) == sizeof(to) - 1);          \
-    pf_assert_memcmp(pstrbuf(&dst), to, sizeof(to) - 1);
+    PF_ASSERT_ALWAYS_EQ(fn(&dst, &PSTRWRAP(from)), 0);             \
+    PF_ASSERT_ALWAYS(pstrlen(&dst) == sizeof(to) - 1);          \
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&dst), to, sizeof(to) - 1);
 
 int test_encoding_hex(int seed, int rep) {
     pstring_t dst = { 0 };
@@ -26,9 +26,9 @@ int test_encoding_hex(int seed, int rep) {
     TEST_ENCODING(pstrenc_hex, "", "");
     TEST_ENCODING(pstrdec_hex, "", "");
 
-    pf_assert(PSTRING_EDECODE == pstrdec_hex(&dst, &PSTRWRAP("ABCDE")));
-    pf_assert(PSTRING_EINVAL == pstrenc_hex(NULL, NULL));
-    pf_assert(PSTRING_EINVAL == pstrdec_hex(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_hex(&dst, &PSTRWRAP("ABCDE")));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrenc_hex(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrdec_hex(NULL, NULL));
 
     pstrfree(&dst);
     return 0;
@@ -46,9 +46,9 @@ int test_encoding_url(int seed, int rep) {
     TEST_ENCODING(pstrdec_url, "%20", " ");
     TEST_ENCODING(pstrdec_url, "", "");
 
-    pf_assert(PSTRING_EDECODE == pstrdec_url(&dst, &PSTRWRAP("%ZY")));
-    pf_assert(PSTRING_EINVAL == pstrenc_url(NULL, NULL));
-    pf_assert(PSTRING_EINVAL == pstrdec_url(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_url(&dst, &PSTRWRAP("%ZY")));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrenc_url(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrdec_url(NULL, NULL));
 
     pstrfree(&dst);
     return 0;
@@ -71,14 +71,14 @@ int test_encoding_base64(int seed, int rep) {
     TEST_ENCODING(pstrenc_base64url, "", "");
     TEST_ENCODING(pstrdec_base64url, "", "");
 
-    pf_assert(PSTRING_EINVAL == pstrenc_base64(NULL, NULL));
-    pf_assert(PSTRING_EINVAL == pstrdec_base64(NULL, NULL));
-    pf_assert(PSTRING_EINVAL == pstrenc_base64url(NULL, NULL));
-    pf_assert(PSTRING_EINVAL == pstrdec_base64url(NULL, NULL));
-    pf_assert(PSTRING_EINVAL == pstrenc_base64table(NULL, NULL, NULL));
-    pf_assert(PSTRING_EINVAL == pstrdec_base64table(NULL, NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrenc_base64(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrdec_base64(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrenc_base64url(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrdec_base64url(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrenc_base64table(NULL, NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrdec_base64table(NULL, NULL, NULL));
 
-    pf_assert(
+    PF_ASSERT_ALWAYS(
         PSTRING_EINVAL
         == pstrenc_base64table(&PSTRWRAP(""), &PSTRWRAP(""), &PSTRWRAP(""))
     );
@@ -106,23 +106,23 @@ int test_encoding_cstring(int seed, int rep) {
     TEST_ENCODING(pstrdec_cstring, "\\U00101234", "\U00101234");
     TEST_ENCODING(pstrdec_cstring, "", "");
 
-    pf_assert(PSTRING_EINVAL == pstrenc_cstring(NULL, NULL));
-    pf_assert(PSTRING_EINVAL == pstrdec_cstring(NULL, NULL));
-    pf_assert(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\xaaa")));
-    pf_assert(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\xz")));
-    pf_assert(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\x")));
-    pf_assert(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u")));
-    pf_assert(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\U")));
-    pf_assert(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u123z")));
-    pf_assert(
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrenc_cstring(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrdec_cstring(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\xaaa")));
+    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\xz")));
+    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\x")));
+    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u")));
+    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\U")));
+    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u123z")));
+    PF_ASSERT_ALWAYS(
         PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\U1234567"))
     );
-    pf_assert(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\uD800")));
-    pf_assert(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\uDFFF")));
-    pf_assert(
+    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\uD800")));
+    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\uDFFF")));
+    PF_ASSERT_ALWAYS(
         PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\U00110000"))
     );
-    pf_assert(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u09F")));
+    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u09F")));
 
     pstrfree(&dst);
     return 0;
@@ -135,21 +135,21 @@ int test_encoding_utf8(int seed, int rep) {
     };
 
     const char result[] = "\u0024\u0040\u0060\u1234\U0010FFFF";
-    pf_assert_ok(pstrenc_utf8(&dst, src, 5));
-    pf_assert(pstrlen(&dst) == sizeof(result) - 1);
-    pf_assert_memcmp(pstrbuf(&dst), result, sizeof(result) - 1);
+    PF_ASSERT_ALWAYS_EQ(pstrenc_utf8(&dst, src, 5), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&dst) == sizeof(result) - 1);
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&dst), result, sizeof(result) - 1);
 
 #define TEST_ENC_UTF8(value, str)                          \
     code = (value);                                        \
     pstr__setlen(&dst, 0);                                 \
-    pf_assert_ok(pstrenc_utf8(&dst, &code, 1));            \
-    pf_assert(pstrlen(&dst) == sizeof(str) - 1);           \
-    pf_assert_memcmp(pstrbuf(&dst), str, sizeof(str) - 1);
+    PF_ASSERT_ALWAYS_EQ(pstrenc_utf8(&dst, &code, 1), 0);            \
+    PF_ASSERT_ALWAYS(pstrlen(&dst) == sizeof(str) - 1);           \
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&dst), str, sizeof(str) - 1);
 
 #define TEST_DEC_UTF8(str, value)                               \
-    pf_assert_ok(pstrdec_utf8(&code, &length, &PSTRWRAP(str))); \
-    pf_assert(length == 1);                                     \
-    pf_assert(code == (value))
+    PF_ASSERT_ALWAYS_EQ(pstrdec_utf8(&code, &length, &PSTRWRAP(str)), 0); \
+    PF_ASSERT_ALWAYS(length == 1);                                     \
+    PF_ASSERT_ALWAYS(code == (value))
 
     size_t length = 1;
     uint32_t code;

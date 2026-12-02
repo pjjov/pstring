@@ -71,14 +71,14 @@ EINVAL, ENOMEM, EIO.
 .SS pf_stream_pstring
 .PP
 Initializes a stream that will read and write to the buffer
-of \fBstr\fR, expanding it if needed. \fBstr\fR will NOT be freed by
-the stream when closing.
+of \fBstr\fR, expanding it if needed. The stream must be released with
+\fBpf_stream_close\fR, which does NOT free \fBstr\fR.
 .PP
 Stream cursor will be at the end of the string.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, EIO.
+EINVAL, ENOMEM.
 .SS pf_stream_putp
 .PP
 Writes a \fBpstring_t\fR to \fBstream\fR.

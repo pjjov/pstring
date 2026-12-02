@@ -21,8 +21,8 @@
 #include <pstring/core.h>
 #include <pstring/search.h>
 
-#include <pf_bitwise.h>
-#include <pf_macro.h>
+#include <cpolyfill/bitwise.h>
+#include <cpolyfill/macro.h>
 
 #include <stdint.h>
 #include <string.h>
@@ -184,13 +184,13 @@ static struct {
 };
 
 #ifdef PSTRING_DETECT
-    #include <pf_cpuinfo.h>
+    #include <cpolyfill/cpuid.h>
 #endif
 
 void pstrdetect(void) {
 #ifdef PSTRING_DETECT
     #ifdef PSTRING_SSE
-    if (PF_HAS_SSE) {
+    if (pf_cpu_has(PF_CPU_SSE2)) {
         g_impl.size = 16;
         g_impl.match_chr = &pstr__match_chr_sse;
         g_impl.compare = &pstr__compare_sse;
@@ -200,7 +200,7 @@ void pstrdetect(void) {
     }
     #endif
     #ifdef PSTRING_AVX
-    if (PF_HAS_AVX) {
+    if (pf_cpu_has(PF_CPU_AVX2)) {
         g_impl.size = 32;
         g_impl.match_set = &pstr__match_set_avx;
         g_impl.match_chr = &pstr__match_chr_avx;

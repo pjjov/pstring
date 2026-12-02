@@ -81,14 +81,14 @@ int pf_stream_pstring(pf_stream_t *out, pstring_t *str);
 ```
 
 Initializes a stream that will read and write to the buffer
-of `str`, expanding it if needed. `str` will NOT be freed by
-the stream when closing.
+of `str`, expanding it if needed. The stream must be released with
+`pf_stream_close`, which does NOT free `str`.
 
 Stream cursor will be at the end of the string.
 
 **Errors**
 
-EINVAL, EIO.
+EINVAL, ENOMEM.
 
 <a id="pf_stream_putp"></a>
 

@@ -23,56 +23,42 @@
    Define PSTREXPR_SINGLE_THREADED to drop all locking.
 */
 
-#define PF_ARRAY_USE_ALLOCATOR_T
-#define PF_ARRAY_DEFAULT_ALLOCATOR (&standard_allocator)
-#include <pf_array.h>
+#define PSTR_ARRAY_DEFAULT_ALLOCATOR (&standard_allocator)
+#include "array.h"
 
 #ifndef PSTREXPR_SINGLE_THREADED
-    #include <pf_threads.h>
-
-    /* pf_atomic.h is only usable through its C11 and GNU C branches, as its
-       mutex-based one fails to compile (cpolyfill 1.6.1). Where neither
-       applies, reference counts are guarded by the mutex below instead. */
-    #if !defined(PF_ATOMIC_NONE)                                      \
-        && ((defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L \
-             && !defined(__STDC_NO_ATOMICS__))                        \
-            || defined(__GNUC__))
-        #include <pf_atomic.h>
-    #endif
+    #include <cpolyfill/atomic.h>
+    #include <cpolyfill/threads.h>
 #endif
 
-#if defined(PSTREXPR_SINGLE_THREADED) || defined(PF_THREADS_NONE)
-    #define PSTREXPR_NO_LOCKS
-#endif
-
-#ifdef PSTREXPR_NO_LOCKS
+#ifdef PSTREXPR_SINGLE_THREADED
 
 static void pat_lock(void) { }
 static void pat_unlock(void) { }
 
 #else
 
-static once_flag pat_once = ONCE_FLAG_INIT;
-static mtx_t pat_mutex;
+static pf_once_flag pat_once = PF_ONCE_FLAG_INIT;
+static pf_mtx_t pat_mutex;
 
-static void pat_setup(void) { mtx_init(&pat_mutex, mtx_plain); }
+static void pat_setup(void) { pf_mtx_init(&pat_mutex, pf_mtx_plain); }
 
 static void pat_lock(void) {
-    call_once(&pat_once, pat_setup);
-    mtx_lock(&pat_mutex);
+    pf_call_once(&pat_once, pat_setup);
+    pf_mtx_lock(&pat_mutex);
 }
 
-static void pat_unlock(void) { mtx_unlock(&pat_mutex); }
+static void pat_unlock(void) { pf_mtx_unlock(&pat_mutex); }
 
 #endif
 
-#if defined(PF_ATOMIC_STD) || defined(PF_ATOMIC_GNUC)
+#if !defined(PSTREXPR_SINGLE_THREADED) && PF_HAS_ATOMICS
 
-typedef atomic_size_t pat_refs_t;
+typedef PF_ATOMIC(size_t) pat_refs_t;
 
-    #define REFS_INIT(r, v) atomic_init(&(r), (v))
-    #define REFS_INC(r) ((void)atomic_fetch_add(&(r), 1))
-    #define REFS_DEC(r) (atomic_fetch_sub(&(r), 1) == 1)
+    #define REFS_INIT(r, v) PF_ATOMIC_INIT(&(r), (v))
+    #define REFS_INC(r) ((void)PF_ATOMIC_FETCH_ADD(&(r), 1))
+    #define REFS_DEC(r) (PF_ATOMIC_FETCH_SUB(&(r), 1) == 1)
 
 #else
 
@@ -137,7 +123,7 @@ typedef struct engine_t {
 } engine_t;
 
 /* Starts empty, ready to grow with the standard allocator. */
-static PF_ARRAY(engine_t) registry = { .base = {
+static PSTR_ARRAY(engine_t) registry = { .base = {
                                            .alloc = &standard_allocator } };
 
 /** Wraps `prefix` in `out` if it's a valid engine name. */
@@ -152,8 +138,8 @@ static int pat_prefix(pstring_t *out, const char *prefix) {
 
 /** The caller must hold the lock. */
 static engine_t *engine_find(const pstring_t *prefix) {
-    for (size_t i = 0; i < PF_ARRAY_LEN(&registry); i++) {
-        engine_t *engine = PF_ARRAY_GET(&registry, i);
+    for (size_t i = 0; i < PSTR_ARRAY_LEN(&registry); i++) {
+        engine_t *engine = PSTR_ARRAY_GET(&registry, i);
         if (pstrequal(&engine->prefix, prefix))
             return engine;
     }
@@ -183,12 +169,12 @@ static int engine_set(
         return PSTRING_OK;
     }
 
-    engine_t *slot = PF_ARRAY_INCR(&registry, 1);
+    engine_t *slot = PSTR_ARRAY_INCR(&registry, 1);
     if (!slot)
         return PSTRTHROW_ENOMEM;
 
     if (pstrdup(&slot->prefix, prefix, NULL)) {
-        (void)PF_ARRAY_DECR(&registry, 1);
+        (void)PSTR_ARRAY_DECR(&registry, 1);
         return PSTRTHROW_ENOMEM;
     }
 
@@ -459,12 +445,12 @@ static void scratch_free(scratch_t *scratch) {
 }
 
 /* Output arrays
-   A pstrarray_t counts items while pf_array counts bytes, so the two can't
+   A pstrarray_t counts items while the array counts bytes, so the two can't
    share memory layout. Instead, an output array is borrowed as a growable
-   pf_array for the duration of an operation and handed back by `out_close`.
+   array for the duration of an operation and handed back by `out_close`.
    Arrays with a buffer but no allocator are caller-owned and never grow. */
 
-typedef PF_ARRAY(pstring_t) items_t;
+typedef PSTR_ARRAY(pstring_t) items_t;
 
 typedef struct out_t {
     items_t items;
@@ -479,7 +465,7 @@ static void out_open(out_t *out, pstrarray_t *array) {
     out->fixed = array->items && !array->allocator;
     out->alloc = array->allocator ? array->allocator : &standard_allocator;
 
-    (void)PF_ARRAY_MAKE(
+    (void)PSTR_ARRAY_MAKE(
         &out->items, array->items, 0, array->items ? array->capacity : 0
     );
     out->items.base.alloc = out->alloc;
@@ -489,27 +475,27 @@ static void out_open(out_t *out, pstrarray_t *array) {
 static void out_close(out_t *out) {
     pstrarray_t *array = out->array;
 
-    array->items = PF_ARRAY_SLOT(&out->items, 0);
-    array->capacity = PF_ARRAY_CAP(&out->items);
-    array->length = PF_ARRAY_LEN(&out->items);
+    array->items = PSTR_ARRAY_SLOT(&out->items, 0);
+    array->capacity = PSTR_ARRAY_CAP(&out->items);
+    array->length = PSTR_ARRAY_LEN(&out->items);
 
     if (array->items && !out->fixed)
         array->allocator = out->alloc;
 }
 
 /** Discards all items, keeping the storage. */
-static void out_clear(out_t *out) { (void)PF_ARRAY_SETLEN(&out->items, 0); }
+static void out_clear(out_t *out) { (void)PSTR_ARRAY_SETLEN(&out->items, 0); }
 
 /** Makes room for `count` more items. */
 static int out_reserve(out_t *out, size_t count) {
-    size_t length = PF_ARRAY_LEN(&out->items);
+    size_t length = PSTR_ARRAY_LEN(&out->items);
 
-    if (out->fixed && length + count > PF_ARRAY_CAP(&out->items))
+    if (out->fixed && length + count > PSTR_ARRAY_CAP(&out->items))
         return PSTRTHROW(PSTRING_ERANGE, "output array is too small");
 
     if (count > (SIZE_MAX / 2 - length) / sizeof(pstring_t))
         return PSTRTHROW_ENOMEM;
-    if (PF_ARRAY_RESERVE(&out->items, count))
+    if (PSTR_ARRAY_RESERVE(&out->items, count))
         return PSTRTHROW_ENOMEM;
     return PSTRING_OK;
 }
@@ -520,7 +506,7 @@ static int out_push(out_t *out, const pstring_t *item) {
         return rc;
 
     pstring_t copy = *item;
-    return PF_ARRAY_PUSH(&out->items, &copy, 1) ? PSTRTHROW_ENOMEM : PSTRING_OK;
+    return PSTR_ARRAY_PUSH(&out->items, &copy, 1) ? PSTRTHROW_ENOMEM : PSTRING_OK;
 }
 
 /** Slices the group described by `span`, or zeroes `out` if it's unset. */
@@ -661,7 +647,7 @@ int pstrexpr_match(
         if (rc > 0) {
             int err = out_reserve(&out, scratch.count);
             pstring_t *slots = err ? NULL
-                                   : PF_ARRAY_INCR(&out.items, scratch.count);
+                                   : PSTR_ARRAY_INCR(&out.items, scratch.count);
 
             if (slots) {
                 for (size_t i = 0; i < scratch.count; i++)
@@ -736,7 +722,7 @@ int pstrexpr_split(
     if (rc >= 0)
         rc = split_push(&ctx, ctx.piece, ctx.length);
 
-    size_t count = PF_ARRAY_LEN(&out.items);
+    size_t count = PSTR_ARRAY_LEN(&out.items);
     if (rc < 0)
         out_clear(&out);
 

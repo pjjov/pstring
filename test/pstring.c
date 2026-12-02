@@ -5,8 +5,8 @@
     SPDX-License-Identifier: Apache-2.0
 */
 
-#include <pf_assert.h>
-#include <pf_test.h>
+#include <cpolyfill/assert.h>
+#include <cpolyfill/test.h>
 
 #include <pstring/pstring.h>
 
@@ -25,37 +25,37 @@ static const char *t_long
 static int test_pstring_new(int seed, int repetition) {
     pstring_t str = { 0 };
 
-    pf_assert_ok(pstrnew(&str, t_empty, 0, NULL));
-    pf_assert(pstrlen(&str) == 0);
-    pf_assert_true(pstrsso(&str));
-    pf_assert_true(pstrowned(&str));
+    PF_ASSERT_ALWAYS_EQ(pstrnew(&str, t_empty, 0, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 0);
+    PF_ASSERT_ALWAYS(pstrsso(&str));
+    PF_ASSERT_ALWAYS(pstrowned(&str));
     pstrfree(&str);
 
-    pf_assert_ok(pstrnew(&str, t_short, 0, NULL));
-    pf_assert_not_null(pstrbuf(&str));
-    pf_assert(pstrlen(&str) == strlen(t_short));
-    pf_assert(pstrcap(&str) >= strlen(t_short));
-    pf_assert_memcmp(pstrbuf(&str), t_short, strlen(t_short) + 1);
-    pf_assert_true(pstrsso(&str));
-    pf_assert_true(pstrowned(&str));
+    PF_ASSERT_ALWAYS_EQ(pstrnew(&str, t_short, 0, NULL), 0);
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrbuf(&str));
+    PF_ASSERT_ALWAYS(pstrlen(&str) == strlen(t_short));
+    PF_ASSERT_ALWAYS(pstrcap(&str) >= strlen(t_short));
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&str), t_short, strlen(t_short) + 1);
+    PF_ASSERT_ALWAYS(pstrsso(&str));
+    PF_ASSERT_ALWAYS(pstrowned(&str));
     pstrfree(&str);
 
-    pf_assert_ok(pstrnew(&str, t_str, 0, NULL));
-    pf_assert_not_null(pstrbuf(&str));
-    pf_assert(pstrlen(&str) == strlen(t_str));
-    pf_assert(pstrcap(&str) >= strlen(t_str));
-    pf_assert_memcmp(pstrbuf(&str), t_str, strlen(t_str) + 1);
-    pf_assert_true(pstrsso(&str));
-    pf_assert_true(pstrowned(&str));
+    PF_ASSERT_ALWAYS_EQ(pstrnew(&str, t_str, 0, NULL), 0);
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrbuf(&str));
+    PF_ASSERT_ALWAYS(pstrlen(&str) == strlen(t_str));
+    PF_ASSERT_ALWAYS(pstrcap(&str) >= strlen(t_str));
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&str), t_str, strlen(t_str) + 1);
+    PF_ASSERT_ALWAYS(pstrsso(&str));
+    PF_ASSERT_ALWAYS(pstrowned(&str));
     pstrfree(&str);
 
-    pf_assert_ok(pstrnew(&str, t_long, 0, NULL));
-    pf_assert_not_null(pstrbuf(&str));
-    pf_assert(pstrlen(&str) == strlen(t_long));
-    pf_assert(pstrcap(&str) >= strlen(t_long));
-    pf_assert_memcmp(pstrbuf(&str), t_long, strlen(t_long) + 1);
-    pf_assert_false(pstrsso(&str));
-    pf_assert_true(pstrowned(&str));
+    PF_ASSERT_ALWAYS_EQ(pstrnew(&str, t_long, 0, NULL), 0);
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrbuf(&str));
+    PF_ASSERT_ALWAYS(pstrlen(&str) == strlen(t_long));
+    PF_ASSERT_ALWAYS(pstrcap(&str) >= strlen(t_long));
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&str), t_long, strlen(t_long) + 1);
+    PF_ASSERT_ALWAYS(!(pstrsso(&str)));
+    PF_ASSERT_ALWAYS(pstrowned(&str));
     pstrfree(&str);
 
     return 0;
@@ -64,12 +64,12 @@ static int test_pstring_new(int seed, int repetition) {
 static int test_pstring_alloc(int seed, int repetition) {
     pstring_t str = { 0 };
 
-    pf_assert_ok(pstralloc(&str, 10, NULL));
-    pf_assert_not_null(pstrbuf(&str));
-    pf_assert(pstrlen(&str) == 0);
-    pf_assert(pstrcap(&str) >= 10);
-    pf_assert_true(pstrsso(&str));
-    pf_assert_true(pstrowned(&str));
+    PF_ASSERT_ALWAYS_EQ(pstralloc(&str, 10, NULL), 0);
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrbuf(&str));
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 0);
+    PF_ASSERT_ALWAYS(pstrcap(&str) >= 10);
+    PF_ASSERT_ALWAYS(pstrsso(&str));
+    PF_ASSERT_ALWAYS(pstrowned(&str));
     pstrfree(&str);
 
     return 0;
@@ -80,30 +80,30 @@ static int test_pstring_wrap_slice(int seed, int repetition) {
     pstring_t slice = { 0 };
     char buffer[1024] = "Hello, world!";
 
-    pf_assert_ok(pstrwrap(&str, buffer, strlen(buffer), 1024));
-    pf_assert(pstrlen(&str) == strlen(buffer));
-    pf_assert(pstrcap(&str) == 1024);
-    pf_assert(pstrbuf(&str) == buffer);
-    pf_assert_false(pstrsso(&str));
-    pf_assert_false(pstrowned(&str));
-    pf_assert(PSTRING_EINVAL == pstrgrow(&str, 1));
-    pf_assert(PSTRING_EINVAL == pstrshrink(&str));
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&str, buffer, strlen(buffer), 1024), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&str) == strlen(buffer));
+    PF_ASSERT_ALWAYS(pstrcap(&str) == 1024);
+    PF_ASSERT_ALWAYS(pstrbuf(&str) == buffer);
+    PF_ASSERT_ALWAYS(!(pstrsso(&str)));
+    PF_ASSERT_ALWAYS(!(pstrowned(&str)));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrgrow(&str, 1));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrshrink(&str));
 
-    pf_assert_ok(pstrslice(&slice, &str, 7, 12));
-    pf_assert(pstrlen(&slice) == 5);
-    pf_assert(pstrcap(&slice) == 5);
-    pf_assert_not_null(pstrbuf(&slice));
-    pf_assert_memcmp(pstrbuf(&slice), "world", 5);
-    pf_assert_false(pstrsso(&str));
-    pf_assert_false(pstrowned(&str));
+    PF_ASSERT_ALWAYS_EQ(pstrslice(&slice, &str, 7, 12), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&slice) == 5);
+    PF_ASSERT_ALWAYS(pstrcap(&slice) == 5);
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrbuf(&slice));
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&slice), "world", 5);
+    PF_ASSERT_ALWAYS(!(pstrsso(&str)));
+    PF_ASSERT_ALWAYS(!(pstrowned(&str)));
 
-    pf_assert_ok(pstrrange(&slice, &str, &buffer[7], &buffer[12]));
-    pf_assert(pstrlen(&slice) == 5);
-    pf_assert(pstrcap(&slice) == 5);
-    pf_assert_not_null(pstrbuf(&slice));
-    pf_assert_memcmp(pstrbuf(&slice), "world", 5);
-    pf_assert_false(pstrsso(&str));
-    pf_assert_false(pstrowned(&str));
+    PF_ASSERT_ALWAYS_EQ(pstrrange(&slice, &str, &buffer[7], &buffer[12]), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&slice) == 5);
+    PF_ASSERT_ALWAYS(pstrcap(&slice) == 5);
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrbuf(&slice));
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&slice), "world", 5);
+    PF_ASSERT_ALWAYS(!(pstrsso(&str)));
+    PF_ASSERT_ALWAYS(!(pstrowned(&str)));
 
     return 0;
 }
@@ -111,27 +111,27 @@ static int test_pstring_wrap_slice(int seed, int repetition) {
 static int test_pstring_resize(int seed, int repetition) {
     pstring_t str = { 0 };
 
-    pf_assert_ok(pstralloc(&str, 4, NULL));
-    pf_assert_ok(pstrgrow(&str, 7));
-    pf_assert_not_null(pstrbuf(&str));
-    pf_assert(pstrlen(&str) == 0);
-    pf_assert(pstrcap(&str) >= 7);
-    pf_assert(pstrbuf(&str)[0] == '\0');
+    PF_ASSERT_ALWAYS_EQ(pstralloc(&str, 4, NULL), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrgrow(&str, 7), 0);
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrbuf(&str));
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 0);
+    PF_ASSERT_ALWAYS(pstrcap(&str) >= 7);
+    PF_ASSERT_ALWAYS(pstrbuf(&str)[0] == '\0');
 
-    pf_assert_ok(pstrreserve(&str, 1));
-    pf_assert_not_null(pstrbuf(&str));
-    pf_assert(pstrlen(&str) == 0);
-    pf_assert(pstrcap(&str) >= 8);
-    pf_assert_false(pstrsso(&str));
+    PF_ASSERT_ALWAYS_EQ(pstrreserve(&str, 1), 0);
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrbuf(&str));
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 0);
+    PF_ASSERT_ALWAYS(pstrcap(&str) >= 8);
+    PF_ASSERT_ALWAYS(!(pstrsso(&str)));
 
-    pf_assert_ok(pstrreserve(&str, 32));
-    pf_assert_not_null(pstrbuf(&str));
-    pf_assert(pstrlen(&str) == 0);
-    pf_assert(pstrcap(&str) >= 32);
-    pf_assert_false(pstrsso(&str));
+    PF_ASSERT_ALWAYS_EQ(pstrreserve(&str, 32), 0);
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrbuf(&str));
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 0);
+    PF_ASSERT_ALWAYS(pstrcap(&str) >= 32);
+    PF_ASSERT_ALWAYS(!(pstrsso(&str)));
 
-    pf_assert_ok(pstrshrink(&str));
-    pf_assert(pstrlen(&str) == 0);
+    PF_ASSERT_ALWAYS_EQ(pstrshrink(&str), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 0);
 
     pstrfree(&str);
     return 0;
@@ -140,73 +140,73 @@ static int test_pstring_resize(int seed, int repetition) {
 static int test_pstring_compare(int seed, int repetitition) {
     pstring_t a = { 0 }, b = { 0 };
 
-    pf_assert_ok(pstrwrap(&a, "Hello, world!", 0, 0));
-    pf_assert_ok(pstrwrap(&b, "Hello, world!\0", 0, 0));
-    pf_assert_true(pstrequal(&a, &b));
-    pf_assert(0 == pstrcmp(&a, &b));
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&a, "Hello, world!", 0, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&b, "Hello, world!\0", 0, 0), 0);
+    PF_ASSERT_ALWAYS(pstrequal(&a, &b));
+    PF_ASSERT_ALWAYS(0 == pstrcmp(&a, &b));
 
-    pf_assert_true(pstrprefix(&a, "Hello", 0));
-    pf_assert_true(pstrsuffix(&a, "world!", 0));
-    pf_assert_false(pstrprefix(&a, "Hello ", 0));
-    pf_assert_false(pstrsuffix(&a, "world", 0));
+    PF_ASSERT_ALWAYS(pstrprefix(&a, "Hello", 0));
+    PF_ASSERT_ALWAYS(pstrsuffix(&a, "world!", 0));
+    PF_ASSERT_ALWAYS(!(pstrprefix(&a, "Hello ", 0)));
+    PF_ASSERT_ALWAYS(!(pstrsuffix(&a, "world", 0)));
 
-    pf_assert_ok(pstrwrap(&a, "foo", 0, 0));
-    pf_assert_ok(pstrwrap(&b, "fo0", 0, 0));
-    pf_assert_false(pstrequal(&a, &b));
-    pf_assert(0 < pstrcmp(&a, &b));
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&a, "foo", 0, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&b, "fo0", 0, 0), 0);
+    PF_ASSERT_ALWAYS(!(pstrequal(&a, &b)));
+    PF_ASSERT_ALWAYS(0 < pstrcmp(&a, &b));
 
-    pf_assert_ok(pstrwrap(&a, "bar", 0, 0));
-    pf_assert_ok(pstrwrap(&b, "foo", 0, 0));
-    pf_assert_false(pstrequal(&a, &b));
-    pf_assert(0 > pstrcmp(&a, &b));
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&a, "bar", 0, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&b, "foo", 0, 0), 0);
+    PF_ASSERT_ALWAYS(!(pstrequal(&a, &b)));
+    PF_ASSERT_ALWAYS(0 > pstrcmp(&a, &b));
 
-    pf_assert_ok(pstrwrap(&a, "", 0, 0));
-    pf_assert_ok(pstrwrap(&b, "\0", 0, 0));
-    pf_assert_true(pstrequal(&a, &b));
-    pf_assert(0 == pstrcmp(&a, &b));
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&a, "", 0, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&b, "\0", 0, 0), 0);
+    PF_ASSERT_ALWAYS(pstrequal(&a, &b));
+    PF_ASSERT_ALWAYS(0 == pstrcmp(&a, &b));
 
     return 0;
 }
 
 static int test_pstring_concat(int seed, int repetition) {
     pstring_t a = { 0 }, b = { 0 };
-    pf_assert_ok(pstralloc(&a, 32, NULL));
+    PF_ASSERT_ALWAYS_EQ(pstralloc(&a, 32, NULL), 0);
 
-    pf_assert_ok(pstrwrap(&b, "Hello", 0, 0));
-    pf_assert_ok(pstrcat(&a, &b));
-    pf_assert(pstrlen(&a) == 5);
-    pf_assert_memcmp(pstrbuf(&a), "Hello", 5);
-    pf_assert(*pstrend(&a) == '\0');
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&b, "Hello", 0, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcat(&a, &b), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&a) == 5);
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&a), "Hello", 5);
+    PF_ASSERT_ALWAYS(*pstrend(&a) == '\0');
 
-    pf_assert_ok(pstrwrap(&b, ", ", 0, 0));
-    pf_assert_ok(pstrcat(&a, &b));
-    pf_assert(pstrlen(&a) == 7);
-    pf_assert_memcmp(pstrbuf(&a), "Hello, ", 7);
-    pf_assert(*pstrend(&a) == '\0');
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&b, ", ", 0, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcat(&a, &b), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&a) == 7);
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&a), "Hello, ", 7);
+    PF_ASSERT_ALWAYS(*pstrend(&a) == '\0');
 
-    pf_assert_ok(pstrwrap(&b, "world", 0, 0));
-    pf_assert_ok(pstrcat(&a, &b));
-    pf_assert(pstrlen(&a) == 12);
-    pf_assert_memcmp(pstrbuf(&a), "Hello, world", 12);
-    pf_assert(*pstrend(&a) == '\0');
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&b, "world", 0, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcat(&a, &b), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&a) == 12);
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&a), "Hello, world", 12);
+    PF_ASSERT_ALWAYS(*pstrend(&a) == '\0');
 
-    pf_assert_ok(pstrwrap(&b, "!", 0, 0));
-    pf_assert_ok(pstrcat(&a, &b));
-    pf_assert(pstrlen(&a) == 13);
-    pf_assert_memcmp(pstrbuf(&a), "Hello, world!", 13);
-    pf_assert(*pstrend(&a) == '\0');
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&b, "!", 0, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcat(&a, &b), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&a) == 13);
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&a), "Hello, world!", 13);
+    PF_ASSERT_ALWAYS(*pstrend(&a) == '\0');
 
-    pf_assert_ok(pstrwrap(&b, "", 0, 0));
-    pf_assert_ok(pstrcat(&a, &b));
-    pf_assert(pstrlen(&a) == 13);
-    pf_assert_memcmp(pstrbuf(&a), "Hello, world!", 13);
-    pf_assert(*pstrend(&a) == '\0');
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&b, "", 0, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcat(&a, &b), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&a) == 13);
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&a), "Hello, world!", 13);
+    PF_ASSERT_ALWAYS(*pstrend(&a) == '\0');
 
     pstrclear(&a);
 
-    pf_assert_ok(pstrrcats(&a, "world!", 0));
-    pf_assert_ok(pstrrcats(&a, "Hello, ", 0));
-    pf_assert_true(pstrequals(&a, "Hello, world!", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrrcats(&a, "world!", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrrcats(&a, "Hello, ", 0), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&a, "Hello, world!", 0));
 
     pstrfree(&a);
     return 0;
@@ -219,12 +219,12 @@ static int test_pstring_join(int seed, int repetition) {
     };
 
     pstring_t out = { 0 };
-    pf_assert_ok(pstralloc(&out, 32, NULL));
+    PF_ASSERT_ALWAYS_EQ(pstralloc(&out, 32, NULL), 0);
 
-    pf_assert_ok(pstrjoin(&out, src, 5));
-    pf_assert(pstrlen(&out) == 13);
-    pf_assert_memcmp(pstrbuf(&out), "Hello, world!", 13);
-    pf_assert(*pstrend(&out) == '\0');
+    PF_ASSERT_ALWAYS_EQ(pstrjoin(&out, src, 5), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&out) == 13);
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&out), "Hello, world!", 13);
+    PF_ASSERT_ALWAYS(*pstrend(&out) == '\0');
 
     pstrfree(&out);
     return 0;
@@ -232,12 +232,12 @@ static int test_pstring_join(int seed, int repetition) {
 
 static int test_pstring_copy(int seed, int repetition) {
     pstring_t dst = { 0 }, src = PSTRWRAP("Hello, world!");
-    pf_assert_ok(pstralloc(&dst, pstrlen(&src), NULL));
+    PF_ASSERT_ALWAYS_EQ(pstralloc(&dst, pstrlen(&src), NULL), 0);
 
-    pf_assert_ok(pstrcpy(&dst, &src));
-    pf_assert(pstrlen(&dst) == pstrlen(&src));
-    pf_assert_memcmp(pstrbuf(&dst), "Hello, world!", 13);
-    pf_assert(*pstrend(&dst) == '\0');
+    PF_ASSERT_ALWAYS_EQ(pstrcpy(&dst, &src), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&dst) == pstrlen(&src));
+    PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&dst), "Hello, world!", 13);
+    PF_ASSERT_ALWAYS(*pstrend(&dst) == '\0');
 
     pstrfree(&dst);
     return 0;
@@ -247,18 +247,18 @@ static int test_pstring_chr(int seed, int repetition) {
     char str[] = "foo foo bar buzz";
     pstring_t pstr = PSTRWRAP(str);
 
-    pf_assert(&str[0] == pstrchr(&pstr, 'f'));
-    pf_assert(&str[1] == pstrchr(&pstr, 'o'));
-    pf_assert(&str[8] == pstrchr(&pstr, 'b'));
-    pf_assert(&str[14] == pstrchr(&pstr, 'z'));
+    PF_ASSERT_ALWAYS(&str[0] == pstrchr(&pstr, 'f'));
+    PF_ASSERT_ALWAYS(&str[1] == pstrchr(&pstr, 'o'));
+    PF_ASSERT_ALWAYS(&str[8] == pstrchr(&pstr, 'b'));
+    PF_ASSERT_ALWAYS(&str[14] == pstrchr(&pstr, 'z'));
 
-    pf_assert(&str[4] == pstrrchr(&pstr, 'f'));
-    pf_assert(&str[6] == pstrrchr(&pstr, 'o'));
-    pf_assert(&str[12] == pstrrchr(&pstr, 'b'));
-    pf_assert(&str[15] == pstrrchr(&pstr, 'z'));
+    PF_ASSERT_ALWAYS(&str[4] == pstrrchr(&pstr, 'f'));
+    PF_ASSERT_ALWAYS(&str[6] == pstrrchr(&pstr, 'o'));
+    PF_ASSERT_ALWAYS(&str[12] == pstrrchr(&pstr, 'b'));
+    PF_ASSERT_ALWAYS(&str[15] == pstrrchr(&pstr, 'z'));
 
-    pf_assert_null(pstrchr(&pstr, 'A'));
-    pf_assert_null(pstrrchr(&pstr, 'A'));
+    PF_ASSERT_ALWAYS_NULL(pstrchr(&pstr, 'A'));
+    PF_ASSERT_ALWAYS_NULL(pstrrchr(&pstr, 'A'));
 
     return 0;
 }
@@ -266,33 +266,33 @@ static int test_pstring_chr(int seed, int repetition) {
 static int test_pstring_span(int seed, int repetition) {
     pstring_t str = PSTRWRAP("AbccDef%$a3145bcb");
 
-    pf_assert(1 == pstrspn(&str, "AD%5"));
-    pf_assert(4 == pstrspn(&str, "Abc"));
-    pf_assert(0 == pstrspn(&str, "%$"));
-    pf_assert(0 == pstrspn(&str, " "));
-    pf_assert(0 == pstrspn(&str, "\0"));
-    pf_assert(0 == pstrspn(NULL, NULL));
+    PF_ASSERT_ALWAYS(1 == pstrspn(&str, "AD%5"));
+    PF_ASSERT_ALWAYS(4 == pstrspn(&str, "Abc"));
+    PF_ASSERT_ALWAYS(0 == pstrspn(&str, "%$"));
+    PF_ASSERT_ALWAYS(0 == pstrspn(&str, " "));
+    PF_ASSERT_ALWAYS(0 == pstrspn(&str, "\0"));
+    PF_ASSERT_ALWAYS(0 == pstrspn(NULL, NULL));
 
-    pf_assert(0 == pstrcspn(&str, "AD%5"));
-    pf_assert(0 == pstrcspn(&str, "Abc"));
-    pf_assert(7 == pstrcspn(&str, "%$"));
-    pf_assert(17 == pstrcspn(&str, " "));
-    pf_assert(17 == pstrcspn(&str, "\0"));
-    pf_assert(0 == pstrcspn(NULL, NULL));
+    PF_ASSERT_ALWAYS(0 == pstrcspn(&str, "AD%5"));
+    PF_ASSERT_ALWAYS(0 == pstrcspn(&str, "Abc"));
+    PF_ASSERT_ALWAYS(7 == pstrcspn(&str, "%$"));
+    PF_ASSERT_ALWAYS(17 == pstrcspn(&str, " "));
+    PF_ASSERT_ALWAYS(17 == pstrcspn(&str, "\0"));
+    PF_ASSERT_ALWAYS(0 == pstrcspn(NULL, NULL));
 
-    pf_assert(0 == pstrrspn(&str, "AD%5"));
-    pf_assert(3 == pstrrspn(&str, "Abc"));
-    pf_assert(0 == pstrrspn(&str, "%$"));
-    pf_assert(0 == pstrrspn(&str, " "));
-    pf_assert(0 == pstrrspn(&str, "\0"));
-    pf_assert(0 == pstrrspn(NULL, NULL));
+    PF_ASSERT_ALWAYS(0 == pstrrspn(&str, "AD%5"));
+    PF_ASSERT_ALWAYS(3 == pstrrspn(&str, "Abc"));
+    PF_ASSERT_ALWAYS(0 == pstrrspn(&str, "%$"));
+    PF_ASSERT_ALWAYS(0 == pstrrspn(&str, " "));
+    PF_ASSERT_ALWAYS(0 == pstrrspn(&str, "\0"));
+    PF_ASSERT_ALWAYS(0 == pstrrspn(NULL, NULL));
 
-    pf_assert(3 == pstrrcspn(&str, "AD%5"));
-    pf_assert(0 == pstrrcspn(&str, "Abc"));
-    pf_assert(8 == pstrrcspn(&str, "%$"));
-    pf_assert(17 == pstrrcspn(&str, " "));
-    pf_assert(17 == pstrrcspn(&str, "\0"));
-    pf_assert(0 == pstrrcspn(NULL, NULL));
+    PF_ASSERT_ALWAYS(3 == pstrrcspn(&str, "AD%5"));
+    PF_ASSERT_ALWAYS(0 == pstrrcspn(&str, "Abc"));
+    PF_ASSERT_ALWAYS(8 == pstrrcspn(&str, "%$"));
+    PF_ASSERT_ALWAYS(17 == pstrrcspn(&str, " "));
+    PF_ASSERT_ALWAYS(17 == pstrrcspn(&str, "\0"));
+    PF_ASSERT_ALWAYS(0 == pstrrcspn(NULL, NULL));
 
     return 0;
 }
@@ -300,50 +300,50 @@ static int test_pstring_span(int seed, int repetition) {
 int test_pstring_breakset(int seed, int repetition) {
     pstring_t str = PSTRWRAP("AbccDef%$a3145bcb");
 
-    pf_assert(&pstrbuf(&str)[0] == pstrpbrk(&str, "AbcD"));
-    pf_assert(&pstrbuf(&str)[10] == pstrpbrk(&str, "12345"));
-    pf_assert(&pstrbuf(&str)[7] == pstrpbrk(&str, "%$"));
-    pf_assert_null(pstrpbrk(&str, " "));
-    pf_assert_null(pstrpbrk(&str, "\0"));
-    pf_assert_null(pstrpbrk(NULL, NULL));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[0] == pstrpbrk(&str, "AbcD"));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[10] == pstrpbrk(&str, "12345"));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[7] == pstrpbrk(&str, "%$"));
+    PF_ASSERT_ALWAYS_NULL(pstrpbrk(&str, " "));
+    PF_ASSERT_ALWAYS_NULL(pstrpbrk(&str, "\0"));
+    PF_ASSERT_ALWAYS_NULL(pstrpbrk(NULL, NULL));
 
-    pf_assert(&pstrbuf(&str)[5] == pstrcpbrk(&str, "AbcD"));
-    pf_assert(&pstrbuf(&str)[9] == pstrcpbrk(&str, "AbcDef%$"));
-    pf_assert(&pstrbuf(&str)[0] == pstrcpbrk(&str, "%$"));
-    pf_assert_null(pstrcpbrk(&str, "AbccDef%$a3145bcb"));
-    pf_assert_not_null(pstrcpbrk(&str, "\0"));
-    pf_assert_null(pstrcpbrk(NULL, NULL));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[5] == pstrcpbrk(&str, "AbcD"));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[9] == pstrcpbrk(&str, "AbcDef%$"));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[0] == pstrcpbrk(&str, "%$"));
+    PF_ASSERT_ALWAYS_NULL(pstrcpbrk(&str, "AbccDef%$a3145bcb"));
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrcpbrk(&str, "\0"));
+    PF_ASSERT_ALWAYS_NULL(pstrcpbrk(NULL, NULL));
 
-    pf_assert(&pstrbuf(&str)[16] == pstrrpbrk(&str, "AbcD"));
-    pf_assert(&pstrbuf(&str)[13] == pstrrpbrk(&str, "12345"));
-    pf_assert(&pstrbuf(&str)[8] == pstrrpbrk(&str, "%$"));
-    pf_assert_null(pstrrpbrk(&str, " "));
-    pf_assert_null(pstrrpbrk(&str, "\0"));
-    pf_assert_null(pstrrpbrk(NULL, NULL));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[16] == pstrrpbrk(&str, "AbcD"));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[13] == pstrrpbrk(&str, "12345"));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[8] == pstrrpbrk(&str, "%$"));
+    PF_ASSERT_ALWAYS_NULL(pstrrpbrk(&str, " "));
+    PF_ASSERT_ALWAYS_NULL(pstrrpbrk(&str, "\0"));
+    PF_ASSERT_ALWAYS_NULL(pstrrpbrk(NULL, NULL));
 
-    pf_assert(&pstrbuf(&str)[13] == pstrrcpbrk(&str, "AbcD"));
-    pf_assert(&pstrbuf(&str)[13] == pstrrcpbrk(&str, "AbcDef%$"));
-    pf_assert(&pstrbuf(&str)[16] == pstrrcpbrk(&str, "%$"));
-    pf_assert_null(pstrrcpbrk(&str, "AbccDef%$a3145bcb"));
-    pf_assert_not_null(pstrrcpbrk(&str, "\0"));
-    pf_assert_null(pstrrcpbrk(NULL, NULL));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[13] == pstrrcpbrk(&str, "AbcD"));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[13] == pstrrcpbrk(&str, "AbcDef%$"));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[16] == pstrrcpbrk(&str, "%$"));
+    PF_ASSERT_ALWAYS_NULL(pstrrcpbrk(&str, "AbccDef%$a3145bcb"));
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrrcpbrk(&str, "\0"));
+    PF_ASSERT_ALWAYS_NULL(pstrrcpbrk(NULL, NULL));
 
     return 0;
 }
 
 int test_pstring_strip(int seed, int rep) {
     pstring_t str = PSTRWRAP("   Hello, world!   ");
-    pf_assert_ok(pstrlstrip(&str, NULL));
-    pf_assert_true(pstrequals(&str, "Hello, world!   ", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrlstrip(&str, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "Hello, world!   ", 0));
 
-    pf_assert_ok(pstrrstrip(&str, NULL));
-    pf_assert_true(pstrequals(&str, "Hello, world!", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrrstrip(&str, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "Hello, world!", 0));
 
     pstring_t other = PSTRWRAP("   Hello, world!   ");
-    pf_assert_ok(pstrstrip(&other, NULL));
-    pf_assert_true(pstrequal(&str, &other));
-    pf_assert_ok(pstrstrip(&str, NULL));
-    pf_assert_true(pstrequal(&str, &other));
+    PF_ASSERT_ALWAYS_EQ(pstrstrip(&other, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrequal(&str, &other));
+    PF_ASSERT_ALWAYS_EQ(pstrstrip(&str, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrequal(&str, &other));
 
     return 0;
 }
@@ -351,21 +351,21 @@ int test_pstring_strip(int seed, int rep) {
 int test_pstring_substring(int seed, int repetition) {
     pstring_t str = PSTRWRAP("Hello, world!");
 
-    pf_assert(pstrbuf(&str) == pstrstr(&str, &PSTRWRAP("")));
-    pf_assert(pstrbuf(&str) == pstrstr(&str, &PSTRWRAP("Hello")));
-    pf_assert(&pstrbuf(&str)[7] == pstrstr(&str, &PSTRWRAP("world")));
-    pf_assert(&pstrbuf(&str)[12] == pstrstr(&str, &PSTRWRAP("!")));
-    pf_assert(&pstrbuf(&str)[8] == pstrstr(&str, &PSTRWRAP("orld")));
-    pf_assert_null(pstrstr(&str, &PSTRWRAP("\0")));
-    pf_assert_null(pstrstr(&str, &PSTRWRAP("hello")));
-    pf_assert_null(pstrstr(&str, &PSTRWRAP("!oveflow")));
-    pf_assert_null(pstrstr(NULL, NULL));
+    PF_ASSERT_ALWAYS(pstrbuf(&str) == pstrstr(&str, &PSTRWRAP("")));
+    PF_ASSERT_ALWAYS(pstrbuf(&str) == pstrstr(&str, &PSTRWRAP("Hello")));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[7] == pstrstr(&str, &PSTRWRAP("world")));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[12] == pstrstr(&str, &PSTRWRAP("!")));
+    PF_ASSERT_ALWAYS(&pstrbuf(&str)[8] == pstrstr(&str, &PSTRWRAP("orld")));
+    PF_ASSERT_ALWAYS_NULL(pstrstr(&str, &PSTRWRAP("\0")));
+    PF_ASSERT_ALWAYS_NULL(pstrstr(&str, &PSTRWRAP("hello")));
+    PF_ASSERT_ALWAYS_NULL(pstrstr(&str, &PSTRWRAP("!oveflow")));
+    PF_ASSERT_ALWAYS_NULL(pstrstr(NULL, NULL));
 
     pstring_t slice;
     pstrslice(&slice, &str, 5, 6);
-    pf_assert(pstrbuf(&slice) == pstrstr(&str, &slice));
+    PF_ASSERT_ALWAYS(pstrbuf(&slice) == pstrstr(&str, &slice));
     pstrslice(&slice, &PSTRWRAP("Hello, world!"), 5, 6);
-    pf_assert(pstrbuf(&slice) == pstrstr(&str, &slice));
+    PF_ASSERT_ALWAYS(pstrbuf(&slice) == pstrstr(&str, &slice));
 
     return 0;
 }
@@ -373,13 +373,13 @@ int test_pstring_substring(int seed, int repetition) {
 int test_pstring_replace(int seed, int rep) {
 
 #define TEST_REPL(m_str, m_old, m_new, m_max, m_res)                       \
-    pf_assert_ok(                                                          \
+    PF_ASSERT_ALWAYS_EQ(                                                          \
         pstrrepl((m_str), &PSTRWRAP((m_old)), &PSTRWRAP((m_new)), (m_max)) \
-    );                                                                     \
-    pf_assert_true(pstrequal((m_str), &PSTRWRAP(m_res)))
+    , 0);                                                                     \
+    PF_ASSERT_ALWAYS(pstrequal((m_str), &PSTRWRAP(m_res)))
 
     pstring_t str;
-    pf_assert_ok(pstrnew(&str, "ABcABcABc", 0, NULL));
+    PF_ASSERT_ALWAYS_EQ(pstrnew(&str, "ABcABcABc", 0, NULL), 0);
     TEST_REPL(&str, "ABc", "ABC", 0, "ABCABCABC");
     TEST_REPL(&str, "ABC", "abc", 1, "abcABCABC");
     TEST_REPL(&str, "ABC", "abc", 2, "abcabcabc");
@@ -396,34 +396,34 @@ int test_pstring_split(int seed, int rep) {
     pstring_t src, token;
 
     src = PSTRWRAP("Hello, world!");
-    pf_assert_ok(pstrtok(&token, &src, NULL));
-    pf_assert_ok(pstrtok(&token, &src, ", "));
-    pf_assert_true(pstrequals(&token, "Hello", 0));
-    pf_assert_ok(pstrtok(&token, &src, ", "));
-    pf_assert_true(pstrequals(&token, "world!", 0));
-    pf_assert(PSTRING_ENOENT == pstrtok(&token, &src, ", "));
+    PF_ASSERT_ALWAYS_EQ(pstrtok(&token, &src, NULL), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrtok(&token, &src, ", "), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&token, "Hello", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrtok(&token, &src, ", "), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&token, "world!", 0));
+    PF_ASSERT_ALWAYS(PSTRING_ENOENT == pstrtok(&token, &src, ", "));
 
     src = PSTRWRAP("1<>2<>3");
-    pf_assert_ok(pstrsplits(&token, &src, NULL, 0));
+    PF_ASSERT_ALWAYS_EQ(pstrsplits(&token, &src, NULL, 0), 0);
 
-    pf_assert_ok(pstrsplits(&token, &src, "<>", 0));
-    pf_assert_true(pstrequals(&token, "1", 0));
-    pf_assert_ok(pstrsplits(&token, &src, "<>", 0));
-    pf_assert_true(pstrequals(&token, "2", 0));
-    pf_assert_ok(pstrsplits(&token, &src, "<>", 0));
-    pf_assert_true(pstrequals(&token, "3", 0));
-    pf_assert(PSTRING_ENOENT == pstrsplits(&token, &src, "<>", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrsplits(&token, &src, "<>", 0), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&token, "1", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrsplits(&token, &src, "<>", 0), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&token, "2", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrsplits(&token, &src, "<>", 0), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&token, "3", 0));
+    PF_ASSERT_ALWAYS(PSTRING_ENOENT == pstrsplits(&token, &src, "<>", 0));
 
     src = PSTRWRAP("1,,2");
-    pf_assert_ok(pstrsplits(&token, &src, NULL, 0));
+    PF_ASSERT_ALWAYS_EQ(pstrsplits(&token, &src, NULL, 0), 0);
 
-    pf_assert_ok(pstrsplits(&token, &src, ",", 0));
-    pf_assert_true(pstrequals(&token, "1", 0));
-    pf_assert_ok(pstrsplits(&token, &src, ",", 0));
-    pf_assert_true(pstrlen(&token) == 0);
-    pf_assert_ok(pstrsplits(&token, &src, ",", 0));
-    pf_assert_true(pstrequals(&token, "2", 0));
-    pf_assert(PSTRING_ENOENT == pstrsplits(&token, &src, ",", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrsplits(&token, &src, ",", 0), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&token, "1", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrsplits(&token, &src, ",", 0), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&token) == 0);
+    PF_ASSERT_ALWAYS_EQ(pstrsplits(&token, &src, ",", 0), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&token, "2", 0));
+    PF_ASSERT_ALWAYS(PSTRING_ENOENT == pstrsplits(&token, &src, ",", 0));
 
     return 0;
 }
@@ -431,13 +431,13 @@ int test_pstring_split(int seed, int rep) {
 int test_pstring_insert_remove(int seed, int rep) {
     pstring_t str;
 
-    pf_assert_ok(pstrnew(&str, "Hello!", 0, NULL));
-    pf_assert_ok(pstrinserts(&str, 5, ", world", 0));
-    pf_assert_true(pstrequals(&str, "Hello, world!", 0));
-    pf_assert_ok(pstrremove(&str, 5, 12));
-    pf_assert_true(pstrequals(&str, "Hello!", 0));
-    pf_assert_ok(pstrinsertc(&str, 5, 3, 'o'));
-    pf_assert_true(pstrequals(&str, "Helloooo!", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrnew(&str, "Hello!", 0, NULL), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrinserts(&str, 5, ", world", 0), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "Hello, world!", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrremove(&str, 5, 12), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "Hello!", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrinsertc(&str, 5, 3, 'o'), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "Helloooo!", 0));
 
     pstrfree(&str);
     return 0;
@@ -450,26 +450,26 @@ int test_pstring_indent(int seed, int rep) {
     const char *last = "Hello\nworld!\n\n\n";
     pstring_t str;
 
-    pf_assert_ok(pstrnew(&str, base, 0, NULL));
-    pf_assert(1 == pstrindent(&str, 0, 2));
-    pf_assert_ok(pstrindent(&str, 2, 2));
-    pf_assert_true(pstrequals(&str, indent, 0));
-    pf_assert_ok(pstrdedent(&str, 3, 2));
-    pf_assert_true(pstrequals(&str, dedent, 0));
-    pf_assert_ok(pstrdedent(&str, 0, 2));
-    pf_assert_true(pstrequals(&str, last, 0));
+    PF_ASSERT_ALWAYS_EQ(pstrnew(&str, base, 0, NULL), 0);
+    PF_ASSERT_ALWAYS(1 == pstrindent(&str, 0, 2));
+    PF_ASSERT_ALWAYS_EQ(pstrindent(&str, 2, 2), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, indent, 0));
+    PF_ASSERT_ALWAYS_EQ(pstrdedent(&str, 3, 2), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, dedent, 0));
+    PF_ASSERT_ALWAYS_EQ(pstrdedent(&str, 0, 2), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, last, 0));
 
     pstrfree(&str);
     return 0;
 }
 
 int test_pstring_distance(int seed, int rep) {
-    pf_assert(3 == pstrdistance(PSTR("ca"), PSTR("abc")));
-    pf_assert(0 == pstrdistance(PSTR("abc"), PSTR("abc")));
-    pf_assert(3 == pstrdistance(PSTR("kitten"), PSTR("sitting")));
-    pf_assert(1 == pstrdistance(PSTR("ab"), PSTR("ba")));
-    pf_assert(1 == pstrdistance(PSTR("abc"), PSTR("acb")));
-    pf_assert(3 == pstrdistance(PSTR("saturday"), PSTR("sunday")));
+    PF_ASSERT_ALWAYS(3 == pstrdistance(PSTR("ca"), PSTR("abc")));
+    PF_ASSERT_ALWAYS(0 == pstrdistance(PSTR("abc"), PSTR("abc")));
+    PF_ASSERT_ALWAYS(3 == pstrdistance(PSTR("kitten"), PSTR("sitting")));
+    PF_ASSERT_ALWAYS(1 == pstrdistance(PSTR("ab"), PSTR("ba")));
+    PF_ASSERT_ALWAYS(1 == pstrdistance(PSTR("abc"), PSTR("acb")));
+    PF_ASSERT_ALWAYS(3 == pstrdistance(PSTR("saturday"), PSTR("sunday")));
 
     return 0;
 }

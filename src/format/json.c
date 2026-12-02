@@ -26,12 +26,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define PF_TYPE_HELPERS
-#include <pf_io.h>
-#include <pf_macro.h>
-#include <pf_typeid.h>
+#include <cpolyfill/io.h>
+#include <cpolyfill/macro.h>
+#include <cpolyfill/typeid.h>
 
-#define JSON_STREAM(x) ((struct json_stream *)&(x)->state._size)
+#include "../stream.h"
+
 #define JSON_BUFFER_SIZE 4096
 
 struct json_lexer {
@@ -79,10 +79,7 @@ static int json_write_int(pf_stream_t *stream, int type, const void *item) {
     if (res <= 0 || res >= 256)
         return PSTRING_EINVAL;
 
-    if (res != pf_stream_write(stream, buffer, res))
-        return PSTRING_EIO;
-
-    return PSTRING_OK;
+    return pf_stream_write_all(stream, buffer, res);
 }
 
 static int json_write_float(pf_stream_t *stream, int type, const void *item) {
@@ -103,10 +100,7 @@ static int json_write_float(pf_stream_t *stream, int type, const void *item) {
     if (res <= 0 || res >= 256)
         return PSTRING_EINVAL;
 
-    if (res != pf_stream_write(stream, buffer, res))
-        return PSTRING_EIO;
-
-    return PSTRING_OK;
+    return pf_stream_write_all(stream, buffer, res);
 }
 
 static int json_serialize_array(
@@ -158,13 +152,13 @@ static int json_serialize(
 
     switch (member->type) {
     case PF_TYPE_BOOL: {
-        pf_bool value = *(pf_bool *)item;
+        bool value = *(bool *)item;
         res = pf_stream_puts(json->base, value ? "true" : "false");
         break;
     }
 
     case PF_TYPE_CHAR:
-        res = pf_stream_printf(json->base, "\"%c\"", *(char *)item);
+        res = pstr__stream_printf(json->base, "\"%c\"", *(char *)item);
         break; /* todo: escape character */
     case PF_TYPE_CSTRING:
         pstrwrap(&str, *(char **)item, 0, 0);
@@ -178,7 +172,7 @@ static int json_serialize(
         break;
 
     case PF_TYPE_PTR:
-        res = pf_stream_printf(json->base, "\"%p\"", *(void **)item);
+        res = pstr__stream_printf(json->base, "\"%p\"", *(void **)item);
         break;
 
     case PSTRMODEL_TYPE:
@@ -261,10 +255,12 @@ static int json_reserve(struct json_lexer *lex, size_t count) {
         lex->end = diff;
     }
 
-    size_t read = pf_stream_read(
+    pf_ssize_t got = pf_stream_read(
         lex->stream, &lex->buf[lex->end], JSON_BUFFER_SIZE - diff
     );
 
+    /* A read error ends the input like the end of the stream does. */
+    size_t read = got > 0 ? (size_t)got : 0;
     if (read == 0)
         lex->eof = PSTRING_TRUE;
     lex->end += read;
@@ -410,7 +406,7 @@ static void json_consume(struct json_reader *json, int kind) {
         json->failed = 1;
 }
 
-static pf_bool json_expect(struct json_reader *json, int kind) {
+static bool json_expect(struct json_reader *json, int kind) {
     if (!json_match(json, kind)) {
         json->failed = 1;
         return PSTRING_FALSE;
@@ -522,7 +518,7 @@ static void json_read_value(
     case PF_TYPE_CHAR:
     case PF_TYPE_BOOL:
         if (json_match(json, 't') || json_match(json, 'f'))
-            *(pf_bool *)obj = (json->prev == 't');
+            *(bool *)obj = (json->prev == 't');
         else
             json->failed = PSTRING_TRUE;
         break;
@@ -758,8 +754,8 @@ static int json_write_obj(pstrobj_t *o, pf_stream_t *s) {
         /* clang-format off */
     case PSTROBJ_NULL: return pf_stream_puts(s, "null");
     case PSTROBJ_BOOL: return pf_stream_puts(s, o->as.bool_ ? "true" : "false");
-    case PSTROBJ_LONG: return pf_stream_printf(s, "%ld", o->as.long_);
-    case PSTROBJ_DOUBLE: return pf_stream_printf(s, "%.17g", o->as.double_);
+    case PSTROBJ_LONG: return pstr__stream_printf(s, "%ld", o->as.long_);
+    case PSTROBJ_DOUBLE: return pstr__stream_printf(s, "%.17g", o->as.double_);
         /* clang-format on */
 
     case PSTROBJ_STRING:

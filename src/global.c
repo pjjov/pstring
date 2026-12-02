@@ -7,68 +7,40 @@
 
 #include <pstring/core.h>
 
-#if __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
-    #define THREADS_STD
-#else
-    #ifndef _Thread_local
-        #if defined(_MSC_VER)
-            #define _Thread_local __declspec(thread)
-        #elif defined(__GNUC__) || defined(__clang__)
-            #define _Thread_local __thread
-        #else
-            #define NO_THREAD_LOCAL
-        #endif
-    #endif
-#endif
+#include <cpolyfill/exception.h>
 
-#ifndef thread_local
-    #define thread_local _Thread_local
-#endif
-
-#define PF_EXCEPTION_STACK_SIZE 8
-#include <pf_exception.h>
-
-#ifndef NO_THREAD_LOCAL
-
-static thread_local pf_exception_stack_t pstring_exception_stack = { 0 };
-
-static inline pf_exception_stack_t *get_stack(void) {
-    return &pstring_exception_stack;
-}
-
-#else
-
-static inline pf_exception_stack_t *get_stack(void) { return NULL; }
-
-#endif
-
-pf_exception_t *pstrcatch(int error) {
-    pf_exception_stack_t *stack = get_stack();
-    return pf_try_catch(stack, PSTRING_EXCEPTION, error);
-}
+/* Exceptions are thrown on the calling thread's cpolyfill exception stack,
+   shared with other libraries, as module PSTRING_EXCEPTION. Without a
+   matching PF_TRY block, a throw only returns its code. */
 
 int pstrthrow(int code, const char *func, const char *msg) {
-    pf_exception_stack_t *stack = get_stack();
-    return pf__throw(stack, code, 0, NULL, func, msg);
+    return pf_throw_at(
+        pf_exception_thread_stack(), PSTRING_EXCEPTION, code, NULL, 0, func, msg
+    );
 }
 
 int pstrthrowf(int code, const char *func, const char *fmt, ...) {
-    pf_exception_stack_t *stack = get_stack();
-
     va_list args;
     va_start(args, fmt);
-    int rc = pf__vthrowf(stack, code, 0, NULL, func, fmt, args);
+    int rc = pstrvthrowf(code, func, fmt, args);
     va_end(args);
 
     return rc;
 }
 
 int pstrvthrowf(int code, const char *func, const char *fmt, va_list args) {
-    pf_exception_stack_t *stack = get_stack();
-    return pf__vthrowf(stack, code, 0, NULL, func, fmt, args);
+    return pf_vthrowf_at(
+        pf_exception_thread_stack(),
+        PSTRING_EXCEPTION,
+        code,
+        NULL,
+        0,
+        func,
+        fmt,
+        args
+    );
 }
 
-int pstrrethrow(pf_exception_t *e) {
-    pf_exception_stack_t *stack = get_stack();
-    return pf_rethrow(stack, e);
+int pstrrethrow(const pf_exception_t *e) {
+    return pf_rethrow(pf_exception_thread_stack(), e);
 }

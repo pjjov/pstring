@@ -26,11 +26,11 @@
 
 #include <allocator.h>
 #include <allocator_std.h>
-#include <pf_io.h>
-#include <pf_macro.h>
+#include <cpolyfill/io.h>
+#include <cpolyfill/macro.h>
 
 #define PSTROBJ_BUFFER(x, NAME)                            \
-    (&pf_container_of((x), struct pstrobj_str, obj)->NAME)
+    (&PF_CONTAINER_OF((x), struct pstrobj_str, obj)->NAME)
 
 struct pstrobj_str {
     pstrobj_t obj;
@@ -104,7 +104,7 @@ pstrobj_t *pstrobj_from_path(
     const char *format, const char *path, allocator_t *allocator
 ) {
     pf_stream_t stream;
-    if (pf_stream_open(&stream, path, "rb"))
+    if (pf_stream_fopen(&stream, path, "rb"))
         return NULL;
 
     pstrobj_t *res = pstrobj_from_stream(format, &stream, allocator);

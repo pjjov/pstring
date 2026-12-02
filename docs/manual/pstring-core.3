@@ -26,10 +26,6 @@ Core functions for interacting with pstrings \- The pstring_t structure describe
 .fi
 .PP
 .nf
-\fBpf_exception_t *pstrcatch(int error);\fR
-.fi
-.PP
-.nf
 \fB#define PSTRTHROW(code, msg)
 #define PSTRTHROWF(code, fmt, ...)
 #define PSTRVTHROWF(code, fmt, args)
@@ -68,7 +64,7 @@ Core functions for interacting with pstrings \- The pstring_t structure describe
 .fi
 .PP
 .nf
-\fBPSTR_NORETURN   int pstrrethrow(pf_exception_t *e);\fR
+\fBPSTR_NORETURN   int pstrrethrow(const pf_exception_t *e);\fR
 .fi
 .PP
 .nf
@@ -289,20 +285,24 @@ is not noticable most of the time, but can cause obscure bugs if misused.
 .SS pstring_error
 .PP
 Error codes are negated versions of POSIX ones.
-.SS pstrcatch
-.PP
-This function set's up the exception handler for the \fB<pf_exception.h>\fR
-exception handling interface. The first call will return \fBNULL\fR, after
-which exception\-throwing code can be executed.
-.PP
-The second return value will represent the emitted exception.
-.RS 4
-.PP
-The global exception stack is thread local.
-.RE
 .SS PSTRTHROW
 .PP
 These macros emit an exception with the given error code and message.
+.PP
+Exceptions are thrown with cpolyfill's \fB<cpolyfill/exception.h>\fR, as
+module \fBPSTRING_EXCEPTION\fR, on the calling thread's stack returned by
+\fBpf_exception_thread_stack()\fR. Without a try block, a throw only returns
+its error code. To catch them:
+.PP
+.RS 4
+.nf
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        ...
+    } PF_CATCH(e) {
+        fprintf(stderr, "%s: %s\\n", e\->func, e\->msg);
+    } PF_TRY_END;
+.fi
+.RE
 .SS pstrthrow
 .PP
 Emits an exception with given message.

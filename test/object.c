@@ -5,8 +5,8 @@
     SPDX-License-Identifier: Apache-2.0
 */
 
-#include <pf_assert.h>
-#include <pf_test.h>
+#include <cpolyfill/assert.h>
+#include <cpolyfill/test.h>
 
 #include <pstring/object.h>
 #include <pstring/pstring.h>
@@ -17,46 +17,46 @@ int test_object_scalars(int seed, int rep) {
     pstrobj_t *obj = pstrobj_new(NULL);
     int status;
 
-    pf_assert_not_null(obj);
-    pf_assert(obj->type == PSTROBJ_NULL);
+    PF_ASSERT_ALWAYS_NOT_NULL(obj);
+    PF_ASSERT_ALWAYS(obj->type == PSTROBJ_NULL);
 
-    pf_assert_ok(pstrobj_set_bool(obj, 1));
-    pf_assert(obj->type == PSTROBJ_BOOL);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_bool(obj, 1), 0);
+    PF_ASSERT_ALWAYS(obj->type == PSTROBJ_BOOL);
     status = 0;
-    pf_assert(1 == pstrobj_expect_bool(obj, &status));
-    pf_assert(status == 0);
+    PF_ASSERT_ALWAYS(1 == pstrobj_expect_bool(obj, &status));
+    PF_ASSERT_ALWAYS(status == 0);
 
-    pf_assert_ok(pstrobj_set_int(obj, 42));
-    pf_assert(obj->type == PSTROBJ_LONG);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_int(obj, 42), 0);
+    PF_ASSERT_ALWAYS(obj->type == PSTROBJ_LONG);
     status = 0;
-    pf_assert(42 == pstrobj_expect_long(obj, &status));
-    pf_assert(status == 0);
+    PF_ASSERT_ALWAYS(42 == pstrobj_expect_long(obj, &status));
+    PF_ASSERT_ALWAYS(status == 0);
     status = 0;
-    pf_assert(42 == pstrobj_expect_int(obj, &status));
+    PF_ASSERT_ALWAYS(42 == pstrobj_expect_int(obj, &status));
 
-    pf_assert_ok(pstrobj_set_double(obj, 3.5));
-    pf_assert(obj->type == PSTROBJ_DOUBLE);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_double(obj, 3.5), 0);
+    PF_ASSERT_ALWAYS(obj->type == PSTROBJ_DOUBLE);
     status = 0;
-    pf_assert(3.5 == pstrobj_expect_double(obj, &status));
-    pf_assert(status == 0);
+    PF_ASSERT_ALWAYS(3.5 == pstrobj_expect_double(obj, &status));
+    PF_ASSERT_ALWAYS(status == 0);
 
     /* long can be read back as double, but not vice versa */
-    pf_assert_ok(pstrobj_set_long(obj, 7));
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_long(obj, 7), 0);
     status = 0;
-    pf_assert(7.0 == pstrobj_expect_double(obj, &status));
-    pf_assert(status == 0);
+    PF_ASSERT_ALWAYS(7.0 == pstrobj_expect_double(obj, &status));
+    PF_ASSERT_ALWAYS(status == 0);
 
-    pf_assert_ok(pstrobj_set_null(obj));
-    pf_assert(obj->type == PSTROBJ_NULL);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_null(obj), 0);
+    PF_ASSERT_ALWAYS(obj->type == PSTROBJ_NULL);
     status = 0;
     pstrobj_expect_null(obj, &status);
-    pf_assert(status == 0);
+    PF_ASSERT_ALWAYS(status == 0);
 
     /* type mismatch reports an error */
-    pf_assert_ok(pstrobj_set_int(obj, 1));
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_int(obj, 1), 0);
     status = 0;
     pstrobj_expect_bool(obj, &status);
-    pf_assert(status != 0);
+    PF_ASSERT_ALWAYS(status != 0);
 
     pstrobj_free(obj);
     return 0;
@@ -65,11 +65,11 @@ int test_object_scalars(int seed, int rep) {
 int test_object_defaults(int seed, int rep) {
     pstrobj_t *obj = pstrobj_new(NULL);
 
-    pf_assert(9 == pstrobj_get_int(obj, 9));
-    pf_assert(9 == pstrobj_get_long(obj, 9));
+    PF_ASSERT_ALWAYS(9 == pstrobj_get_int(obj, 9));
+    PF_ASSERT_ALWAYS(9 == pstrobj_get_long(obj, 9));
 
     pstrobj_set_int(obj, 5);
-    pf_assert(5 == pstrobj_get_int(obj, 9));
+    PF_ASSERT_ALWAYS(5 == pstrobj_get_int(obj, 9));
 
     pstrobj_free(obj);
     return 0;
@@ -79,15 +79,15 @@ int test_object_string(int seed, int rep) {
     pstrobj_t *obj = pstrobj_new(NULL);
     int status;
 
-    pf_assert_ok(pstrobj_copy_string(obj, "hello", 5));
-    pf_assert(obj->type == PSTROBJ_STRING);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_copy_string(obj, "hello", 5), 0);
+    PF_ASSERT_ALWAYS(obj->type == PSTROBJ_STRING);
     status = 0;
-    pf_assert(0 == strcmp("hello", pstrobj_expect_string(obj, &status)));
-    pf_assert(status == 0);
+    PF_ASSERT_ALWAYS(0 == strcmp("hello", pstrobj_expect_string(obj, &status)));
+    PF_ASSERT_ALWAYS(status == 0);
 
-    pf_assert_ok(pstrobj_copy_pstring(obj, PSTR("world")));
+    PF_ASSERT_ALWAYS_EQ(pstrobj_copy_pstring(obj, PSTR("world")), 0);
     status = 0;
-    pf_assert(0 == strcmp("world", pstrobj_expect_string(obj, &status)));
+    PF_ASSERT_ALWAYS(0 == strcmp("world", pstrobj_expect_string(obj, &status)));
 
     pstrobj_free(obj);
     return 0;
@@ -95,7 +95,7 @@ int test_object_string(int seed, int rep) {
 
 int test_object_list(int seed, int rep) {
     pstrobj_t *list = pstrobj_new(NULL);
-    pf_assert_ok(pstrobj_set_list(list));
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_list(list), 0);
 
     pstrobj_t *a = pstrobj_new(NULL);
     pstrobj_set_int(a, 1);
@@ -104,31 +104,31 @@ int test_object_list(int seed, int rep) {
     pstrobj_t *c = pstrobj_new(NULL);
     pstrobj_set_int(c, 3);
 
-    pf_assert_ok(pstrobj_list_insert(list, a, 0));
-    pf_assert_ok(pstrobj_list_insert(list, c, 1));
-    pf_assert_ok(pstrobj_list_insert(list, b, 1));
+    PF_ASSERT_ALWAYS_EQ(pstrobj_list_insert(list, a, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_list_insert(list, c, 1), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_list_insert(list, b, 1), 0);
 
     int status = 0;
     int i = 0;
     pstrobj_t *child;
     long expected[] = { 1, 2, 3 };
     PSTROBJ_FOREACH(list, child) {
-        pf_assert(expected[i++] == pstrobj_expect_long(child, &status));
+        PF_ASSERT_ALWAYS(expected[i++] == pstrobj_expect_long(child, &status));
     }
-    pf_assert(i == 3);
+    PF_ASSERT_ALWAYS(i == 3);
 
     pstrobj_t *removed = pstrobj_list_remove(list, 1);
-    pf_assert_not_null(removed);
+    PF_ASSERT_ALWAYS_NOT_NULL(removed);
     status = 0;
-    pf_assert(2 == pstrobj_expect_long(removed, &status));
+    PF_ASSERT_ALWAYS(2 == pstrobj_expect_long(removed, &status));
     pstrobj_free(removed);
 
     i = 0;
     long expected2[] = { 1, 3 };
     PSTROBJ_FOREACH(list, child) {
-        pf_assert(expected2[i++] == pstrobj_expect_long(child, &status));
+        PF_ASSERT_ALWAYS(expected2[i++] == pstrobj_expect_long(child, &status));
     }
-    pf_assert(i == 2);
+    PF_ASSERT_ALWAYS(i == 2);
 
     pstrobj_free(list);
     return 0;
@@ -136,7 +136,7 @@ int test_object_list(int seed, int rep) {
 
 int test_object_dict(int seed, int rep) {
     pstrobj_t *dict = pstrobj_new(NULL);
-    pf_assert_ok(pstrobj_set_dict(dict));
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_dict(dict), 0);
 
     pstrobj_t *x = pstrobj_new(NULL);
     pstrobj_copy_key(x, PSTR("x"));
@@ -146,22 +146,22 @@ int test_object_dict(int seed, int rep) {
     pstrobj_copy_key(y, PSTR("y"));
     pstrobj_set_int(y, 2);
 
-    pf_assert_ok(pstrobj_dict_insert(dict, x));
-    pf_assert_ok(pstrobj_dict_insert(dict, y));
+    PF_ASSERT_ALWAYS_EQ(pstrobj_dict_insert(dict, x), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_dict_insert(dict, y), 0);
 
-    pf_assert(PSTRING_EEXIST == pstrobj_dict_insert(dict, y));
+    PF_ASSERT_ALWAYS(PSTRING_EEXIST == pstrobj_dict_insert(dict, y));
 
     pstrobj_t *found = pstrobj_dict_gets(dict, "x", 1);
-    pf_assert_not_null(found);
+    PF_ASSERT_ALWAYS_NOT_NULL(found);
     int status = 0;
-    pf_assert(1 == pstrobj_expect_long(found, &status));
+    PF_ASSERT_ALWAYS(1 == pstrobj_expect_long(found, &status));
 
-    pf_assert_null(pstrobj_dict_gets(dict, "z", 1));
+    PF_ASSERT_ALWAYS_NULL(pstrobj_dict_gets(dict, "z", 1));
 
     pstrobj_t *removed = pstrobj_dict_remove(dict, "y", 1);
-    pf_assert_not_null(removed);
+    PF_ASSERT_ALWAYS_NOT_NULL(removed);
     pstrobj_free(removed);
-    pf_assert_null(pstrobj_dict_gets(dict, "y", 1));
+    PF_ASSERT_ALWAYS_NULL(pstrobj_dict_gets(dict, "y", 1));
 
     pstrobj_free(dict);
     return 0;
@@ -172,26 +172,26 @@ int test_object_query(int seed, int rep) {
         "{\"a\":1,\"b\":{\"c\":[10,20,30]},\"d\":\"hello\"}"
     );
     pstrobj_t *obj = pstrobj_from_buffer("json", &src, NULL);
-    pf_assert_not_null(obj);
+    PF_ASSERT_ALWAYS_NOT_NULL(obj);
 
     int status = 0;
-    pf_assert(1 == pstrobj_query_long(obj, "/a", &status));
-    pf_assert(status == 0);
+    PF_ASSERT_ALWAYS(1 == pstrobj_query_long(obj, "/a", &status));
+    PF_ASSERT_ALWAYS(status == 0);
 
     status = 0;
-    pf_assert(20 == pstrobj_query_long(obj, "/b/c/1", &status));
-    pf_assert(status == 0);
+    PF_ASSERT_ALWAYS(20 == pstrobj_query_long(obj, "/b/c/1", &status));
+    PF_ASSERT_ALWAYS(status == 0);
 
     status = 0;
-    pf_assert(30 == pstrobj_query_long(obj, "/b/c/-", &status));
-    pf_assert(status == 0);
+    PF_ASSERT_ALWAYS(30 == pstrobj_query_long(obj, "/b/c/-", &status));
+    PF_ASSERT_ALWAYS(status == 0);
 
     status = 0;
     const char *s = pstrobj_query_string(obj, "/d", &status);
-    pf_assert(status == 0);
-    pf_assert(0 == strcmp(s, "hello"));
+    PF_ASSERT_ALWAYS(status == 0);
+    PF_ASSERT_ALWAYS(0 == strcmp(s, "hello"));
 
-    pf_assert_null(pstrobj_query(obj, "/nonexistent"));
+    PF_ASSERT_ALWAYS_NULL(pstrobj_query(obj, "/nonexistent"));
 
     pstrobj_free(obj);
     return 0;
@@ -203,19 +203,19 @@ int test_object_json_roundtrip(int seed, int rep) {
         "\"l\":[1,2,3]}"
     );
     pstrobj_t *obj = pstrobj_from_buffer("json", &src, NULL);
-    pf_assert_not_null(obj);
+    PF_ASSERT_ALWAYS_NOT_NULL(obj);
 
     pstring_t out = { 0 };
-    pf_assert_ok(pstrobj_to_buffer(obj, "json", &out));
-    pf_assert(pstrlen(&out) > 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_to_buffer(obj, "json", &out), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&out) > 0);
 
     pstrobj_t *reparsed = pstrobj_from_buffer("json", &out, NULL);
-    pf_assert_not_null(reparsed);
+    PF_ASSERT_ALWAYS_NOT_NULL(reparsed);
 
     int status = 0;
-    pf_assert(13 == pstrobj_query_long(reparsed, "/i", &status));
+    PF_ASSERT_ALWAYS(13 == pstrobj_query_long(reparsed, "/i", &status));
     status = 0;
-    pf_assert(1 == pstrobj_query_bool(reparsed, "/b", &status));
+    PF_ASSERT_ALWAYS(1 == pstrobj_query_bool(reparsed, "/b", &status));
 
     pstrfree(&out);
     pstrobj_free(obj);
@@ -226,21 +226,21 @@ int test_object_json_roundtrip(int seed, int rep) {
 int test_object_xml_roundtrip(int seed, int rep) {
     pstring_t src = PSTRWRAP("{\"name\":\"Ann\",\"age\":30}");
     pstrobj_t *obj = pstrobj_from_buffer("json", &src, NULL);
-    pf_assert_not_null(obj);
+    PF_ASSERT_ALWAYS_NOT_NULL(obj);
 
     pstring_t xml = { 0 };
-    pf_assert_ok(pstrobj_to_buffer(obj, "xml", &xml));
-    pf_assert(pstrlen(&xml) > 0);
-    pf_assert_not_null(pstrstr(&xml, &PSTRWRAP("name")));
-    pf_assert_not_null(pstrstr(&xml, &PSTRWRAP("Ann")));
+    PF_ASSERT_ALWAYS_EQ(pstrobj_to_buffer(obj, "xml", &xml), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&xml) > 0);
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrstr(&xml, &PSTRWRAP("name")));
+    PF_ASSERT_ALWAYS_NOT_NULL(pstrstr(&xml, &PSTRWRAP("Ann")));
 
     pstrobj_t *reparsed = pstrobj_from_buffer("xml", &xml, NULL);
-    pf_assert_not_null(reparsed);
+    PF_ASSERT_ALWAYS_NOT_NULL(reparsed);
 
     int status = 0;
     const char *name = pstrobj_query_string(reparsed, "/name", &status);
-    pf_assert(status == 0);
-    pf_assert(0 == strcmp(name, "Ann"));
+    PF_ASSERT_ALWAYS(status == 0);
+    PF_ASSERT_ALWAYS(0 == strcmp(name, "Ann"));
 
     pstrfree(&xml);
     pstrobj_free(obj);
@@ -249,16 +249,16 @@ int test_object_xml_roundtrip(int seed, int rep) {
 }
 
 int test_object_errors(int seed, int rep) {
-    pf_assert(PSTRTHROW_EINVAL == pstrobj_set_bool(NULL, 1));
-    pf_assert(PSTRTHROW_EINVAL == pstrobj_list_insert(NULL, NULL, 0));
-    pf_assert_null(pstrobj_list_remove(NULL, 0));
-    pf_assert(PSTRTHROW_EINVAL == pstrobj_dict_insert(NULL, NULL));
-    pf_assert_null(pstrobj_dict_get(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRTHROW_EINVAL == pstrobj_set_bool(NULL, 1));
+    PF_ASSERT_ALWAYS(PSTRTHROW_EINVAL == pstrobj_list_insert(NULL, NULL, 0));
+    PF_ASSERT_ALWAYS_NULL(pstrobj_list_remove(NULL, 0));
+    PF_ASSERT_ALWAYS(PSTRTHROW_EINVAL == pstrobj_dict_insert(NULL, NULL));
+    PF_ASSERT_ALWAYS_NULL(pstrobj_dict_get(NULL, NULL));
 
     pstrobj_t *not_a_dict = pstrobj_new(NULL);
     pstrobj_set_int(not_a_dict, 1);
     pstrobj_t *item = pstrobj_new(NULL);
-    pf_assert(PSTRTHROW_EOBJECT == pstrobj_list_insert(not_a_dict, item, 0));
+    PF_ASSERT_ALWAYS(PSTRTHROW_EOBJECT == pstrobj_list_insert(not_a_dict, item, 0));
 
     pstrobj_free(item);
     pstrobj_free(not_a_dict);

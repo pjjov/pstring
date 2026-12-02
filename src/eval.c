@@ -8,7 +8,7 @@
 #include <pstring/core.h>
 #include <pstring/eval.h>
 
-#include <pf_ctype.h>
+#include <cpolyfill/ctype.h>
 
 #include <limits.h>
 #include <stdlib.h>

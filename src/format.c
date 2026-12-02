@@ -10,7 +10,8 @@
 #include <pstring/format.h>
 #include <pstring/io.h>
 
-#include <pf_io.h>
+#include <cpolyfill/io.h>
+#include "stream.h"
 #include <wchar.h>
 
 #include <limits.h>
@@ -150,7 +151,8 @@ static int format_encoded(pstring_t *dst, const char **esc, va_list args) {
 
     if (format_parse_enc(esc, format, 32))
         return PSTRING_EINVAL;
-    pf_stream_pstring(&stream, &buf);
+    if (pf_stream_pstring(&stream, &buf))
+        return PSTRING_ENOMEM;
 
     const char *encoding = format;
     if (0 == strcmp(format, "*"))
@@ -158,6 +160,7 @@ static int format_encoded(pstring_t *dst, const char **esc, va_list args) {
 
     int result = format_next(&stream, esc, args)
         || pstrenc(dst, &buf, encoding);
+    pf_stream_close(&stream);
     pstrfree(&buf);
     return result;
 }
@@ -238,7 +241,8 @@ static int format_std(
 #undef PRINTF_2
 #undef SWITCH
 
-    return result;
+    /* pf_stream_printf gives the number of bytes written. */
+    return result < 0 ? result : PSTRING_OK;
 }
 
 static int format_next(pf_stream_t *dst, const char **esc, va_list args) {
@@ -248,8 +252,7 @@ static int format_next(pf_stream_t *dst, const char **esc, va_list args) {
     switch (format[len - 1]) {
     case 'P': {
         pstring_t *arg = va_arg(args, pstring_t *);
-        size_t written = pf_stream_write(dst, pstrbuf(arg), pstrlen(arg));
-        return written == pstrlen(arg) ? PSTRING_OK : PSTRING_EIO;
+        return pf_stream_write_all(dst, pstrbuf(arg), pstrlen(arg));
     }
 
     case '?': {
@@ -280,8 +283,7 @@ static int format_next(pf_stream_t *dst, const char **esc, va_list args) {
             return PSTRING_EINVAL;
 
         size_t fmtlen = pstr__nlen(buffer, 256);
-        size_t written = pf_stream_write(dst, buffer, fmtlen);
-        return written == fmtlen ? PSTRING_OK : PSTRING_EIO;
+        return pf_stream_write_all(dst, buffer, fmtlen);
     }
 
     case 'U': {
@@ -295,7 +297,7 @@ static int format_next(pf_stream_t *dst, const char **esc, va_list args) {
         format[len - 1] = 'l';
         format[len] = 'l';
         format[len + 1] = 'u';
-        return pf_stream_printf(dst, format, value);
+        return pstr__stream_printf(dst, format, value);
     }
 
     case 'I': {
@@ -309,7 +311,7 @@ static int format_next(pf_stream_t *dst, const char **esc, va_list args) {
         format[len - 1] = 'l';
         format[len] = 'l';
         format[len + 1] = 'd';
-        return pf_stream_printf(dst, format, value);
+        return pstr__stream_printf(dst, format, value);
     }
 
     default:
@@ -328,9 +330,10 @@ int pstrfmtv(pstring_t *dst, const char *fmt, va_list args) {
         return PSTRTHROW_EINVAL;
 
     size_t original = pstrlen(dst);
-    int rc;
+    int rc = pstrvfprintf(&stream, fmt, args);
+    pf_stream_close(&stream);
 
-    if ((rc = pstrvfprintf(&stream, fmt, args))) {
+    if (rc) {
         pstr__setlen(dst, original);
         return PSTRTHROW(rc, NULL);
     }
@@ -357,7 +360,7 @@ int pstrprintf(const char *fmt, ...) {
 int pstrvprintf(const char *fmt, va_list args) {
     pf_stream_t stream;
 
-    if (pf_stream_file(&stream, stdout))
+    if (pf_stream_from_file(&stream, stdout, false))
         return PSTRTHROW_EINVAL;
 
     return pstrvfprintf(&stream, fmt, args);
@@ -374,7 +377,7 @@ int pstrerrorf(const char *fmt, ...) {
 int pstrverrorf(const char *fmt, va_list args) {
     pf_stream_t stream;
 
-    if (pf_stream_file(&stream, stderr))
+    if (pf_stream_from_file(&stream, stderr, false))
         return PSTRTHROW_EINVAL;
 
     return pstrvfprintf(&stream, fmt, args);

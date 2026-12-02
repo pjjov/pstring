@@ -85,11 +85,10 @@
     provided the engine's `exec` is reentrant, which holds for all bundled
     adapters.
 
-    Locking and counting are built on `pf_threads.h` and `pf_atomic.h`, which
-    use C11 `<threads.h>` and `<stdatomic.h>` where available and fall back to
-    POSIX or Windows threads and GNU C builtins otherwise. Without any atomics
-    the counts are guarded by the same mutex. Define `PSTREXPR_SINGLE_THREADED`
-    (or `PF_NO_PTHREAD`, for POSIX) to drop all locking.
+    Locking and counting are built on cpolyfill's `<cpolyfill/threads.h>` and
+    `<cpolyfill/atomic.h>`, which work on POSIX and Windows threads. Where the
+    compiler has no atomics the counts are guarded by the same mutex. Define
+    `PSTREXPR_SINGLE_THREADED` when building pstring to drop all locking.
 */
 
 #ifndef PSTR_API

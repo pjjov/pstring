@@ -10,7 +10,9 @@
 #include <pstring/object.h>
 #include <pstring/pstring.h>
 
-#include <pf_io.h>
+#include <cpolyfill/io.h>
+
+#include "../stream.h"
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -84,10 +86,10 @@ static int write_value(pf_stream_t *s, pstrobj_t *obj) {
         return pf_stream_puts(s, obj->as.bool_ ? "true" : "false");
 
     case PSTROBJ_LONG:
-        return pf_stream_printf(s, "%ld", obj->as.long_);
+        return pstr__stream_printf(s, "%ld", obj->as.long_);
 
     case PSTROBJ_DOUBLE:
-        return pf_stream_printf(s, "%.17g", obj->as.double_);
+        return pstr__stream_printf(s, "%.17g", obj->as.double_);
 
     case PSTROBJ_STRING:
         return pstrfprintf(s, "%!xml%P", obj->as.string);
@@ -577,10 +579,10 @@ pstrobj_t *pstrobj_load_xml(pf_stream_t *stream, allocator_t *allocator) {
 
     pstring_t buffer = { 0 };
     char chunk[4096];
-    size_t n;
+    pf_ssize_t n;
 
     while ((n = pf_stream_read(stream, chunk, sizeof(chunk))) > 0) {
-        if (pstrcats(&buffer, chunk, n)) {
+        if (pstrcats(&buffer, chunk, (size_t)n)) {
             pstrfree(&buffer);
             return PSTRTHROW_NULL(PSTRING_ENOMEM);
         }

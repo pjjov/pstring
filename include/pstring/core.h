@@ -106,17 +106,21 @@ enum pstring_error {
     PSTRING_EOBJECT = -194,
 };
 
-/** This function set's up the exception handler for the `<pf_exception.h>`
-    exception handling interface. The first call will return `NULL`, after
-    which exception-throwing code can be executed.
+/** These macros emit an exception with the given error code and message.
 
-    The second return value will represent the emitted exception.
+    Exceptions are thrown with cpolyfill's `<cpolyfill/exception.h>`, as
+    module `PSTRING_EXCEPTION`, on the calling thread's stack returned by
+    `pf_exception_thread_stack()`. Without a try block, a throw only returns
+    its error code. To catch them:
 
-    > The global exception stack is thread local.
+    ```c
+        PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+            ...
+        } PF_CATCH(e) {
+            fprintf(stderr, "%s: %s\n", e->func, e->msg);
+        } PF_TRY_END;
+    ```
 */
-PSTR_API pf_exception_t *pstrcatch(int error);
-
-/** These macros emit an exception with the given error code and message. */
 #define PSTRTHROW(code, msg) pstrthrow((code), __func__, (msg))
 #define PSTRTHROWF(code, fmt, ...)                   \
     pstrthrowf((code), __func__, (fmt), __VA_ARGS__)
@@ -153,7 +157,7 @@ PSTR_NORETURN PSTR_API int pstrvthrowf(
 );
 
 /** Emits the exception `e` for the next catcher. */
-PSTR_NORETURN PSTR_API int pstrrethrow(pf_exception_t *e);
+PSTR_NORETURN PSTR_API int pstrrethrow(const pf_exception_t *e);
 
 /** When `PSTRING_DETECT` is defined, this function detects the
     SIMD capabilities of the CPU at runtime. Otherwise, the function

@@ -5,12 +5,13 @@
     SPDX-License-Identifier: Apache-2.0
 */
 
-#include <pf_assert.h>
-#include <pf_io.h>
-#include <pf_test.h>
-#include <pf_typeid.h>
+#include <cpolyfill/assert.h>
+#include <cpolyfill/io.h>
+#include <cpolyfill/test.h>
+#include <cpolyfill/typeid.h>
 
 #include <stdint.h>
+#include <time.h>
 
 #include <pstring/io.h>
 #include <pstring/pstring.h>
@@ -22,28 +23,28 @@ int test_io_read(int seed, int rep) {
     pstring_t *string = PSTR("Hello, world!");
     pf_stream_t stream;
 
-    pf_assert_ok(pf_stream_pstring(&stream, string));
-    pf_assert_ok(pf_stream_seek(&stream, 0, PSTR_SEEK_SET));
-    pf_assert(0 == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS_EQ(pf_stream_pstring(&stream, string), 0);
+    PF_ASSERT_ALWAYS_EQ(pf_stream_seek(&stream, 0, PSTR_SEEK_SET), 0);
+    PF_ASSERT_ALWAYS(0 == pf_stream_tell(&stream));
 
-    pf_assert(5 == pf_stream_read(&stream, buffer, 5));
-    pf_assert(5 == pf_stream_tell(&stream));
-    pf_assert_memcmp(buffer, pstrbuf(string), 5);
+    PF_ASSERT_ALWAYS(5 == pf_stream_read(&stream, buffer, 5));
+    PF_ASSERT_ALWAYS(5 == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS_MEM_EQ(buffer, pstrbuf(string), 5);
 
-    pf_assert(pstrlen(string) - 5 == pf_stream_read(&stream, buffer, BUF_SIZE));
-    pf_assert(pstrlen(string) == pf_stream_tell(&stream));
-    pf_assert_memcmp(buffer, &pstrbuf(string)[5], pstrlen(string) - 5);
+    PF_ASSERT_ALWAYS(pstrlen(string) - 5 == pf_stream_read(&stream, buffer, BUF_SIZE));
+    PF_ASSERT_ALWAYS(pstrlen(string) == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS_MEM_EQ(buffer, &pstrbuf(string)[5], pstrlen(string) - 5);
 
-    pf_assert_ok(pf_stream_seek(&stream, 0, PSTR_SEEK_SET));
-    pf_assert(0 == pf_stream_tell(&stream));
-    pf_assert(5 == pf_stream_read(&stream, buffer, 5));
-    pf_assert(5 == pf_stream_tell(&stream));
-    pf_assert_memcmp(buffer, pstrbuf(string), 5);
+    PF_ASSERT_ALWAYS_EQ(pf_stream_seek(&stream, 0, PSTR_SEEK_SET), 0);
+    PF_ASSERT_ALWAYS(0 == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS(5 == pf_stream_read(&stream, buffer, 5));
+    PF_ASSERT_ALWAYS(5 == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS_MEM_EQ(buffer, pstrbuf(string), 5);
 
-    pf_assert_ok(pf_stream_seek(&stream, -5, PSTR_SEEK_CUR));
-    pf_assert(0 == pf_stream_tell(&stream));
-    pf_assert_ok(pf_stream_seek(&stream, 0, PSTR_SEEK_END));
-    pf_assert(pstrlen(string) == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS_EQ(pf_stream_seek(&stream, -5, PSTR_SEEK_CUR), 0);
+    PF_ASSERT_ALWAYS(0 == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS_EQ(pf_stream_seek(&stream, 0, PSTR_SEEK_END), pstrlen(string));
+    PF_ASSERT_ALWAYS(pstrlen(string) == pf_stream_tell(&stream));
 
     pf_stream_close(&stream);
     return 0;
@@ -54,26 +55,26 @@ int test_io_write(int seed, int rep) {
     pstring_t *string = &buffer;
     pf_stream_t stream;
 
-    pf_assert_ok(pstrnew(&buffer, "Hello, world!", 0, NULL));
-    pf_assert_ok(pf_stream_pstring(&stream, string));
+    PF_ASSERT_ALWAYS_EQ(pstrnew(&buffer, "Hello, world!", 0, NULL), 0);
+    PF_ASSERT_ALWAYS_EQ(pf_stream_pstring(&stream, string), 0);
 
-    pf_assert(3 == pf_stream_write(&stream, "abc", 3));
-    pf_assert(pstrlen(string) == pf_stream_tell(&stream));
-    pf_assert_memcmp("abc", &pstrend(string)[-3], 3);
-    pf_assert(pstrlen(string) == 16);
+    PF_ASSERT_ALWAYS(3 == pf_stream_write(&stream, "abc", 3));
+    PF_ASSERT_ALWAYS(pstrlen(string) == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS_MEM_EQ("abc", &pstrend(string)[-3], 3);
+    PF_ASSERT_ALWAYS(pstrlen(string) == 16);
 
-    pf_assert_ok(pf_stream_seek(&stream, 0, PSTR_SEEK_SET));
-    pf_assert(0 == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS_EQ(pf_stream_seek(&stream, 0, PSTR_SEEK_SET), 0);
+    PF_ASSERT_ALWAYS(0 == pf_stream_tell(&stream));
 
-    pf_assert(4 == pf_stream_write(&stream, "ABCD", 4));
-    pf_assert(4 == pf_stream_tell(&stream));
-    pf_assert(pstrlen(string) == 16);
-    pf_assert_memcmp("ABCDo, world!abc", pstrbuf(string), pstrlen(string));
+    PF_ASSERT_ALWAYS(4 == pf_stream_write(&stream, "ABCD", 4));
+    PF_ASSERT_ALWAYS(4 == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS(pstrlen(string) == 16);
+    PF_ASSERT_ALWAYS_MEM_EQ("ABCDo, world!abc", pstrbuf(string), pstrlen(string));
 
-    pf_assert_ok(pf_stream_seek(&stream, -3, PSTR_SEEK_CUR));
-    pf_assert(1 == pf_stream_tell(&stream));
-    pf_assert_ok(pf_stream_seek(&stream, 0, PSTR_SEEK_END));
-    pf_assert(pstrlen(string) == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS_EQ(pf_stream_seek(&stream, -3, PSTR_SEEK_CUR), 1);
+    PF_ASSERT_ALWAYS(1 == pf_stream_tell(&stream));
+    PF_ASSERT_ALWAYS_EQ(pf_stream_seek(&stream, 0, PSTR_SEEK_END), pstrlen(string));
+    PF_ASSERT_ALWAYS(pstrlen(string) == pf_stream_tell(&stream));
 
     pf_stream_close(&stream);
     return 0;
@@ -85,16 +86,16 @@ int test_io_format(int seed, int rep) {
     struct tm tp = { .tm_mday = 31 };
     int8_t byte = 3;
 
-    pf_assert_ok(pstrfmt(&buf, "%P %D %.2Ib", &str, "%d", &tp, byte));
-    pf_assert_true(pstrequals(&buf, "Hello 31 03", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&buf, "%P %D %.2Ib", &str, "%d", &tp, byte), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&buf, "Hello 31 03", 0));
 
     pstrclear(&buf);
 
-    pf_assert_ok(pstrfmt(
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(
         &buf, "%!html%P world! Bye %!*%s!", PSTR("<Hello>"), "hex", "world"
-    ));
+    ), 0);
 
-    pf_assert_true(pstrequals(&buf, "&lt;Hello&gt; world! Bye 776F726C64!", 0));
+    PF_ASSERT_ALWAYS(pstrequals(&buf, "&lt;Hello&gt; world! Bye 776F726C64!", 0));
 
     pstrfree(&buf);
     return 0;
@@ -124,24 +125,24 @@ int test_io_json(int seed, int rep) {
     pstring_t str = { 0 };
     pf_stream_t base;
 
-    pf_assert_ok(pf_stream_pstring(&base, &str));
-    pf_assert_ok(pstream_save_json(&base, &src, &model));
+    PF_ASSERT_ALWAYS_EQ(pf_stream_pstring(&base, &str), 0);
+    PF_ASSERT_ALWAYS_EQ(pstream_save_json(&base, &src, &model), 0);
 
-    pf_assert_true(pstrequals(
+    PF_ASSERT_ALWAYS(pstrequals(
         &str,
         "{\"i\":13,\"pstr\":\"Hello\\n\",\"d\":5.500000,\"str\":"
         "\"\\\"world\\\"\"}",
         0
     ));
 
-    pf_assert_ok(pf_stream_seek(&base, 0, SEEK_SET));
-    pf_assert_ok(pstream_load_json(&base, &dst, &model));
+    PF_ASSERT_ALWAYS_EQ(pf_stream_seek(&base, 0, SEEK_SET), 0);
+    PF_ASSERT_ALWAYS_EQ(pstream_load_json(&base, &dst, &model), 0);
 
-    pf_assert(dst.i == 13);
-    pf_assert(pstrequals(&dst.pstr, "Hello\n", 0));
-    pf_assert_not_null(dst.str);
-    pf_assert(0 == strcmp(dst.str, "\"world\""));
-    pf_assert(dst.d == 5.5);
+    PF_ASSERT_ALWAYS(dst.i == 13);
+    PF_ASSERT_ALWAYS(pstrequals(&dst.pstr, "Hello\n", 0));
+    PF_ASSERT_ALWAYS_NOT_NULL(dst.str);
+    PF_ASSERT_ALWAYS(0 == strcmp(dst.str, "\"world\""));
+    PF_ASSERT_ALWAYS(dst.d == 5.5);
 
     pstrfree(&dst.pstr);
     free((void *)dst.str);

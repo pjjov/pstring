@@ -23,7 +23,7 @@
 
 #include <allocator.h>
 #include <allocator_std.h>
-#include <pf_macro.h>
+#include <cpolyfill/macro.h>
 
 #include <limits.h>
 #include <stdint.h>
@@ -78,7 +78,7 @@ int pstralloc(pstring_t *out, size_t capacity, allocator_t *alloc) {
         }
     }
 
-    capacity = PF_ALIGN_CEIL(capacity + 1, ALIGNMENT);
+    capacity = PF_ALIGN_UP(capacity + 1, ALIGNMENT);
     char *buffer = allocate_aligned(alloc, capacity, ALIGNMENT);
     if (!buffer) {
         deallocate(alloc, buffer, capacity);
@@ -275,7 +275,7 @@ int pstrgrow(pstring_t *str, size_t count) {
     }
 
     size_t old = pstrcap(str) + 1;
-    size_t capacity = PF_ALIGN_CEIL(old + count, ALIGNMENT);
+    size_t capacity = PF_ALIGN_UP(old + count, ALIGNMENT);
     char *buffer = reallocate(pstrallocator(str), pstrbuf(str), old, capacity);
 
     if (!buffer)
@@ -291,7 +291,7 @@ int pstrshrink(pstring_t *str) {
         return PSTRTHROW_EINVAL;
 
     size_t old = pstrcap(str) + 1;
-    size_t capacity = PF_ALIGN_CEIL(pstrlen(str) + 1, ALIGNMENT);
+    size_t capacity = PF_ALIGN_UP(pstrlen(str) + 1, ALIGNMENT);
     char *buffer = reallocate(pstrallocator(str), pstrbuf(str), old, capacity);
 
     if (!buffer)

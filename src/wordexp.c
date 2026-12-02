@@ -34,13 +34,12 @@
 #include <allocator.h>
 #include <allocator_arena.h>
 #include <allocator_std.h>
-#include <pf_ctype.h>
-#include <pf_filesystem.h>
-#include <pf_process.h>
+#include <cpolyfill/ctype.h>
+#include <cpolyfill/fs.h>
+#include <cpolyfill/process.h>
 
-#define PF_ARRAY_USE_ALLOCATOR_T
-#define PF_ARRAY_DEFAULT_ALLOCATOR NULL
-#include <pf_array.h>
+#define PSTR_ARRAY_DEFAULT_ALLOCATOR NULL
+#include "array.h"
 
 #define MAX_ENV_NAME_LEN 256
 
@@ -56,7 +55,7 @@
     have been decided. */
 #define PSTR_QUOTE_MARK '\x01'
 
-typedef PF_ARRAY(pstring_t) words_t;
+typedef PSTR_ARRAY(pstring_t) words_t;
 
 typedef struct pstrexpand_t {
     int flags;
@@ -218,11 +217,11 @@ static const char *find_closing_double(const char *p, const char *end) {
 static int words_push_dup(words_t *words, const pstring_t *s) {
     pstring_t *dst;
 
-    if (!(dst = PF_ARRAY_INCR(words, 1)))
+    if (!(dst = PSTR_ARRAY_INCR(words, 1)))
         return PSTRING_ENOMEM;
 
     if (pstrdup(dst, s, NULL)) {
-        PF_ARRAY_DECR(words, 1);
+        PSTR_ARRAY_DECR(words, 1);
         return PSTRING_ENOMEM;
     }
 
@@ -568,7 +567,7 @@ static int fs_skip_ws(split_state_t *state) {
         if (pstrlen(src) == 0) {
             pstring_t empty;
             pstrslice(&empty, src, 0, 0);
-            return PF_ARRAY_PUSH(state->words, &empty, 1);
+            return PSTR_ARRAY_PUSH(state->words, &empty, 1);
         }
     } else {
         pstrlstrip(src, state->ws);
@@ -664,8 +663,8 @@ static int field_split(split_state_t *state) {
 }
 
 static int expand_pathname(path_state_t *state) {
-    for (size_t i = 0; i < PF_ARRAY_LEN(state->words); i++) {
-        pstring_t *word = PF_ARRAY_SLOT(state->words, i);
+    for (size_t i = 0; i < PSTR_ARRAY_LEN(state->words); i++) {
+        pstring_t *word = PSTR_ARRAY_SLOT(state->words, i);
 
         int hasGlob = pstrpbrk(word, "*?[") != NULL;
 
@@ -680,7 +679,7 @@ static int expand_pathname(path_state_t *state) {
             pstring_t clean;
             if (pstrdup(&clean, word, NULL))
                 return PSTRING_ENOMEM;
-            PF_ARRAY_PUSH(state->result, &clean, 1);
+            PSTR_ARRAY_PUSH(state->result, &clean, 1);
         }
     }
 
@@ -688,9 +687,9 @@ static int expand_pathname(path_state_t *state) {
 }
 
 static void words_free(words_t *words) {
-    for (size_t i = 0; i < PF_ARRAY_LEN(words); i++)
-        pstrfree(PF_ARRAY_SLOT(words, i));
-    PF_ARRAY_FREE(words);
+    for (size_t i = 0; i < PSTR_ARRAY_LEN(words); i++)
+        pstrfree(PSTR_ARRAY_SLOT(words, i));
+    PSTR_ARRAY_FREE(words);
 }
 
 /** A run of `src` that is either entirely outside quotes (`quoted ==
@@ -704,7 +703,7 @@ typedef struct {
     int quoted;
 } word_span_t;
 
-typedef PF_ARRAY(word_span_t) word_spans_t;
+typedef PSTR_ARRAY(word_span_t) word_spans_t;
 
 /** Splits `src` into alternating quoted/unquoted spans for
     `brace_expand_word`. This only needs to track *which* regions are
@@ -728,7 +727,7 @@ static int split_quote_spans(pstring_t *src, word_spans_t *spans) {
         if (c == '\'' || c == '"') {
             if (p > segStart) {
                 word_span_t unquoted = { segStart, p, 0 };
-                if (PF_ARRAY_PUSH(spans, &unquoted, 1))
+                if (PSTR_ARRAY_PUSH(spans, &unquoted, 1))
                     return PSTRING_ENOMEM;
             }
 
@@ -753,7 +752,7 @@ static int split_quote_spans(pstring_t *src, word_spans_t *spans) {
                 p++; /* consume the closing quote */
 
             word_span_t quoted = { qstart, p, 1 };
-            if (PF_ARRAY_PUSH(spans, &quoted, 1))
+            if (PSTR_ARRAY_PUSH(spans, &quoted, 1))
                 return PSTRING_ENOMEM;
 
             segStart = p;
@@ -765,7 +764,7 @@ static int split_quote_spans(pstring_t *src, word_spans_t *spans) {
 
     if (p > segStart) {
         word_span_t unquoted = { segStart, p, 0 };
-        if (PF_ARRAY_PUSH(spans, &unquoted, 1))
+        if (PSTR_ARRAY_PUSH(spans, &unquoted, 1))
             return PSTRING_ENOMEM;
     }
 
@@ -783,32 +782,32 @@ static int split_quote_spans(pstring_t *src, word_spans_t *spans) {
     product of every span's alternatives, in order. */
 static int brace_expand_word(words_t *out, pstring_t *src, allocator_t *arena) {
     word_spans_t spans;
-    PF_ARRAY_WITH_ALLOCATOR(&spans, arena);
+    PSTR_ARRAY_WITH_ALLOCATOR(&spans, arena);
 
     int rc = split_quote_spans(src, &spans);
     if (rc) {
-        PF_ARRAY_FREE(&spans);
+        PSTR_ARRAY_FREE(&spans);
         return rc;
     }
 
     words_t acc;
-    PF_ARRAY_WITH_ALLOCATOR(&acc, arena);
+    PSTR_ARRAY_WITH_ALLOCATOR(&acc, arena);
 
     pstring_t empty;
     pstrwrap(&empty, "", 0, 0);
     if ((rc = words_push_dup(&acc, &empty))) {
-        PF_ARRAY_FREE(&spans);
+        PSTR_ARRAY_FREE(&spans);
         words_free(&acc);
         return rc;
     }
 
-    for (size_t i = 0; !rc && i < PF_ARRAY_LEN(&spans); i++) {
-        word_span_t *sp = PF_ARRAY_SLOT(&spans, i);
+    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&spans); i++) {
+        word_span_t *sp = PSTR_ARRAY_SLOT(&spans, i);
         pstring_t spanText;
         pstrrange(&spanText, src, sp->start, sp->end);
 
         words_t spanAlts;
-        PF_ARRAY_WITH_ALLOCATOR(&spanAlts, arena);
+        PSTR_ARRAY_WITH_ALLOCATOR(&spanAlts, arena);
 
         if (sp->quoted) {
             rc = words_push_dup(&spanAlts, &spanText);
@@ -826,16 +825,16 @@ static int brace_expand_word(words_t *out, pstring_t *src, allocator_t *arena) {
         }
 
         words_t next;
-        PF_ARRAY_WITH_ALLOCATOR(&next, arena);
+        PSTR_ARRAY_WITH_ALLOCATOR(&next, arena);
 
-        for (size_t a = 0; !rc && a < PF_ARRAY_LEN(&acc); a++) {
-            for (size_t b = 0; !rc && b < PF_ARRAY_LEN(&spanAlts); b++) {
+        for (size_t a = 0; !rc && a < PSTR_ARRAY_LEN(&acc); a++) {
+            for (size_t b = 0; !rc && b < PSTR_ARRAY_LEN(&spanAlts); b++) {
                 pstring_t combined;
-                rc = pstrdup(&combined, PF_ARRAY_SLOT(&acc, a), NULL);
+                rc = pstrdup(&combined, PSTR_ARRAY_SLOT(&acc, a), NULL);
                 if (!rc)
-                    rc = pstrcat(&combined, PF_ARRAY_SLOT(&spanAlts, b));
+                    rc = pstrcat(&combined, PSTR_ARRAY_SLOT(&spanAlts, b));
                 if (!rc)
-                    rc = PF_ARRAY_PUSH(&next, &combined, 1) ? PSTRING_ENOMEM
+                    rc = PSTR_ARRAY_PUSH(&next, &combined, 1) ? PSTRING_ENOMEM
                                                             : PSTRING_OK;
                 if (rc)
                     pstrfree(&combined);
@@ -847,7 +846,7 @@ static int brace_expand_word(words_t *out, pstring_t *src, allocator_t *arena) {
         acc = next;
     }
 
-    PF_ARRAY_FREE(&spans); /* word_span_t elements aren't owned */
+    PSTR_ARRAY_FREE(&spans); /* word_span_t elements aren't owned */
 
     if (rc) {
         words_free(&acc);
@@ -891,7 +890,7 @@ static int expand_one_word(
     pstrslice(&expandedSlice, &expanded, 0, pstrlen(&expanded));
 
     words_t splitWords;
-    PF_ARRAY_WITH_ALLOCATOR(&splitWords, arena);
+    PSTR_ARRAY_WITH_ALLOCATOR(&splitWords, arena);
 
     split_state_t splitState;
     splitState.handler = handler;
@@ -921,8 +920,8 @@ static int expand_with(
     if (rc)
         return rc;
 
-    for (size_t i = 0; !rc && i < PF_ARRAY_LEN(&alts); i++)
-        rc = expand_one_word(handler, arena, result, PF_ARRAY_SLOT(&alts, i));
+    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&alts); i++)
+        rc = expand_one_word(handler, arena, result, PSTR_ARRAY_SLOT(&alts, i));
 
     words_free(&alts);
     return rc;
@@ -945,16 +944,16 @@ int pstrexpand_with(
     allocator_t *arena = &_arena.alloc;
 
     words_t words;
-    PF_ARRAY_WITH_ALLOCATOR(&words, &standard_allocator);
+    PSTR_ARRAY_WITH_ALLOCATOR(&words, &standard_allocator);
 
     int rc = expand_with(&handler, arena, &words, src);
 
     arena_allocator_free(&_arena);
 
     if (!rc) {
-        dst->items = PF_ARRAY_GET(&words, 0);
-        dst->length = PF_ARRAY_LEN(&words);
-        dst->capacity = PF_ARRAY_CAP(&words);
+        dst->items = PSTR_ARRAY_GET(&words, 0);
+        dst->length = PSTR_ARRAY_LEN(&words);
+        dst->capacity = PSTR_ARRAY_CAP(&words);
         dst->allocator = &standard_allocator;
     } else {
         words_free(&words);
@@ -968,21 +967,22 @@ static int default_expand_tilde(
 ) {
     (void)flags;
 
-    /* pf_homedir requires a NUL-terminated string. */
+    /* pf_home_dir_of requires a NUL-terminated string. An empty name is
+       the current user. */
     char name[256];
     const char *cname = pstrterms((pstring_t *)username, name, sizeof(name));
     if (!cname)
         return PSTRING_ENOMEM;
 
     char path[4096];
-    if (!pf_homedir(name, path, sizeof(path)))
+    if (pf_home_dir_of(cname, path, sizeof(path)) < 0)
         return PSTRING_ENOENT;
 
     return pstrcats(out, path, 0);
 }
 
 static int default_expand_pid(pstring_t *out) {
-    return pstrfmt(out, "%ld", (long)getpid());
+    return pstrfmt(out, "%ld", (long)pf_getpid());
 }
 
 /** Runs `cmd` (already-expanded shell text) through the platform shell
@@ -1001,7 +1001,7 @@ static int default_expand_command(pstring_t *out, const pstring_t *cmd) {
     if (pstrdup(&owned, cmd, NULL))
         return PSTRING_ENOMEM;
 
-    FILE *pipe = popen(pstrbuf(&owned), "r");
+    FILE *pipe = pf_popen(pstrbuf(&owned), "r");
     pstrfree(&owned);
 
     if (!pipe)
@@ -1014,7 +1014,7 @@ static int default_expand_command(pstring_t *out, const pstring_t *cmd) {
     while (!rc && (n = fread(chunk, 1, sizeof(chunk), pipe)) > 0)
         rc = pstrcats(out, chunk, n);
 
-    pclose(pipe);
+    pf_pclose(pipe);
 
     if (rc)
         return rc;

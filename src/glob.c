@@ -16,12 +16,11 @@
 #include <allocator.h>
 #include <allocator_std.h>
 
-#include <pf_dirent.h>
-#include <pf_filesystem.h>
+#include <cpolyfill/dirent.h>
+#include <cpolyfill/fs.h>
 
-#define PF_ARRAY_USE_ALLOCATOR_T
-#define PF_ARRAY_DEFAULT_ALLOCATOR NULL
-#include <pf_array.h>
+#define PSTR_ARRAY_DEFAULT_ALLOCATOR NULL
+#include "array.h"
 
 /** ### pstrglob_match
 
@@ -145,7 +144,7 @@ int pstrglob_match(const char *pattern, const pstring_t *name, int flags) {
 
 /* ---- filesystem walking ------------------------------------------ */
 
-typedef PF_ARRAY(pstring_t) pstrglob_words_t;
+typedef PSTR_ARRAY(pstring_t) pstrglob_words_t;
 
 static int is_separator(char c) {
 #ifdef PSTRGLOB_WINDOWS
@@ -185,14 +184,14 @@ static int glob_list_dir(
     allocator_t *alloc,
     pstrglob_words_t *out
 ) {
-    struct dirent *entry;
+    struct pf_dirent *entry;
     int matched = 0;
-    DIR *dp;
+    pf_dir_t *dp;
 
-    if (!(dp = opendir(dir[0] ? dir : ".")))
+    if (!(dp = pf_opendir(dir[0] ? dir : ".")))
         return PSTRING_OK;
 
-    while ((entry = readdir(dp))) {
+    while ((entry = pf_readdir(dp))) {
         if (0 == strcmp(entry->d_name, ".") || 0 == strcmp(entry->d_name, ".."))
             continue;
 
@@ -212,11 +211,11 @@ static int glob_list_dir(
             entry->d_name
         );
         if (n < 0 || (size_t)n >= sizeof(full)) {
-            closedir(dp);
+            pf_closedir(dp);
             return PSTRTHROW(PSTRING_ENOMEM, NULL);
         }
 
-        if ((flags & PSTRGLOB_MARK) && pf_isdir(full)
+        if ((flags & PSTRGLOB_MARK) && pf_is_dir(full)
             && n + 1 < (int)sizeof(full)) {
             full[n++] = '/';
             full[n] = '\0';
@@ -224,18 +223,18 @@ static int glob_list_dir(
 
         pstring_t item;
         if (pstrnew(&item, full, 0, alloc)) {
-            closedir(dp);
+            pf_closedir(dp);
             return PSTRTHROW(PSTRING_ENOMEM, NULL);
         }
-        if (PF_ARRAY_PUSH(out, &item, 1)) {
+        if (PSTR_ARRAY_PUSH(out, &item, 1)) {
             pstrfree(&item);
-            closedir(dp);
+            pf_closedir(dp);
             return PSTRTHROW(PSTRING_ENOMEM, NULL);
         }
         matched = 1;
     }
 
-    closedir(dp);
+    pf_closedir(dp);
     (void)matched;
     return PSTRING_OK;
 }
@@ -253,13 +252,13 @@ static int glob_cmp(const void *a, const void *b) {
 static int merge_words_into(
     pstrarray_t *dst, pstrglob_words_t *words, allocator_t *alloc
 ) {
-    size_t added = PF_ARRAY_LEN(words);
-    pstring_t *slots = PF_ARRAY_GET(words, 0);
+    size_t added = PSTR_ARRAY_LEN(words);
+    pstring_t *slots = PSTR_ARRAY_GET(words, 0);
 
     if (dst->items == NULL && dst->length == 0 && dst->capacity == 0) {
         dst->items = slots;
         dst->length = added;
-        dst->capacity = PF_ARRAY_CAP(words);
+        dst->capacity = PSTR_ARRAY_CAP(words);
         dst->allocator = alloc;
         return PSTRING_OK;
     }
@@ -277,7 +276,7 @@ static int merge_words_into(
                 for (; i < added; i++)
                     pstrfree(&slots[i]);
                 deallocate(
-                    alloc, slots, PF_ARRAY_CAP(words) * sizeof(pstring_t)
+                    alloc, slots, PSTR_ARRAY_CAP(words) * sizeof(pstring_t)
                 );
                 return PSTRTHROW_ENOMEM;
             }
@@ -288,7 +287,7 @@ static int merge_words_into(
         dst->items[dst->length++] = slots[i];
     }
 
-    deallocate(alloc, slots, PF_ARRAY_CAP(words) * sizeof(pstring_t));
+    deallocate(alloc, slots, PSTR_ARRAY_CAP(words) * sizeof(pstring_t));
     return PSTRING_OK;
 }
 
@@ -339,7 +338,7 @@ static int glob_walk(
             if (!pf_exists(joined))
                 return PSTRING_OK;
 
-            if ((flags & PSTRGLOB_MARK) && pf_isdir(joined)
+            if ((flags & PSTRGLOB_MARK) && pf_is_dir(joined)
                 && n + 1 < (int)sizeof(joined)) {
                 joined[n++] = '/';
                 joined[n] = '\0';
@@ -348,7 +347,7 @@ static int glob_walk(
             pstring_t item;
             if (pstrnew(&item, joined, 0, alloc))
                 return PSTRTHROW(PSTRING_ENOMEM, NULL);
-            if (PF_ARRAY_PUSH(out, &item, 1)) {
+            if (PSTR_ARRAY_PUSH(out, &item, 1)) {
                 pstrfree(&item);
                 return PSTRTHROW(PSTRING_ENOMEM, NULL);
             }
@@ -359,31 +358,31 @@ static int glob_walk(
     }
 
     pstrglob_words_t matches;
-    PF_ARRAY_WITH_ALLOCATOR(&matches, alloc);
+    PSTR_ARRAY_WITH_ALLOCATOR(&matches, alloc);
 
     int rc = glob_list_dir(prefix, component, flags, alloc, &matches);
     if (rc) {
-        PF_ARRAY_FREE(&matches);
+        PSTR_ARRAY_FREE(&matches);
         return rc;
     }
 
-    if (!(flags & PSTRGLOB_NOSORT) && PF_ARRAY_LEN(&matches) > 1) {
+    if (!(flags & PSTRGLOB_NOSORT) && PSTR_ARRAY_LEN(&matches) > 1) {
         qsort(
-            PF_ARRAY_GET(&matches, 0),
-            PF_ARRAY_LEN(&matches),
+            PSTR_ARRAY_GET(&matches, 0),
+            PSTR_ARRAY_LEN(&matches),
             sizeof(pstring_t),
             glob_cmp
         );
     }
 
-    for (size_t k = 0; k < PF_ARRAY_LEN(&matches); k++) {
-        pstring_t *dir = PF_ARRAY_SLOT(&matches, k);
+    for (size_t k = 0; k < PSTR_ARRAY_LEN(&matches); k++) {
+        pstring_t *dir = PSTR_ARRAY_SLOT(&matches, k);
 
         if (isLast) {
-            if (PF_ARRAY_PUSH(out, dir, 1)) {
-                for (; k < PF_ARRAY_LEN(&matches); k++)
-                    pstrfree(PF_ARRAY_SLOT(&matches, k));
-                PF_ARRAY_FREE(&matches);
+            if (PSTR_ARRAY_PUSH(out, dir, 1)) {
+                for (; k < PSTR_ARRAY_LEN(&matches); k++)
+                    pstrfree(PSTR_ARRAY_SLOT(&matches, k));
+                PSTR_ARRAY_FREE(&matches);
                 return PSTRTHROW(PSTRING_ENOMEM, NULL);
             }
             continue;
@@ -399,14 +398,14 @@ static int glob_walk(
         pstrfree(dir);
 
         if ((rc = glob_walk(dirbuf, rest, restlen, flags, alloc, out))) {
-            for (k++; k < PF_ARRAY_LEN(&matches); k++)
-                pstrfree(PF_ARRAY_SLOT(&matches, k));
-            PF_ARRAY_FREE(&matches);
+            for (k++; k < PSTR_ARRAY_LEN(&matches); k++)
+                pstrfree(PSTR_ARRAY_SLOT(&matches, k));
+            PSTR_ARRAY_FREE(&matches);
             return rc;
         }
     }
 
-    PF_ARRAY_FREE(&matches);
+    PSTR_ARRAY_FREE(&matches);
     return PSTRING_OK;
 }
 
@@ -429,7 +428,7 @@ int pstrglob(
         return PSTRTHROW_ENOMEM;
 
     pstrglob_words_t words;
-    PF_ARRAY_WITH_ALLOCATOR(&words, alloc);
+    PSTR_ARRAY_WITH_ALLOCATOR(&words, alloc);
 
     /* an absolute path's leading '/' is not itself a pattern component */
     const char *start = patstr;
@@ -441,11 +440,11 @@ int pstrglob(
 
     int rc = glob_walk(root, start, strlen(start), flags, alloc, &words);
 
-    if (!rc && PF_ARRAY_LEN(&words) == 0) {
+    if (!rc && PSTR_ARRAY_LEN(&words) == 0) {
         if (flags & PSTRGLOB_NOCHECK) {
             pstring_t item;
             if (pstrdup(&item, pattern, alloc)
-                || PF_ARRAY_PUSH(&words, &item, 1))
+                || PSTR_ARRAY_PUSH(&words, &item, 1))
                 rc = PSTRTHROW(PSTRING_ENOMEM, NULL);
         } else {
             rc = PSTRING_ENOENT;
@@ -453,9 +452,9 @@ int pstrglob(
     }
 
     if (rc) {
-        for (size_t i = 0; i < PF_ARRAY_LEN(&words); i++)
-            pstrfree(PF_ARRAY_SLOT(&words, i));
-        PF_ARRAY_FREE(&words);
+        for (size_t i = 0; i < PSTR_ARRAY_LEN(&words); i++)
+            pstrfree(PSTR_ARRAY_SLOT(&words, i));
+        PSTR_ARRAY_FREE(&words);
         return rc;
     }
 
@@ -469,7 +468,7 @@ typedef struct {
     const char *end;
 } brace_span_t;
 
-typedef PF_ARRAY(brace_span_t) brace_spans_t;
+typedef PSTR_ARRAY(brace_span_t) brace_spans_t;
 
 /** Copies [start,end) to `dst`, unescaping only the three characters
     that are meaningful to brace syntax (`{`, `}`, `,`); every other
@@ -544,20 +543,20 @@ static int brace_split(
             depth--;
         } else if (*p == ',' && depth == 0) {
             brace_span_t span = { segStart, p };
-            if (PF_ARRAY_PUSH(segs, &span, 1))
+            if (PSTR_ARRAY_PUSH(segs, &span, 1))
                 return PSTRTHROW_ENOMEM;
             segStart = p + 1;
         }
     }
 
     brace_span_t span = { segStart, end };
-    return PF_ARRAY_PUSH(segs, &span, 1) ? PSTRTHROW_ENOMEM : PSTRING_OK;
+    return PSTR_ARRAY_PUSH(segs, &span, 1) ? PSTRTHROW_ENOMEM : PSTRING_OK;
 }
 
 static void free_words(pstrglob_words_t *words) {
-    for (size_t i = 0; i < PF_ARRAY_LEN(words); i++)
-        pstrfree(PF_ARRAY_SLOT(words, i));
-    PF_ARRAY_FREE(words);
+    for (size_t i = 0; i < PSTR_ARRAY_LEN(words); i++)
+        pstrfree(PSTR_ARRAY_SLOT(words, i));
+    PSTR_ARRAY_FREE(words);
 }
 
 /** The recursive core of `pstrbrace`: expands every brace group found
@@ -600,7 +599,7 @@ static int brace_expand_range(
         pstring_t item = { 0 };
         int rc = brace_copy_literal(&item, start, end);
         if (!rc)
-            rc = PF_ARRAY_PUSH(out, &item, 1) ? PSTRTHROW_ENOMEM : PSTRING_OK;
+            rc = PSTR_ARRAY_PUSH(out, &item, 1) ? PSTRTHROW_ENOMEM : PSTRING_OK;
         if (rc)
             pstrfree(&item);
         return rc;
@@ -611,7 +610,7 @@ static int brace_expand_range(
 
     if (!close || !hasComma) {
         pstrglob_words_t tail;
-        PF_ARRAY_WITH_ALLOCATOR(&tail, alloc);
+        PSTR_ARRAY_WITH_ALLOCATOR(&tail, alloc);
 
         int rc = brace_expand_range(p + 1, end, alloc, &tail);
         if (rc) {
@@ -619,15 +618,15 @@ static int brace_expand_range(
             return rc;
         }
 
-        for (size_t i = 0; !rc && i < PF_ARRAY_LEN(&tail); i++) {
+        for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&tail); i++) {
             pstring_t item = { 0 };
             rc = brace_copy_literal(&item, start, p);
             if (!rc)
                 rc = pstrcatc(&item, '{');
             if (!rc)
-                rc = pstrcat(&item, PF_ARRAY_SLOT(&tail, i));
+                rc = pstrcat(&item, PSTR_ARRAY_SLOT(&tail, i));
             if (!rc)
-                rc = PF_ARRAY_PUSH(out, &item, 1) ? PSTRTHROW_ENOMEM
+                rc = PSTR_ARRAY_PUSH(out, &item, 1) ? PSTRTHROW_ENOMEM
                                                   : PSTRING_OK;
             if (rc)
                 pstrfree(&item);
@@ -638,43 +637,43 @@ static int brace_expand_range(
     }
 
     brace_spans_t segs;
-    PF_ARRAY_WITH_ALLOCATOR(&segs, alloc);
+    PSTR_ARRAY_WITH_ALLOCATOR(&segs, alloc);
     int rc = brace_split(p + 1, close, &segs);
     if (rc) {
-        PF_ARRAY_FREE(&segs);
+        PSTR_ARRAY_FREE(&segs);
         return rc;
     }
 
     pstrglob_words_t suffixes;
-    PF_ARRAY_WITH_ALLOCATOR(&suffixes, alloc);
+    PSTR_ARRAY_WITH_ALLOCATOR(&suffixes, alloc);
     rc = brace_expand_range(close + 1, end, alloc, &suffixes);
     if (rc) {
-        PF_ARRAY_FREE(&segs);
+        PSTR_ARRAY_FREE(&segs);
         free_words(&suffixes);
         return rc;
     }
 
-    for (size_t i = 0; !rc && i < PF_ARRAY_LEN(&segs); i++) {
-        brace_span_t *seg = PF_ARRAY_SLOT(&segs, i);
+    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&segs); i++) {
+        brace_span_t *seg = PSTR_ARRAY_SLOT(&segs, i);
 
         pstrglob_words_t segAlts;
-        PF_ARRAY_WITH_ALLOCATOR(&segAlts, alloc);
+        PSTR_ARRAY_WITH_ALLOCATOR(&segAlts, alloc);
         rc = brace_expand_range(seg->start, seg->end, alloc, &segAlts);
         if (rc) {
             free_words(&segAlts);
             break;
         }
 
-        for (size_t j = 0; !rc && j < PF_ARRAY_LEN(&segAlts); j++) {
-            for (size_t k = 0; !rc && k < PF_ARRAY_LEN(&suffixes); k++) {
+        for (size_t j = 0; !rc && j < PSTR_ARRAY_LEN(&segAlts); j++) {
+            for (size_t k = 0; !rc && k < PSTR_ARRAY_LEN(&suffixes); k++) {
                 pstring_t item = { 0 };
                 rc = brace_copy_literal(&item, start, p);
                 if (!rc)
-                    rc = pstrcat(&item, PF_ARRAY_SLOT(&segAlts, j));
+                    rc = pstrcat(&item, PSTR_ARRAY_SLOT(&segAlts, j));
                 if (!rc)
-                    rc = pstrcat(&item, PF_ARRAY_SLOT(&suffixes, k));
+                    rc = pstrcat(&item, PSTR_ARRAY_SLOT(&suffixes, k));
                 if (!rc)
-                    rc = PF_ARRAY_PUSH(out, &item, 1) ? PSTRTHROW_ENOMEM
+                    rc = PSTR_ARRAY_PUSH(out, &item, 1) ? PSTRTHROW_ENOMEM
                                                       : PSTRING_OK;
                 if (rc)
                     pstrfree(&item);
@@ -685,7 +684,7 @@ static int brace_expand_range(
     }
 
     free_words(&suffixes);
-    PF_ARRAY_FREE(&segs); /* brace_span_t elements aren't owned */
+    PSTR_ARRAY_FREE(&segs); /* brace_span_t elements aren't owned */
 
     return rc;
 }
@@ -698,7 +697,7 @@ int pstrbrace(pstrarray_t *dst, const pstring_t *pattern, allocator_t *alloc) {
         alloc = &standard_allocator;
 
     pstrglob_words_t words;
-    PF_ARRAY_WITH_ALLOCATOR(&words, alloc);
+    PSTR_ARRAY_WITH_ALLOCATOR(&words, alloc);
 
     int rc = brace_expand_range(
         pstrbuf(pattern), pstrend(pattern), alloc, &words

@@ -5,8 +5,8 @@
     SPDX-License-Identifier: Apache-2.0
 */
 
-#include <pf_assert.h>
-#include <pf_test.h>
+#include <cpolyfill/assert.h>
+#include <cpolyfill/test.h>
 
 #include <pstring/glob.h>
 #include <pstring/pstring.h>
@@ -27,47 +27,47 @@
 #endif
 
 int test_glob_match_basic(int seed, int rep) {
-    pf_assert_true(pstrglob_match("*.c", &PSTRWRAP("main.c"), 0));
-    pf_assert_false(pstrglob_match("*.c", &PSTRWRAP("main.h"), 0));
-    pf_assert_true(pstrglob_match("?ain.c", &PSTRWRAP("main.c"), 0));
-    pf_assert_true(pstrglob_match("m*.c", &PSTRWRAP("main.c"), 0));
-    pf_assert_true(pstrglob_match("m*n.c", &PSTRWRAP("main.c"), 0));
-    pf_assert_true(pstrglob_match("*", &PSTRWRAP("anything"), 0));
-    pf_assert_true(pstrglob_match("exact", &PSTRWRAP("exact"), 0));
-    pf_assert_false(pstrglob_match("exact", &PSTRWRAP("exacts"), 0));
+    PF_ASSERT_ALWAYS(pstrglob_match("*.c", &PSTRWRAP("main.c"), 0));
+    PF_ASSERT_ALWAYS(!(pstrglob_match("*.c", &PSTRWRAP("main.h"), 0)));
+    PF_ASSERT_ALWAYS(pstrglob_match("?ain.c", &PSTRWRAP("main.c"), 0));
+    PF_ASSERT_ALWAYS(pstrglob_match("m*.c", &PSTRWRAP("main.c"), 0));
+    PF_ASSERT_ALWAYS(pstrglob_match("m*n.c", &PSTRWRAP("main.c"), 0));
+    PF_ASSERT_ALWAYS(pstrglob_match("*", &PSTRWRAP("anything"), 0));
+    PF_ASSERT_ALWAYS(pstrglob_match("exact", &PSTRWRAP("exact"), 0));
+    PF_ASSERT_ALWAYS(!(pstrglob_match("exact", &PSTRWRAP("exacts"), 0)));
     return 0;
 }
 
 int test_glob_match_brackets(int seed, int rep) {
-    pf_assert_true(pstrglob_match("[abc].c", &PSTRWRAP("a.c"), 0));
-    pf_assert_false(pstrglob_match("[abc].c", &PSTRWRAP("d.c"), 0));
-    pf_assert_true(pstrglob_match("[a-c].c", &PSTRWRAP("b.c"), 0));
-    pf_assert_false(pstrglob_match("[a-c].c", &PSTRWRAP("d.c"), 0));
-    pf_assert_true(pstrglob_match("[!abc].c", &PSTRWRAP("d.c"), 0));
-    pf_assert_false(pstrglob_match("[!abc].c", &PSTRWRAP("a.c"), 0));
-    pf_assert_true(pstrglob_match("[^abc].c", &PSTRWRAP("d.c"), 0));
+    PF_ASSERT_ALWAYS(pstrglob_match("[abc].c", &PSTRWRAP("a.c"), 0));
+    PF_ASSERT_ALWAYS(!(pstrglob_match("[abc].c", &PSTRWRAP("d.c"), 0)));
+    PF_ASSERT_ALWAYS(pstrglob_match("[a-c].c", &PSTRWRAP("b.c"), 0));
+    PF_ASSERT_ALWAYS(!(pstrglob_match("[a-c].c", &PSTRWRAP("d.c"), 0)));
+    PF_ASSERT_ALWAYS(pstrglob_match("[!abc].c", &PSTRWRAP("d.c"), 0));
+    PF_ASSERT_ALWAYS(!(pstrglob_match("[!abc].c", &PSTRWRAP("a.c"), 0)));
+    PF_ASSERT_ALWAYS(pstrglob_match("[^abc].c", &PSTRWRAP("d.c"), 0));
     return 0;
 }
 
 int test_glob_match_period(int seed, int rep) {
-    pf_assert_false(pstrglob_match("*", &PSTRWRAP(".hidden"), 0));
-    pf_assert_true(pstrglob_match("*", &PSTRWRAP(".hidden"), PSTRGLOB_PERIOD));
-    pf_assert_true(pstrglob_match(".*", &PSTRWRAP(".hidden"), 0));
+    PF_ASSERT_ALWAYS(!(pstrglob_match("*", &PSTRWRAP(".hidden"), 0)));
+    PF_ASSERT_ALWAYS(pstrglob_match("*", &PSTRWRAP(".hidden"), PSTRGLOB_PERIOD));
+    PF_ASSERT_ALWAYS(pstrglob_match(".*", &PSTRWRAP(".hidden"), 0));
     return 0;
 }
 
 int test_glob_match_escape(int seed, int rep) {
-    pf_assert_true(pstrglob_match("a\\*b", &PSTRWRAP("a*b"), 0));
-    pf_assert_false(pstrglob_match("a\\*b", &PSTRWRAP("ab"), 0));
-    pf_assert_true(
+    PF_ASSERT_ALWAYS(pstrglob_match("a\\*b", &PSTRWRAP("a*b"), 0));
+    PF_ASSERT_ALWAYS(!(pstrglob_match("a\\*b", &PSTRWRAP("ab"), 0)));
+    PF_ASSERT_ALWAYS(
         pstrglob_match("a\\*b", &PSTRWRAP("a\\*b"), PSTRGLOB_NOESCAPE)
     );
     return 0;
 }
 
 int test_glob_match_errors(int seed, int rep) {
-    pf_assert(PSTRTHROW_EINVAL == pstrglob_match(NULL, &PSTRWRAP("x"), 0));
-    pf_assert(PSTRTHROW_EINVAL == pstrglob_match("x", NULL, 0));
+    PF_ASSERT_ALWAYS(PSTRTHROW_EINVAL == pstrglob_match(NULL, &PSTRWRAP("x"), 0));
+    PF_ASSERT_ALWAYS(PSTRTHROW_EINVAL == pstrglob_match("x", NULL, 0));
     return 0;
 }
 
@@ -128,32 +128,32 @@ int test_glob_filesystem(int seed, int rep) {
 
     snprintf(pattern, sizeof(pattern), "%s/*.c", root);
     pat = wrap(pattern);
-    pf_assert_ok(pstrglob(&dst, &pat, 0, NULL));
-    pf_assert(dst.length == 2);
+    PF_ASSERT_ALWAYS_EQ(pstrglob(&dst, &pat, 0, NULL), 0);
+    PF_ASSERT_ALWAYS(dst.length == 2);
 
     char expect[128];
     snprintf(expect, sizeof(expect), "%s/a.c", root);
-    pf_assert_true(array_contains(&dst, expect));
+    PF_ASSERT_ALWAYS(array_contains(&dst, expect));
     snprintf(expect, sizeof(expect), "%s/b.c", root);
-    pf_assert_true(array_contains(&dst, expect));
+    PF_ASSERT_ALWAYS(array_contains(&dst, expect));
     pstrarray_free(&dst);
 
     snprintf(pattern, sizeof(pattern), "%s/*/*.c", root);
     pat = wrap(pattern);
-    pf_assert_ok(pstrglob(&dst, &pat, 0, NULL));
-    pf_assert(dst.length == 1);
+    PF_ASSERT_ALWAYS_EQ(pstrglob(&dst, &pat, 0, NULL), 0);
+    PF_ASSERT_ALWAYS(dst.length == 1);
     snprintf(expect, sizeof(expect), "%s/sub/d.c", root);
-    pf_assert_true(array_contains(&dst, expect));
+    PF_ASSERT_ALWAYS(array_contains(&dst, expect));
     pstrarray_free(&dst);
 
     snprintf(pattern, sizeof(pattern), "%s/*.nomatch", root);
     pat = wrap(pattern);
-    pf_assert(PSTRING_ENOENT == pstrglob(&dst, &pat, 0, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_ENOENT == pstrglob(&dst, &pat, 0, NULL));
 
     pat = wrap(pattern);
-    pf_assert_ok(pstrglob(&dst, &pat, PSTRGLOB_NOCHECK, NULL));
-    pf_assert(dst.length == 1);
-    pf_assert_true(array_contains(&dst, pattern));
+    PF_ASSERT_ALWAYS_EQ(pstrglob(&dst, &pat, PSTRGLOB_NOCHECK, NULL), 0);
+    PF_ASSERT_ALWAYS(dst.length == 1);
+    PF_ASSERT_ALWAYS(array_contains(&dst, pattern));
     pstrarray_free(&dst);
 
     remove_tree(root);
@@ -162,8 +162,8 @@ int test_glob_filesystem(int seed, int rep) {
 
 int test_glob_errors(int seed, int rep) {
     pstrarray_t dst = { 0 };
-    pf_assert(PSTRTHROW_EINVAL == pstrglob(NULL, &PSTRWRAP("*"), 0, NULL));
-    pf_assert(PSTRTHROW_EINVAL == pstrglob(&dst, NULL, 0, NULL));
+    PF_ASSERT_ALWAYS(PSTRTHROW_EINVAL == pstrglob(NULL, &PSTRWRAP("*"), 0, NULL));
+    PF_ASSERT_ALWAYS(PSTRTHROW_EINVAL == pstrglob(&dst, NULL, 0, NULL));
     return 0;
 }
 
@@ -178,31 +178,31 @@ static int brace_contains(pstrarray_t *arr, const char *needle) {
 int test_brace_basic(int seed, int rep) {
     pstrarray_t out = { 0 };
 
-    pf_assert_ok(pstrbrace(&out, &PSTRWRAP("file.{c,h}"), NULL));
-    pf_assert(out.length == 2);
-    pf_assert_true(brace_contains(&out, "file.c"));
-    pf_assert_true(brace_contains(&out, "file.h"));
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &PSTRWRAP("file.{c,h}"), NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 2);
+    PF_ASSERT_ALWAYS(brace_contains(&out, "file.c"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, "file.h"));
     pstrarray_free(&out);
 
-    pf_assert_ok(pstrbrace(&out, &PSTRWRAP("{a,b}{c,d}"), NULL));
-    pf_assert(out.length == 4);
-    pf_assert_true(brace_contains(&out, "ac"));
-    pf_assert_true(brace_contains(&out, "ad"));
-    pf_assert_true(brace_contains(&out, "bc"));
-    pf_assert_true(brace_contains(&out, "bd"));
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &PSTRWRAP("{a,b}{c,d}"), NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 4);
+    PF_ASSERT_ALWAYS(brace_contains(&out, "ac"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, "ad"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, "bc"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, "bd"));
     pstrarray_free(&out);
 
     /* a trailing empty alternative is preserved */
-    pf_assert_ok(pstrbrace(&out, &PSTRWRAP("{a,}"), NULL));
-    pf_assert(out.length == 2);
-    pf_assert_true(brace_contains(&out, "a"));
-    pf_assert_true(brace_contains(&out, ""));
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &PSTRWRAP("{a,}"), NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 2);
+    PF_ASSERT_ALWAYS(brace_contains(&out, "a"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, ""));
     pstrarray_free(&out);
 
     /* no braces at all: the pattern passes through unchanged */
-    pf_assert_ok(pstrbrace(&out, &PSTRWRAP("plain"), NULL));
-    pf_assert(out.length == 1);
-    pf_assert_true(brace_contains(&out, "plain"));
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &PSTRWRAP("plain"), NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 1);
+    PF_ASSERT_ALWAYS(brace_contains(&out, "plain"));
     pstrarray_free(&out);
 
     return 0;
@@ -211,11 +211,11 @@ int test_brace_basic(int seed, int rep) {
 int test_brace_nested(int seed, int rep) {
     pstrarray_t out = { 0 };
 
-    pf_assert_ok(pstrbrace(&out, &PSTRWRAP("a{b,c{d,e}}f"), NULL));
-    pf_assert(out.length == 3);
-    pf_assert_true(brace_contains(&out, "abf"));
-    pf_assert_true(brace_contains(&out, "acdf"));
-    pf_assert_true(brace_contains(&out, "acef"));
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &PSTRWRAP("a{b,c{d,e}}f"), NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 3);
+    PF_ASSERT_ALWAYS(brace_contains(&out, "abf"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, "acdf"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, "acef"));
     pstrarray_free(&out);
 
     return 0;
@@ -226,19 +226,19 @@ int test_brace_no_comma(int seed, int rep) {
 
     /* a brace group with no top-level comma is not a valid brace
        expression, so its braces stay literal ... */
-    pf_assert_ok(pstrbrace(&out, &PSTRWRAP("{lonely}"), NULL));
-    pf_assert(out.length == 1);
-    pf_assert_true(brace_contains(&out, "{lonely}"));
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &PSTRWRAP("{lonely}"), NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 1);
+    PF_ASSERT_ALWAYS(brace_contains(&out, "{lonely}"));
     pstrarray_free(&out);
 
     /* ... but an inner comma-bearing pair inside a comma-less outer
        pair still expands, since the outer '{' just becomes literal
        text and scanning continues right after it (matching the common
        shell behaviour for this exact case) */
-    pf_assert_ok(pstrbrace(&out, &PSTRWRAP("{a{b,c}}"), NULL));
-    pf_assert(out.length == 2);
-    pf_assert_true(brace_contains(&out, "{ab}"));
-    pf_assert_true(brace_contains(&out, "{ac}"));
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &PSTRWRAP("{a{b,c}}"), NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 2);
+    PF_ASSERT_ALWAYS(brace_contains(&out, "{ab}"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, "{ac}"));
     pstrarray_free(&out);
 
     return 0;
@@ -247,15 +247,15 @@ int test_brace_no_comma(int seed, int rep) {
 int test_brace_escape(int seed, int rep) {
     pstrarray_t out = { 0 };
 
-    pf_assert_ok(pstrbrace(&out, &PSTRWRAP("a\\{b,c}d"), NULL));
-    pf_assert(out.length == 1);
-    pf_assert_true(brace_contains(&out, "a{b,c}d"));
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &PSTRWRAP("a\\{b,c}d"), NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 1);
+    PF_ASSERT_ALWAYS(brace_contains(&out, "a{b,c}d"));
     pstrarray_free(&out);
 
-    pf_assert_ok(pstrbrace(&out, &PSTRWRAP("{a\\,b,c}"), NULL));
-    pf_assert(out.length == 2);
-    pf_assert_true(brace_contains(&out, "a,b"));
-    pf_assert_true(brace_contains(&out, "c"));
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &PSTRWRAP("{a\\,b,c}"), NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 2);
+    PF_ASSERT_ALWAYS(brace_contains(&out, "a,b"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, "c"));
     pstrarray_free(&out);
 
     return 0;
@@ -266,13 +266,13 @@ int test_brace_multiple_groups(int seed, int rep) {
 
     /* results accumulate across repeated calls into the same dst,
        same as pstrglob */
-    pf_assert_ok(pstrbrace(&out, &PSTRWRAP("{a,b}"), NULL));
-    pf_assert_ok(pstrbrace(&out, &PSTRWRAP("{c,d}"), NULL));
-    pf_assert(out.length == 4);
-    pf_assert_true(brace_contains(&out, "a"));
-    pf_assert_true(brace_contains(&out, "b"));
-    pf_assert_true(brace_contains(&out, "c"));
-    pf_assert_true(brace_contains(&out, "d"));
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &PSTRWRAP("{a,b}"), NULL), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &PSTRWRAP("{c,d}"), NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 4);
+    PF_ASSERT_ALWAYS(brace_contains(&out, "a"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, "b"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, "c"));
+    PF_ASSERT_ALWAYS(brace_contains(&out, "d"));
     pstrarray_free(&out);
 
     return 0;
@@ -280,8 +280,8 @@ int test_brace_multiple_groups(int seed, int rep) {
 
 int test_brace_errors(int seed, int rep) {
     pstrarray_t out = { 0 };
-    pf_assert(PSTRTHROW_EINVAL == pstrbrace(NULL, &PSTRWRAP("{a,b}"), NULL));
-    pf_assert(PSTRTHROW_EINVAL == pstrbrace(&out, NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRTHROW_EINVAL == pstrbrace(NULL, &PSTRWRAP("{a,b}"), NULL));
+    PF_ASSERT_ALWAYS(PSTRTHROW_EINVAL == pstrbrace(&out, NULL, NULL));
     return 0;
 }
 

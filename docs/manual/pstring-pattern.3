@@ -263,11 +263,10 @@ multiple threads. A compiled \fBpstrexpr_t\fR may be shared between threads
 provided the engine's \fBexec\fR is reentrant, which holds for all bundled
 adapters.
 .PP
-Locking and counting are built on \fBpf_threads.h\fR and \fBpf_atomic.h\fR, which
-use C11 \fB<threads.h>\fR and \fB<stdatomic.h>\fR where available and fall back to
-POSIX or Windows threads and GNU C builtins otherwise. Without any atomics
-the counts are guarded by the same mutex. Define \fBPSTREXPR_SINGLE_THREADED\fR
-(or \fBPF_NO_PTHREAD\fR, for POSIX) to drop all locking.
+Locking and counting are built on cpolyfill's \fB<cpolyfill/threads.h>\fR and
+\fB<cpolyfill/atomic.h>\fR, which work on POSIX and Windows threads. Where the
+compiler has no atomics the counts are guarded by the same mutex. Define
+\fBPSTREXPR_SINGLE_THREADED\fR when building pstring to drop all locking.
 .SH REFERENCE
 .SS PSTREXPR_CACHE_SIZE
 .PP

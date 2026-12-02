@@ -20,9 +20,6 @@ xxhash_dep = dependency(
     required: false,
 )
 
-# pf_threads.h falls back to POSIX threads when C11 <threads.h> is missing.
-thread_dep = dependency('threads')
-
 if xxhash_dep.found()
     args += '-DPSTRING_USE_XXHASH'
 endif
@@ -54,7 +51,6 @@ lib = library(
         allocator_dep,
         cpolyfill_dep,
         xxhash_dep,
-        thread_dep,
     ],
     include_directories: inc,
     install: true,
@@ -62,7 +58,7 @@ lib = library(
 
 pstring_dep = declare_dependency(
     link_with: lib,
-    dependencies: [thread_dep],
+    dependencies: [cpolyfill_dep],
     include_directories: inc,
 )
 

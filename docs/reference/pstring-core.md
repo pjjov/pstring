@@ -19,7 +19,6 @@ provided they have been allocated using the default allocator. This mechanism
 is not noticable most of the time, but can cause obscure bugs if misused.
 
 - [`pstring_error`](#pstring_error) — Error codes are negated versions of POSIX ones.
-- [`pstrcatch`](#pstrcatch) — This function set's up the exception handler for the `<pf_exception.h>` exception handling interface.
 - [`PSTRTHROW`](#pstrthrow) — These macros emit an exception with the given error code and message.
 - [`pstrthrow`](#pstrthrow-2) — Emits an exception with given message.
 - [`pstrthrowf`](#pstrthrowf) — Emits an exception with given formatting.
@@ -93,22 +92,6 @@ enum pstring_error {
 
 Error codes are negated versions of POSIX ones.
 
-<a id="pstrcatch"></a>
-
-## `pstrcatch`
-
-```c
-pf_exception_t *pstrcatch(int error);
-```
-
-This function set's up the exception handler for the `<pf_exception.h>`
-exception handling interface. The first call will return `NULL`, after
-which exception-throwing code can be executed.
-
-The second return value will represent the emitted exception.
-
-> The global exception stack is thread local.
-
 <a id="pstrthrow"></a>
 
 ## `PSTRTHROW`
@@ -134,6 +117,19 @@ The second return value will represent the emitted exception.
 ```
 
 These macros emit an exception with the given error code and message.
+
+Exceptions are thrown with cpolyfill's `<cpolyfill/exception.h>`, as
+module `PSTRING_EXCEPTION`, on the calling thread's stack returned by
+`pf_exception_thread_stack()`. Without a try block, a throw only returns
+its error code. To catch them:
+
+```c
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        ...
+    } PF_CATCH(e) {
+        fprintf(stderr, "%s: %s\n", e->func, e->msg);
+    } PF_TRY_END;
+```
 
 <a id="pstrthrow-2"></a>
 
@@ -176,7 +172,7 @@ Emits an exception with given formatting.
 ## `pstrrethrow`
 
 ```c
-PSTR_NORETURN   int pstrrethrow(pf_exception_t *e);
+PSTR_NORETURN   int pstrrethrow(const pf_exception_t *e);
 ```
 
 Emits the exception `e` for the next catcher.

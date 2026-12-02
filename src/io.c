@@ -22,10 +22,9 @@
 #include <pstring/encoding.h>
 #include <pstring/io.h>
 
-#define PF_TYPE_HELPERS
-#include <pf_io.h>
-#include <pf_macro.h>
-#include <pf_typeid.h>
+#include <allocator.h>
+#include <allocator_std.h>
+#include <cpolyfill/io.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -82,8 +81,8 @@ int pf_stream_putp(pf_stream_t *stream, const pstring_t *str) {
     if (pstrlen(str) == 0)
         return PSTRING_OK;
 
-    size_t written = pf_stream_write(stream, pstrbuf(str), pstrlen(str));
-    return pstrlen(str) != written ? PSTRTHROW_EIO : PSTRING_OK;
+    int rc = pf_stream_write_all(stream, pstrbuf(str), pstrlen(str));
+    return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
 }
 
 int pstrio_vprintf(pstring_t *dst, const char *fmt, va_list args) {
@@ -124,77 +123,79 @@ int pstrio_printf(pstring_t *dst, const char *fmt, ...) {
     return result;
 }
 
-static size_t str_read(pf_stream_t *stream, void *buffer, size_t size) {
-    pstring_t *str = stream->state.ptr[0];
-    size_t index = (uintptr_t)stream->state.ptr[1];
+/* State of a stream on a pstring: the string and the position in it. */
+struct str_stream {
+    pstring_t *str;
+    size_t index;
+};
 
-    if (size > pstrlen(str) - index)
-        size = pstrlen(str) - index;
+static pf_ssize_t str_read(void *ctx, void *buffer, size_t size) {
+    struct str_stream *s = ctx;
+    size_t length = pstrlen(s->str);
+    size_t left = s->index < length ? length - s->index : 0;
 
-    if (size > 0) {
-        memcpy(buffer, &pstrbuf(str)[index], size);
-        stream->state.ptr[1] = (void *)(uintptr_t)(index + size);
-    }
-
-    return size;
-}
-
-static size_t str_write(pf_stream_t *stream, const void *buffer, size_t size) {
-    pstring_t *str = stream->state.ptr[0];
-    size_t index = (uintptr_t)stream->state.ptr[1];
-    size_t left = pstrcap(str) - index;
-
-    if (size > left && pstrreserve(str, size))
+    if (size > left)
         size = left;
 
     if (size > 0) {
-        memcpy(&pstrbuf(str)[index], buffer, size);
-        stream->state.ptr[1] = (void *)(uintptr_t)(index + size);
-
-        if (index + size > pstrlen(str))
-            pstr__setlen(str, index + size);
+        memcpy(buffer, &pstrbuf(s->str)[s->index], size);
+        s->index += size;
     }
 
-    return size;
+    return (pf_ssize_t)size;
 }
 
-static int str_seek(pf_stream_t *stream, long offset, int origin) {
-    pstring_t *str = stream->state.ptr[0];
-    size_t index = (uintptr_t)stream->state.ptr[1];
-    size_t result;
+static pf_ssize_t str_write(void *ctx, const void *buffer, size_t size) {
+    struct str_stream *s = ctx;
+    size_t length = pstrlen(s->str);
+
+    if (size == 0)
+        return 0;
+
+    /* The position may lie past the end after a seek: fill the gap. */
+    size_t end = s->index + size;
+    if (end > length && pstrreserve(s->str, end - length))
+        return PSTRING_ENOMEM;
+    if (s->index > length)
+        memset(&pstrbuf(s->str)[length], 0, s->index - length);
+
+    memcpy(&pstrbuf(s->str)[s->index], buffer, size);
+    s->index = end;
+
+    if (end > length)
+        pstr__setlen(s->str, end);
+
+    return (pf_ssize_t)size;
+}
+
+static int64_t str_seek(void *ctx, int64_t offset, int origin) {
+    struct str_stream *s = ctx;
+    int64_t base;
 
     switch (origin) {
-    case PSTR_SEEK_SET:
-        result = offset;
+    case SEEK_SET:
+        base = 0;
         break;
-    case PSTR_SEEK_CUR:
-        if (offset < 0 && index < -offset)
-            return PSTRING_EINVAL;
-        result = index + offset;
+    case SEEK_CUR:
+        base = (int64_t)s->index;
         break;
-    case PSTR_SEEK_END:
-        if (offset < 0 && pstrlen(str) < -offset)
-            return PSTRING_EINVAL;
-        result = pstrlen(str) + offset;
+    case SEEK_END:
+        base = (int64_t)pstrlen(s->str);
         break;
     default:
         return PSTRING_EINVAL;
     }
 
-    if (result > pstrlen(str) && pstrreserve(str, result - pstrlen(str)))
-        return PSTRING_ENOMEM;
+    if (offset < -base)
+        return PSTRING_EINVAL;
 
-    stream->state.ptr[1] = (void *)(uintptr_t)result;
+    s->index = (size_t)(base + offset);
+    return (int64_t)s->index;
+}
+
+static int str_close(void *ctx) {
+    deallocate(&standard_allocator, ctx, sizeof(struct str_stream));
     return PSTRING_OK;
-}
-
-static size_t str_tell(pf_stream_t *stream) {
-    return (uintptr_t)stream->state.ptr[1];
-}
-
-static void str_flush(pf_stream_t *stream) {
-    /* nothing to flush or close */
-    return;
 }
 
 int pf_stream_pstring(pf_stream_t *out, pstring_t *str) {
@@ -204,17 +205,23 @@ int pf_stream_pstring(pf_stream_t *out, pstring_t *str) {
     static const struct pf_stream_vt vtable = {
         .read = str_read,
         .write = str_write,
-        .tell = str_tell,
         .seek = str_seek,
-        .flush = str_flush,
-        .close = str_flush,
+        .close = str_close,
     };
 
-    if (pf_stream_init(out, &vtable))
-        return PSTRTHROW_ENOSYS;
+    struct str_stream *s = allocate(&standard_allocator, sizeof(*s));
+    if (!s)
+        return PSTRTHROW_ENOMEM;
 
-    out->state.ptr[0] = str;
-    out->state.ptr[1] = (void *)(uintptr_t)pstrlen(str);
+    s->str = str;
+    s->index = pstrlen(str);
+
+    int rc = pf_stream_init(out, &vtable, s);
+    if (rc) {
+        str_close(s);
+        return PSTRTHROW(rc, NULL);
+    }
+
     return PSTRING_OK;
 }
 
