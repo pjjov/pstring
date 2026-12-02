@@ -1,0 +1,225 @@
+---
+name: pstring
+description: Write, review or debug C code that uses the pstring library (pstring_t, pstr* functions, #include <pstring/...>). Covers ownership of owned strings, slices and SSO, error handling, streams, formatting, encodings, pattern matching, globbing and word expansion. Use it whenever code includes a pstring header or calls a pstr* function.
+---
+
+<!--
+SPDX-FileCopyrightText: 2026 Предраг Јовановић
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# Using pstring
+
+pstring is a C string library built on `allocator_t` and cpolyfill 2.x.
+Read the reference page of the module you use in `docs/reference/` (or the
+header in `include/pstring/`) before calling an unfamiliar function: each
+declaration documents its arguments and its `Errors:`.
+
+## Linking
+
+```meson
+pstring_dep = dependency('pstring')   # installed, or subprojects/pstring.wrap
+```
+
+```sh
+cc main.c $(pkg-config --cflags --libs pstring)
+```
+
+`#include <pstring/pstring.h>` brings in every module, or include only what
+you use: `core`, `search`, `transform`, `format`, `encoding`, `io`,
+`object`, `eval`, `glob`, `wordexp`, `pattern`.
+
+## The string model
+
+A `pstring_t` is a buffer, a length, a capacity and an allocator. Read it
+only through the accessors: `pstrbuf`, `pstrlen`, `pstrcap`, `pstrend`,
+`pstrget`, `pstrallocator`.
+
+| Kind | Created by | Free with `pstrfree`? |
+| ---- | ---------- | --------------------- |
+| Owned | `{ 0 }` then any write, `pstrnew`, `pstrdup`, `pstralloc` | Yes, always |
+| Slice | `pstrwrap`, `pstrslice`, `pstrrange`, `PSTRWRAP`, `PSTR`, captures and tokens | No; the memory it points to must outlive it |
+| SSO | An owned string short enough to live inside the struct (default allocator only) | Yes, like any owned string |
+
+Rules that prevent most bugs:
+
+- **Zero-initialize** every `pstring_t` you will write to:
+  `pstring_t s = { 0 };`.
+- **`pstrbuf` is not always NUL-terminated.** Slices usually are not. To get
+  a C string, use `pstrterms(str, buf, size)`, which returns `buf` or the
+  string's own buffer. Use its return value, not `buf`. `pstrterm` and
+  `pstrunwrap` allocate instead.
+- **Pointers from `pstrbuf`/`pstrend` are invalidated** by anything that
+  can grow the string. Because of SSO, they are also invalidated by moving
+  or copying the `pstring_t` struct. Slices and captures of an SSO string
+  point into the struct itself.
+- **`PSTRWRAP(x)` / `PSTR(x)` use `sizeof`**, so they only work on string
+  literals and `char` arrays, never on a `char *`. For pointers use
+  `pstrwrap(&s, ptr, 0, 0)`.
+- A length of `0` means "call `strlen`" in `pstrnew`, `pstrwrap`, `pstrcats`,
+  `pstrequals` and the other `s`-suffixed functions. Use the `b` variants
+  (`pstrcatb`) when 0 must mean empty.
+- A `NULL` allocator means the standard allocator.
+
+## Naming
+
+`pstr<verb>` takes `pstring_t *` arguments. A suffix changes the argument
+kind:
+
+- `s`: `const char *` plus length
+- `c`: one `char`
+- `b`: buffer plus length, where 0 means nothing
+- `p`: a pattern string
+
+Examples: `pstrcat`, `pstrcats`, `pstrcatc`, `pstrcatb`, `pstrrepl`,
+`pstrrepls`, `pstrsplitp`. An `r` prefix means "from the right":
+`pstrrchr`, `pstrrcat` (prepend). Output arguments come first.
+
+## Errors
+
+- Functions return `int`: `PSTRING_OK` (0) or a negative `PSTRING_E*` code
+  (`EINVAL`, `ENOMEM`, `ENOENT`, `EIO`, `ERANGE`, `ENOSYS`, `EENCODE`,
+  `EDECODE`, `EOBJECT`, ...).
+- Predicates (`pstrequal`, `pstrequals`, `pstrmatch`, `pstrglob_match`, ...)
+  return `PSTRING_TRUE`/`PSTRING_FALSE`. `pstrmatch` can also return a
+  negative error, so compare it with `== PSTRING_TRUE`, not as a boolean.
+- Functions returning pointers return `NULL` on error.
+- Check every call that can allocate; `if (rc) goto fail;` is the usual
+  pattern.
+- Errors are also thrown as cpolyfill exceptions, module
+  `PSTRING_EXCEPTION`. They only jump if you opened a try block, otherwise
+  the code is just returned:
+
+```c
+#include <cpolyfill/exception.h>
+
+PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+    pstrcats(&s, text, 0);
+} PF_CATCH(e) {
+    fprintf(stderr, "%s: %s\n", e->func, e->msg ? e->msg : "error");
+} PF_TRY_END;
+```
+
+Do not `return`, `break` or `goto` out of the `PF_TRY` block. Locals
+changed inside it and read in `PF_CATCH` must be `volatile`.
+
+## Recipes
+
+```c
+pstring_t s = { 0 };
+int rc = pstrcats(&s, "Hi, world!", 0)
+    || pstrrepl(&s, PSTR("Hi"), PSTR("Hello"), 0)     /* 0 = replace all */
+    || pstrfmt(&s, " %P has %Us bytes", PSTR("it"), pstrlen(&s));
+if (rc) { pstrfree(&s); return rc; }
+pstrfree(&s);
+```
+
+- **Compare:** `pstrequal(a, b)`, `pstrequals(a, "lit", 0)`, `pstrcmp`,
+  `pstrprefix`, `pstrsuffix`.
+- **Search:** `pstrchr`, `pstrstr`, `pstrspn`, `pstrpbrk` and their `r`
+  forms.
+- **Tokenize:** `pstrsplit` and `pstrsplits` step through tokens. Call once
+  with `sep == NULL` to initialize the token, then loop until `ENOENT`.
+  Tokens are slices.
+- **Edit:** `pstrinsert`, `pstrremove`, `pstrjoin`, `pstrstrip`,
+  `pstrindent`, `pstrdedent`.
+- **Format** (appends):
+  - `pstrfmt(dst, fmt, ...)` takes printf formats plus:
+    - `%P` a `pstring_t *`
+    - `%D` a `strftime` format and a `struct tm *`
+    - `%Ib`/`%Ub`, `%Iw`, `%Id`, `%Iq`, `%Im`, `%Ip`, `%IP`/`%Us` sized
+      integers
+    - `%!enc` encodes the next conversion, e.g. `"%!html%P"`, or
+      `"%!*%s"` with the encoding name as an argument
+  - `%?` is documented but not implemented: it returns `ENOSYS`.
+  - `pstrprintf` and `pstrerrorf` write to stdout and stderr.
+- **Encode or decode** (appends to `dst`):
+  - by function: `pstrenc_<name>(dst, src)` and `pstrdec_<name>(dst, src)`
+  - by name: `pstrenc(dst, src, "base64")` and `pstrdec(dst, src, "base64")`
+  - names: `base32`, `base64`, `cstring`, `hex`, `html`, `json`, `url`,
+    `xml`; plus the functions `pstrenc_base64url`, `pstrenc_utf8`,
+    `pstrenc_utf16`.
+- **Files:** `pstrreadall(&s, path)` appends a file's content;
+  `pstrwriteall(&s, path)` writes one.
+
+### Streams (`<pstring/io.h>`, `<cpolyfill/io.h>`)
+
+`pf_stream_t` is cpolyfill's generic byte stream.
+
+```c
+pf_stream_t st;
+if (pf_stream_pstring(&st, &s))          /* cursor starts at the end of s */
+    return PSTRING_ENOMEM;
+pf_stream_seek(&st, 0, SEEK_SET);
+pstrfprintf(&st, "%P\n", PSTR("x"));     /* pstring formatting on any stream */
+pf_stream_close(&st);                    /* required: frees the stream, not s */
+```
+
+- `pf_stream_putp(stream, str)` writes a pstring.
+- `pf_stream_read` and `pf_stream_write` return a signed count, negative on
+  error. Writes may be partial, so prefer `pf_stream_write_all`.
+- `pf_stream_printf` returns the number of bytes written, not 0.
+- Use `pf_stream_from_file(&st, stdout, false)` for stdio, and
+  `pf_stream_fopen` for paths.
+
+### Dynamic objects (`<pstring/object.h>`)
+
+- **Parse** JSON or XML into a tree with `pstrobj_from_buffer(format, &s,
+  alloc)`, `pstrobj_from_path` or `pstrobj_from_stream`. Free the tree with
+  `pstrobj_free`.
+- **Query** it with `pstrobj_query`, `pstrobj_dict_get(s)` and
+  `pstrobj_expect_*`/`pstrobj_get_*`.
+- **Write** it back with `pstrobj_to_buffer` or `pstrobj_to_stream`.
+- To serialize C structs, describe them with a `struct pstrmodel` (members
+  typed with cpolyfill's `PF_TYPE_*` ids or `PSTRING_TYPE`) and use
+  `pstream_save`/`pstream_load` with `"json"`.
+
+### Pattern matching (`<pstring/pattern.h>`)
+
+The library ships no regex engine. Include an adapter and register it once
+at startup:
+
+```c
+#include <pstring/pattern.h>
+#include <pstring/pattern/pcre2.h>   /* or posix.h, onig.h; link that engine */
+
+pstrexpr_register_pcre2(NULL);       /* registers "pcre", and "re" if unset */
+
+pstrarray_t caps = { 0 };
+if (pstrmatch("pcre/(\\w+)@(\\w+)/i", &s, &caps) == PSTRING_TRUE) {
+    pstring_t *user = &caps.items[1];   /* slices into s */
+}
+pstrarray_free(&caps);
+```
+
+- A pattern is `<prefix><delim><body><delim><flags>`, for example
+  `"re/a+/i"` or `"/a+/"` (an empty prefix means `re`).
+- Bracket delimiters nest: `"re{a{2}}"`.
+- `pstrsplitp`, `pstrreplp` and `pstriterp` operate on all matches.
+- To reuse a pattern, compile it once with `pstrexpr_compile` and free it
+  with `pstrexpr_free`.
+- A group that did not participate is distinct from an empty match: test
+  it with `pstrexpr_isset`.
+
+### Globbing, expansion, arithmetic
+
+- `pstrglob_match(pattern, &name, flags)` matches a name; `pstrglob`
+  expands against the file system.
+- `pstrbrace` expands `{a,b}` braces.
+- `pstrexpand` does POSIX shell word expansion: tilde, `$VAR`, `$(cmd)`,
+  arithmetic and splitting. By default `$(cmd)` runs a shell: pass
+  `PSTREXPAND_NOCMD` for untrusted input, or supply your own callbacks with
+  `pstrexpand_with`.
+- `pstreval` evaluates an arithmetic expression.
+
+## Build-time options
+
+Define these when building pstring itself, not in your own code:
+
+- `PSTRING_DETECT` chooses the SIMD path at run time (call `pstrdetect()`
+  once).
+- `PSTRING_NO_AVX`, `PSTRING_NO_SSE` and `PSTRING_NO_SSSE3` disable the SIMD
+  paths.
+- `PSTRING_SSO_EXTEND` enlarges the inline (SSO) buffer.
+- `PSTREXPR_SINGLE_THREADED` drops the locks in the pattern module.
+- `PSTRING_SKIP_NULL_CHECKS` removes the NULL checks in inline accessors.

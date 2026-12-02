@@ -1,0 +1,145 @@
+<!--
+SPDX-FileCopyrightText: 2026 Предраг Јовановић
+SPDX-License-Identifier: Apache-2.0
+-->
+
+# AGENTS.md
+
+Guidance for coding agents working on **pstring**, a string library for C
+built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
+
+## Layout
+
+| Path | Contents |
+| ---- | -------- |
+| `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `format`, `encoding`, `io`, `object`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all. |
+| `include/pstring/pattern/*.h` | Header-only regex adapters (`posix`, `pcre2`, `onig`). The library never links these engines. |
+| `src/*.c` | One file per module, plus `global.c` (exceptions) and `simd.c` (SSE2/AVX2 paths). |
+| `src/encoding/`, `src/format/` | Encoders and decoders, and the JSON/XML serializers. |
+| `src/array.h`, `src/stream.h` | Private helpers, never installed (see "cpolyfill" below). |
+| `test/*.c` | One test file per module; `test/main.c` registers the suites. |
+| `docs/reference/*.md`, `docs/manual/*.3` | Generated from the header doc comments by `nanodoc`. |
+| `subprojects/*.wrap` | Dependencies: `cpolyfill` (required), `allocator_t` (required), `xxhash` (optional). |
+
+## Build and test
+
+```sh
+meson setup build
+meson compile -C build
+meson test -C build                       # all suites, TAP
+./build/test/pstring-test --list          # suites and tests
+./build/test/pstring-test 'glob:*brace*'  # select with suite:test wildcards
+```
+
+- Every test runs in its own child process by default. Pass `--no-isolate`
+  to keep them in one process, for example to get leak reports from
+  sanitizers:
+  ```sh
+  meson setup build-asan -Db_sanitize=address,undefined -Dbuildtype=debug
+  meson compile -C build-asan
+  ./build-asan/test/pstring-test --no-isolate
+  ```
+- Also check a release build (`-Dbuildtype=release -Db_ndebug=true`) when you
+  touch code guarded by `NDEBUG`.
+- `-Dtest_onig=enabled` tests the Oniguruma adapter. It replaces the POSIX
+  adapter test, because Oniguruma exports its own `regcomp`/`regexec`.
+- Optional dependencies (`libpcre2-8`, `xxhash`) are detected
+  automatically. Their code paths compile only when they are found.
+
+A change is done when the default build compiles without new warnings and
+`meson test` passes.
+
+## Code conventions
+
+- **Format** with the repository's `.clang-format` (WebKit-based, 80
+  columns). Run `clang-format -i` on the files you change.
+- **License header:** every source file starts with the SPDX block used in
+  the existing files (`SPDX-FileCopyrightText` and
+  `SPDX-License-Identifier: Apache-2.0`).
+- **Naming:**
+  - Public functions are `pstr<verb>`.
+  - A suffix names the argument kind: `s` C string plus length (0 =
+    `strlen`), `c` one char, `b` buffer, `p` pattern. Examples: `pstrcat`,
+    `pstrcats`, `pstrcatc`, `pstrcatb`, `pstrsplitp`.
+  - Module prefixes are `pstrenc_`/`pstrdec_`, `pstrobj_`, `pstrexpr_` and
+    `pstrglob_`.
+  - Internal symbols use a double underscore (`pstr__setlen`,
+    `PSTR__ARRAY_*`). File-local helpers are `static`.
+- **Declarations** in public headers use `PSTR_API`, or `PSTR_INLINE` for
+  inline helpers, and sit inside the `extern "C"` block.
+- **Errors:**
+  - Functions return `int`: `PSTRING_OK` (0) or a negative `PSTRING_E*`
+    code (negated POSIX errno, the same values as cpolyfill's `PF_E*`).
+  - At the public API boundary, report failures with `PSTRTHROW_E*` or
+    `PSTRTHROW(code, msg)`. These raise a cpolyfill exception if the caller
+    has a `PF_TRY` block, and otherwise return the code.
+  - Functions returning pointers use `PSTRTHROW_NULL(code)`.
+  - Predicates return `PSTRING_TRUE`/`PSTRING_FALSE`.
+- **NULL checks:** public functions check pointer arguments and return
+  `EINVAL`. Inline accessors skip the check under `PSTRING_SKIP_NULL_CHECKS`.
+- **Memory:** use the `allocator_t` API (`allocate`, `reallocate`,
+  `deallocate`), not `malloc` and `free`. `NULL` or `&standard_allocator`
+  is the default. Never free a slice: check `pstrowned` and
+  `pstrallocator`.
+- **Doc comments:** put `/** ... */` directly before the declaration. End
+  with an `Errors: EINVAL, ENOMEM.` line and use fenced ```` ```c ```` blocks
+  for examples. nanodoc turns them into the reference docs.
+
+## Documentation
+
+`docs/reference/` and `docs/manual/` are generated from the headers by
+`nanodoc`, with keywords from `docs/nanodoc.keywords`. When you change a doc
+comment or a public signature:
+
+- regenerate both outputs (`nanodoc -k docs/nanodoc.keywords -f md ...` and
+  `-f man ...`), or
+- if nanodoc is unavailable, hand-edit the `.md` and `.3` files so they match
+  the header, and tell the user that the docs need regenerating.
+
+## Adding things
+
+- **Source file:** add it to the `files(...)` list in `src/meson.build`, or
+  to the `meson.build` of `src/encoding/` or `src/format/`.
+- **Public header:** add it to `install_headers` in the root `meson.build`,
+  include it from `include/pstring/pstring.h`, and add its man page to
+  `install_man`. Also link its reference page from `README.md`.
+- **Test:**
+  - Write `int test_<module>_<name>(int seed, int rep)`, returning 0. Check
+    with `PF_ASSERT_ALWAYS*` from `<cpolyfill/assert.h>`, which is never
+    compiled out.
+  - List it in the module's `const pf_test_t suite_<module>[]` as
+    `{ fn, "/pstring/<module>/<name>" }`, ending with `{ 0 }`.
+  - A new suite also goes into `test/main.c` and `test/meson.build`.
+
+## cpolyfill 2.x
+
+pstring depends on cpolyfill 2.x, a compiled library (not header-only):
+
+- Include `<cpolyfill/<name>.h>` and call the `pf_`-prefixed names. Never
+  rely on standard names such as `opendir`, `popen`, `mtx_lock` or
+  `atomic_*`: cpolyfill provides those only on opt-in.
+- The 1.x `PF_ARRAY` was removed. Use the private copy in `src/array.h`
+  (`PSTR_ARRAY(T)`, `PSTR_ARRAY_PUSH`, ...). Define
+  `PSTR_ARRAY_DEFAULT_ALLOCATOR` before including it.
+- **Streams:**
+  - `pf_stream_printf` returns the number of bytes written. Use
+    `pstr__stream_printf` from `src/stream.h` where 0 or an error is
+    expected.
+  - `pf_stream_write` may write only part of the data, so use
+    `pf_stream_write_all`.
+  - `pf_stream_read` returns a signed count, negative on error.
+  - `pf_stream_seek` returns the new position.
+- A `pf_stream_pstring` stream allocates its state and must be released
+  with `pf_stream_close`.
+- Threads and atomics: `pf_mtx_*`, `pf_call_once`, `PF_ATOMIC(T)`, gated on
+  `PF_HAS_ATOMICS` and `PF_HAS_THREADS`.
+
+## Commits and versions
+
+- Use Conventional Commits, as in the history: `feat(pattern): ...`,
+  `fix: ...`, `build: ...`, `docs: ...`, `test(scope): ...`, `refactor: ...`,
+  `chore: ...`. Mark breaking changes with `!` (`feat(dictionary)!: ...`).
+- The version lives in the root `meson.build` (`project(... version: ...)`).
+  It is bumped in its own `chore: bump version to X.Y[.Z]` commit.
+- Commit only when asked. Do not commit build directories, `subprojects/*/`
+  or `compile_commands.json` (see `.gitignore`).
