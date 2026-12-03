@@ -537,6 +537,176 @@ int test_object_json_limits(int seed, int rep) {
     return 0;
 }
 
+static pstrobj_t *parse(const char *text) {
+    pstring_t src;
+    pstrwrap(&src, (char *)text, 0, 0);
+    return pstrobj_from_buffer("json", &src, NULL);
+}
+
+static int saves_as(pstrobj_t *obj, const char *text) {
+    pstring_t out = { 0 };
+    int same = 0 == pstrobj_to_buffer(obj, "json", &out)
+        && pstrequals(&out, text, 0);
+    pstrfree(&out);
+    return same;
+}
+
+int test_object_build(int seed, int rep) {
+    pstrobj_t *root = pstrobj_new(NULL);
+    pstrobj_set_dict(root);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_set_int(pstrobj_dict_puts(root, "port", 0), 80), 0
+    );
+    pstrobj_t *tags = pstrobj_dict_puts(root, "tags", 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_list(tags), 0);
+    pstrobj_copy_string(pstrobj_list_add(tags), "a", 0);
+    pstrobj_copy_string(pstrobj_list_add(tags), "b", 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_list_push(tags, new_long(3)), 0);
+
+    /* put returns the existing item */
+    PF_ASSERT_ALWAYS(pstrobj_dict_puts(root, "port", 0) == root->child);
+    PF_ASSERT_ALWAYS(pstrobj_count(root) == 2);
+    PF_ASSERT_ALWAYS(pstrobj_count(tags) == 3);
+    PF_ASSERT_ALWAYS(pstrobj_count(root->child) == 0);
+    PF_ASSERT_ALWAYS(3 == pstrobj_get_int(pstrobj_list_get(tags, 2), 0));
+    PF_ASSERT_ALWAYS_NULL(pstrobj_list_get(tags, 3));
+    PF_ASSERT_ALWAYS(saves_as(root, "{\"port\":80,\"tags\":[\"a\",\"b\",3]}"));
+
+    PF_ASSERT_ALWAYS(
+        0 == strcmp("b", pstrobj_get_string(pstrobj_list_get(tags, 1), ""))
+    );
+    PF_ASSERT_ALWAYS(0 == strcmp("-", pstrobj_get_string(root->child, "-")));
+    PF_ASSERT_ALWAYS(1 == pstrobj_get_bool(root->child, 1));
+
+    /* detach hands the item to the caller */
+    pstrobj_t *port = pstrobj_detach(root->child);
+    PF_ASSERT_ALWAYS(port->parent == NULL && pstrobj_count(root) == 1);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_dict_insert(root, port), 0);
+    PF_ASSERT_ALWAYS(saves_as(root, "{\"tags\":[\"a\",\"b\",3],\"port\":80}"));
+
+    /* pointers are kept but not saved */
+    int target = 0;
+    pstrobj_set_pointer(port, &target);
+    PF_ASSERT_ALWAYS(&target == pstrobj_query_pointer(root, "/port", NULL));
+    pstring_t out = { 0 };
+    PF_ASSERT_ALWAYS(pstrobj_to_buffer(root, "json", &out) != 0);
+    pstrfree(&out);
+
+    pstrobj_free(root);
+    return 0;
+}
+
+int test_object_query_create(int seed, int rep) {
+    pstrobj_t *root = pstrobj_new(NULL);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_set_int(pstrobj_query_create(root, "/a/b"), 1), 0
+    );
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_list(pstrobj_query_create(root, "/l")), 0);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_set_int(pstrobj_query_create(root, "/l/-"), 2), 0
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_set_int(pstrobj_query_create(root, "/l/1"), 3), 0
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_set_int(pstrobj_query_create(root, "/l/0"), 4), 0
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_set_int(pstrobj_query_create(root, "/~1x~0"), 5), 0
+    );
+    PF_ASSERT_ALWAYS(
+        saves_as(root, "{\"a\":{\"b\":1},\"l\":[4,3],\"\\/x~\":5}")
+    );
+
+    PF_ASSERT_ALWAYS_NULL(pstrobj_query_create(root, "/l/5"));
+    PF_ASSERT_ALWAYS_NULL(pstrobj_query_create(root, "/a/b/c"));
+    PF_ASSERT_ALWAYS_NULL(pstrobj_query_create(root, "no-slash"));
+    PF_ASSERT_ALWAYS(root == pstrobj_query_create(root, ""));
+
+    pstrobj_free(root);
+    return 0;
+}
+
+int test_object_clone_equal(int seed, int rep) {
+    pstrobj_t *a = parse("{\"x\":[1,2.5,\"s\",null,true],\"y\":{\"z\":{}}}");
+    pstrobj_t *b = parse("{\"y\":{\"z\":{}},\"x\":[1.0,2.5,\"s\",null,true]}");
+    PF_ASSERT_ALWAYS(a && b);
+    PF_ASSERT_ALWAYS(pstrobj_equal(a, b));
+
+    pstrobj_t *c = pstrobj_clone(a, NULL);
+    PF_ASSERT_ALWAYS_NOT_NULL(c);
+    PF_ASSERT_ALWAYS(pstrobj_equal(a, c));
+    PF_ASSERT_ALWAYS(
+        saves_as(c, "{\"x\":[1,2.5,\"s\",null,true],\"y\":{\"z\":{}}}")
+    );
+
+    /* the copy is independent */
+    pstrobj_set_int(pstrobj_query(c, "/x/0"), 9);
+    PF_ASSERT_ALWAYS(!pstrobj_equal(a, c));
+    PF_ASSERT_ALWAYS(1 == pstrobj_query_int(a, "/x/0", NULL));
+
+    /* a cloned item keeps its key and can join another dict */
+    pstrobj_t *y = pstrobj_clone(pstrobj_query(a, "/y"), NULL);
+    PF_ASSERT_ALWAYS(pstrequals(y->key, "y", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrobj_dict_insert(c, y), PSTRING_EEXIST);
+    pstrobj_copy_keys(y, "w", 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_dict_insert(c, y), 0);
+
+    pstrobj_t *n1 = new_long(2), *n2 = pstrobj_new(NULL);
+    pstrobj_set_double(n2, 2.5);
+    PF_ASSERT_ALWAYS(!pstrobj_equal(n1, n2));
+    PF_ASSERT_ALWAYS(pstrobj_equal(NULL, NULL));
+    PF_ASSERT_ALWAYS(!pstrobj_equal(n1, NULL));
+
+    pstrobj_free(n1);
+    pstrobj_free(n2);
+    pstrobj_free(a);
+    pstrobj_free(b);
+    pstrobj_free(c);
+    return 0;
+}
+
+int test_object_merge(int seed, int rep) {
+    /* examples from RFC 7386 */
+    pstrobj_t *target = parse(
+        "{\"title\":\"Goodbye!\",\"author\":{\"givenName\":\"John\","
+        "\"familyName\":\"Doe\"},\"tags\":[\"example\",\"sample\"],"
+        "\"content\":\"This will be unchanged\"}"
+    );
+    pstrobj_t *patch = parse(
+        "{\"title\":\"Hello!\",\"phoneNumber\":\"+01-123-456-7890\","
+        "\"author\":{\"familyName\":null},\"tags\":[\"example\"]}"
+    );
+    PF_ASSERT_ALWAYS(target && patch);
+
+    PF_ASSERT_ALWAYS_EQ(pstrobj_merge(target, patch), 0);
+    PF_ASSERT_ALWAYS(saves_as(
+        target,
+        "{\"title\":\"Hello!\",\"author\":{\"givenName\":\"John\"},"
+        "\"tags\":[\"example\"],\"content\":\"This will be unchanged\","
+        "\"phoneNumber\":\"+01-123-456-7890\"}"
+    ));
+
+    /* a non-dict patch replaces the target */
+    pstrobj_t *scalar = new_long(7);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_merge(target, scalar), 0);
+    PF_ASSERT_ALWAYS(saves_as(target, "7"));
+
+    /* a patch from the same tree is refused */
+    pstrobj_t *tree = parse("{\"a\":{\"b\":1}}");
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_merge(tree, pstrobj_query(tree, "/a")), PSTRING_EINVAL
+    );
+
+    pstrobj_free(tree);
+    pstrobj_free(scalar);
+    pstrobj_free(target);
+    pstrobj_free(patch);
+    return 0;
+}
+
 const pf_test_t suite_object[] = {
     { test_object_scalars, "/pstring/object/scalars" },
     { test_object_defaults, "/pstring/object/defaults" },
@@ -555,5 +725,9 @@ const pf_test_t suite_object[] = {
     { test_object_index, "/pstring/object/index" },
     { test_object_json_syntax, "/pstring/object/json_syntax" },
     { test_object_json_limits, "/pstring/object/json_limits" },
+    { test_object_build, "/pstring/object/build" },
+    { test_object_query_create, "/pstring/object/query_create" },
+    { test_object_clone_equal, "/pstring/object/clone_equal" },
+    { test_object_merge, "/pstring/object/merge" },
     { 0 },
 };

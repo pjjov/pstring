@@ -60,6 +60,7 @@ enum pstrobj_type {
     PSTROBJ_STRING,
     PSTROBJ_LIST,
     PSTROBJ_DICT,
+    PSTROBJ_POINTER,
 };
 
 enum pstrobj_flag {
@@ -92,6 +93,7 @@ struct pstrobj_t {
         int64_t long_;
         double double_;
         pstring_t *string;
+        void *pointer;
         struct {
             pstrobj_t *tail;
             size_t count;
@@ -156,9 +158,57 @@ PSTR_API int pstrobj_save_xml(pstrobj_t *obj, pf_stream_t *stream);
 */
 PSTR_API void pstrobj_free(pstrobj_t *obj);
 
-/** Finds an object using the JSON Pointer format. */
+/** Removes `obj` from the list or dict that holds it, if any, and returns it.
+    The caller owns the returned object.
+*/
+PSTR_API pstrobj_t *pstrobj_detach(pstrobj_t *obj);
+
+/** Returns a deep copy of `obj`, including its key, allocated with
+    `allocator` (NULL for the allocator of `obj`). Wrapped strings are copied.
+    A pointer value is copied as a pointer.
+    Errors: EINVAL, ENOMEM, ERANGE.
+*/
+PSTR_API pstrobj_t *pstrobj_clone(const pstrobj_t *obj, allocator_t *allocator);
+
+/** Compares the values of `a` and `b` deeply; their own keys are ignored.
+    Dicts are equal when they hold the same keys with equal values, in any
+    order. Integers and doubles compare by numeric value.
+*/
+PSTR_API int pstrobj_equal(const pstrobj_t *a, const pstrobj_t *b);
+
+/** Applies `patch` to `target` as a JSON Merge Patch (RFC 7386): a dict patch
+    sets each of its keys in `target` recursively and removes the keys whose
+    value is null; any other patch replaces `target` with a copy of itself.
+    `patch` is not modified and must not belong to the tree of `target`.
+
+    ```c
+    // target {"a":1,"b":{"c":2}}, patch {"a":null,"b":{"d":3}}
+    pstrobj_merge(target, patch); // target {"b":{"c":2,"d":3}}
+    ```
+    Errors: EINVAL, ENOMEM, ERANGE.
+*/
+PSTR_API int pstrobj_merge(pstrobj_t *target, const pstrobj_t *patch);
+
+/** Finds an object using the JSON Pointer format (RFC 6901). As an
+    extension, `-` refers to the last item of a list.
+*/
 PSTR_API pstrobj_t *pstrobj_query(pstrobj_t *obj, const char *query);
 PSTR_API void *pstrobj_query_value(pstrobj_t *obj, const char *query);
+
+/** Finds the object at the JSON Pointer `query`, creating what is missing.
+    A missing dict key is added with a null value, a null object on the way
+    becomes a dict, and `-` or the index one past the last item appends a new
+    item to a list. Objects created before a failure are kept.
+
+    ```c
+    pstrobj_set_int(pstrobj_query_create(config, "/server/port"), 8080);
+    ```
+    Errors: EINVAL, ENOMEM, ENOENT (a scalar or index in the way).
+*/
+PSTR_API pstrobj_t *pstrobj_query_create(pstrobj_t *obj, const char *query);
+
+/** Returns the number of items in a list or dict, and 0 for anything else. */
+PSTR_API size_t pstrobj_count(const pstrobj_t *obj);
 
 #define PSTROBJ_FOREACH(OBJ, CHILD)                                    \
     for (CHILD = ((OBJ) != NULL ? (OBJ)->child : NULL); CHILD != NULL; \
@@ -181,6 +231,12 @@ PSTR_API int pstrobj_set_double(pstrobj_t *obj, double value);
 PSTR_API int pstrobj_set_list(pstrobj_t *obj);
 PSTR_API int pstrobj_set_dict(pstrobj_t *obj);
 
+/** Sets a pointer value. The object does not own it: freeing the object
+    leaves the pointer alone. Saving an object with a pointer fails.
+    Errors: EINVAL.
+*/
+PSTR_API int pstrobj_set_pointer(pstrobj_t *obj, void *value);
+
 /** Name: pstrobj_expect_*
 
     Following functions return the object's value if `obj` has a matching type.
@@ -202,6 +258,7 @@ PSTR_API const char *pstrobj_expect_string(pstrobj_t *obj, int *status);
 PSTR_API pstring_t *pstrobj_expect_pstring(pstrobj_t *obj, int *status);
 PSTR_API pstrobj_t *pstrobj_expect_list(pstrobj_t *obj, int *status);
 PSTR_API pstrobj_t *pstrobj_expect_dict(pstrobj_t *obj, int *status);
+PSTR_API void *pstrobj_expect_pointer(pstrobj_t *obj, int *status);
 
 /** Name: pstrobj_query_*
 
@@ -225,6 +282,7 @@ PSTROBJ__IMPL_QUERY(string, const char *);
 PSTROBJ__IMPL_QUERY(pstring, pstring_t *);
 PSTROBJ__IMPL_QUERY(list, pstrobj_t *);
 PSTROBJ__IMPL_QUERY(dict, pstrobj_t *);
+PSTROBJ__IMPL_QUERY(pointer, void *);
 #undef PSTROBJ__IMPL_QUERY
 
 /** Name: pstrobj_get_*
@@ -237,6 +295,8 @@ PSTR_API long pstrobj_get_long(pstrobj_t *obj, long def);
 PSTR_API int64_t pstrobj_get_int64(pstrobj_t *obj, int64_t def);
 PSTR_API float pstrobj_get_float(pstrobj_t *obj, float def);
 PSTR_API double pstrobj_get_double(pstrobj_t *obj, double def);
+PSTR_API int pstrobj_get_bool(pstrobj_t *obj, int def);
+PSTR_API const char *pstrobj_get_string(pstrobj_t *obj, const char *def);
 
 /** Copies the contents of `str` as the value or key of `obj`.
 
@@ -265,6 +325,25 @@ PSTR_API int pstrobj_wrap_keys(pstrobj_t *obj, const char *str, size_t len);
 */
 PSTR_API int pstrobj_list_insert(pstrobj_t *list, pstrobj_t *item, size_t i);
 
+/** Appends the detached `item` to `list`.
+    Errors: EINVAL, EOBJECT.
+*/
+PSTR_API int pstrobj_list_push(pstrobj_t *list, pstrobj_t *item);
+
+/** Appends a new null item to `list` and returns it, to be set in place.
+
+    ```c
+    pstrobj_copy_string(pstrobj_list_add(list), "item", 0);
+    ```
+    Errors: EINVAL, EOBJECT, ENOMEM.
+*/
+PSTR_API pstrobj_t *pstrobj_list_add(pstrobj_t *list);
+
+/** Returns the item at index `i` of a list or dict, or NULL past the end.
+    Items are linked, so this takes up to `count / 2` steps.
+*/
+PSTR_API pstrobj_t *pstrobj_list_get(pstrobj_t *list, size_t i);
+
 /** Removes item at index `i` in `list` (or dict) and returns it. The caller
     owns the returned item.
 */
@@ -289,6 +368,19 @@ PSTR_API pstrobj_t *pstrobj_dict_gets(
     Errors: EINVAL, EOBJECT (not a dict), EEXIST (key already present).
 */
 PSTR_API int pstrobj_dict_insert(pstrobj_t *dict, pstrobj_t *item);
+
+/** Returns the item with `key` in `dict`, appending a new null item with a
+    copy of the key when there is none.
+
+    ```c
+    pstrobj_set_int(pstrobj_dict_puts(dict, "port", 0), 8080);
+    ```
+    Errors: EINVAL, EOBJECT, ENOMEM.
+*/
+PSTR_API pstrobj_t *pstrobj_dict_put(pstrobj_t *dict, const pstring_t *key);
+PSTR_API pstrobj_t *pstrobj_dict_puts(
+    pstrobj_t *dict, const char *key, size_t length
+);
 
 /** Removes item with specified key in `dict` and returns it, or NULL if
     there is none. The caller owns the returned item.

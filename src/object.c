@@ -372,6 +372,18 @@ void pstrobj_free(pstrobj_t *obj) {
     free_tree(obj);
 }
 
+pstrobj_t *pstrobj_detach(pstrobj_t *obj) {
+    if (!obj)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
+
+    unlink_node(obj);
+    return obj;
+}
+
+size_t pstrobj_count(const pstrobj_t *obj) {
+    return obj && is_container(obj) ? obj->as.container.count : 0;
+}
+
 /* ==================================================================
    loading and saving
    ================================================================== */
@@ -536,6 +548,16 @@ int pstrobj_set_dict(pstrobj_t *obj) {
 
     reset_value(obj);
     obj->type = PSTROBJ_DICT;
+    return PSTRING_OK;
+}
+
+int pstrobj_set_pointer(pstrobj_t *obj, void *value) {
+    if (!obj)
+        return PSTRTHROW_EINVAL;
+
+    reset_value(obj);
+    obj->type = PSTROBJ_POINTER;
+    obj->as.pointer = value;
     return PSTRING_OK;
 }
 
@@ -767,6 +789,10 @@ pstrobj_t *pstrobj_expect_dict(pstrobj_t *obj, int *status) {
     return expect_type(obj, PSTROBJ_DICT, status);
 }
 
+void *pstrobj_expect_pointer(pstrobj_t *obj, int *status) {
+    return expect_type(obj, PSTROBJ_POINTER, status) ? obj->as.pointer : NULL;
+}
+
 int64_t pstrobj_expect_int64(pstrobj_t *obj, int *status) {
     int64_t value;
     int rc = read_int64(obj, &value);
@@ -830,7 +856,13 @@ IMPL_DEFAULT(int64, int64_t)
 IMPL_DEFAULT(float, float)
 IMPL_DEFAULT(double, double)
 
+IMPL_DEFAULT(bool, int)
+
 #undef IMPL_DEFAULT
+
+const char *pstrobj_get_string(pstrobj_t *obj, const char *def) {
+    return obj && obj->type == PSTROBJ_STRING ? pstrbuf(obj->as.string) : def;
+}
 
 /* ==================================================================
    lists and dicts
@@ -848,6 +880,38 @@ int pstrobj_list_insert(pstrobj_t *list, pstrobj_t *item, size_t i) {
 
     link_node(list, list_at(list, i), item);
     return PSTRING_OK;
+}
+
+int pstrobj_list_push(pstrobj_t *list, pstrobj_t *item) {
+    if (!list)
+        return PSTRTHROW_EINVAL;
+    if (list->type != PSTROBJ_LIST)
+        return PSTRTHROW_EOBJECT;
+
+    return pstrobj_list_insert(list, item, list->as.container.count);
+}
+
+pstrobj_t *pstrobj_list_add(pstrobj_t *list) {
+    if (!list)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
+    if (list->type != PSTROBJ_LIST)
+        return PSTRTHROW_NULL(PSTRING_EOBJECT);
+
+    pstrobj_t *item = pstrobj__new(list->allocator);
+    if (!item)
+        return PSTRTHROW_NULL(PSTRING_ENOMEM);
+
+    link_node(list, NULL, item);
+    return item;
+}
+
+pstrobj_t *pstrobj_list_get(pstrobj_t *list, size_t i) {
+    if (!list)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
+    if (!is_container(list))
+        return PSTRTHROW_NULL(PSTRING_EOBJECT);
+
+    return list_at(list, i);
 }
 
 pstrobj_t *pstrobj_list_remove(pstrobj_t *list, size_t i) {
@@ -878,6 +942,48 @@ int pstrobj_dict_insert(pstrobj_t *dict, pstrobj_t *item) {
     link_node(dict, NULL, item);
     table_add(dict, item);
     return PSTRING_OK;
+}
+
+/* Appends a new null item with a copy of `key` to `dict`. */
+static pstrobj_t *dict_add(pstrobj_t *dict, const char *key, size_t len) {
+    pstring_t copy = { 0 }, src;
+    pstrobj_t *item = pstrobj__new(dict->allocator);
+
+    pstrwrap(&src, (char *)key, len, 0);
+
+    if (!item || pstrdup(&copy, &src, dict->allocator)) {
+        if (item)
+            release_node(item);
+        return NULL;
+    }
+
+    pstrobj__set_key(item, &copy);
+    link_node(dict, NULL, item);
+    table_add(dict, item);
+    return item;
+}
+
+pstrobj_t *pstrobj_dict_put(pstrobj_t *dict, const pstring_t *key) {
+    if (!dict || !key)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
+    if (dict->type != PSTROBJ_DICT)
+        return PSTRTHROW_NULL(PSTRING_EOBJECT);
+
+    pstrobj_t *item = dict_find(dict, pstrbuf(key), pstrlen(key));
+
+    if (!item && !(item = dict_add(dict, pstrbuf(key), pstrlen(key))))
+        return PSTRTHROW_NULL(PSTRING_ENOMEM);
+
+    return item;
+}
+
+pstrobj_t *pstrobj_dict_puts(pstrobj_t *dict, const char *key, size_t length) {
+    if (!key)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
+
+    pstring_t tmp;
+    pstrwrap(&tmp, (char *)key, length, 0);
+    return pstrobj_dict_put(dict, &tmp);
 }
 
 int pstrobj__append(pstrobj_t *container, pstrobj_t *item) {
@@ -1010,18 +1116,59 @@ static pstrobj_t *query_next(pstrobj_t *curr, const pstring_t *chunk) {
     return list_at(curr, index);
 }
 
-pstrobj_t *pstrobj_query(pstrobj_t *obj, const char *query) {
-    if (!obj || !query)
-        return PSTRTHROW_NULL(PSTRING_EINVAL);
+/* The step of `pstrobj_query_create`: finds or makes `chunk` in `curr`. */
+static pstrobj_t *query_make(pstrobj_t *curr, const pstring_t *chunk, int *rc) {
+    pstrobj_t *next;
+    size_t index;
 
+    if (curr->type == PSTROBJ_NULL)
+        curr->type = PSTROBJ_DICT;
+
+    if (curr->type == PSTROBJ_DICT) {
+        next = dict_find(curr, pstrbuf(chunk), pstrlen(chunk));
+        if (!next && !(next = dict_add(curr, pstrbuf(chunk), pstrlen(chunk))))
+            *rc = PSTRING_ENOMEM;
+        return next;
+    }
+
+    if (curr->type != PSTROBJ_LIST) {
+        *rc = PSTRING_ENOENT;
+        return NULL;
+    }
+
+    if (pstrequals(chunk, "-", 1)) {
+        index = curr->as.container.count;
+    } else if (query_index(chunk, &index) || index > curr->as.container.count) {
+        *rc = PSTRING_ENOENT;
+        return NULL;
+    }
+
+    if (index < curr->as.container.count)
+        return list_at(curr, index);
+
+    if (!(next = pstrobj__new(curr->allocator))) {
+        *rc = PSTRING_ENOMEM;
+        return NULL;
+    }
+
+    link_node(curr, NULL, next);
+    return next;
+}
+
+/* Follows `query` from `obj`, creating what is missing when `create`. */
+static pstrobj_t *query_walk(
+    pstrobj_t *obj, const char *query, int create, int *rc
+) {
     pstring_t search;
     pstrwrap(&search, (char *)query, 0, 0);
 
     if (pstrlen(&search) == 0)
         return obj;
 
-    if (pstrget(&search, 0) != '/')
-        return PSTRTHROW_NULL(PSTRING_EINVAL);
+    if (pstrget(&search, 0) != '/') {
+        *rc = PSTRING_EINVAL;
+        return NULL;
+    }
     pstrrshift(&search, 1);
 
     pstring_t unescaped, escaped = { 0 };
@@ -1034,16 +1181,35 @@ pstrobj_t *pstrobj_query(pstrobj_t *obj, const char *query) {
         sep = pstrchr(&search, '/');
         pstrrange(&unescaped, NULL, pstrbuf(&search), sep ? sep : end);
         if (!(chunk = query_escape(&escaped, &unescaped))) {
+            *rc = PSTRING_EINVAL;
             curr = NULL;
             break;
         }
 
-        curr = query_next(curr, chunk);
+        curr = create ? query_make(curr, chunk, rc) : query_next(curr, chunk);
         pstrrshift(&search, (sep ? sep + 1 : end) - pstrbuf(&search));
     } while (sep && curr);
 
     pstrfree(&escaped);
     return curr;
+}
+
+pstrobj_t *pstrobj_query(pstrobj_t *obj, const char *query) {
+    if (!obj || !query)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
+
+    int rc = PSTRING_OK;
+    pstrobj_t *res = query_walk(obj, query, PSTRING_FALSE, &rc);
+    return rc ? PSTRTHROW_NULL(rc) : res;
+}
+
+pstrobj_t *pstrobj_query_create(pstrobj_t *obj, const char *query) {
+    if (!obj || !query)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
+
+    int rc = PSTRING_OK;
+    pstrobj_t *res = query_walk(obj, query, PSTRING_TRUE, &rc);
+    return res ? res : PSTRTHROW_NULL(rc ? rc : PSTRING_ENOENT);
 }
 
 void *pstrobj_query_value(pstrobj_t *obj, const char *query) {
@@ -1063,6 +1229,8 @@ void *pstrobj_query_value(pstrobj_t *obj, const char *query) {
         return &res->as.double_;
     case PSTROBJ_STRING:
         return &res->as.string;
+    case PSTROBJ_POINTER:
+        return &res->as.pointer;
     case PSTROBJ_LIST:
         return res->child;
     case PSTROBJ_DICT:
@@ -1070,4 +1238,210 @@ void *pstrobj_query_value(pstrobj_t *obj, const char *query) {
     default:
         return PSTRTHROW_NULL(PSTRING_EOBJECT);
     }
+}
+
+/* ==================================================================
+   copying, comparing and merging
+   ================================================================== */
+
+/* Makes the value of `dst`, a null object, a deep copy of `src`. */
+static int copy_value(pstrobj_t *dst, const pstrobj_t *src, int depth) {
+    pstring_t str = { 0 };
+    int rc;
+
+    switch (src->type) {
+    case PSTROBJ_NULL:
+        return PSTRING_OK;
+    case PSTROBJ_BOOL:
+        dst->as.bool_ = src->as.bool_;
+        break;
+    case PSTROBJ_LONG:
+        dst->as.long_ = src->as.long_;
+        break;
+    case PSTROBJ_DOUBLE:
+        dst->as.double_ = src->as.double_;
+        break;
+    case PSTROBJ_POINTER:
+        dst->as.pointer = src->as.pointer;
+        break;
+    case PSTROBJ_STRING:
+        if (pstrdup(&str, src->as.string, dst->allocator))
+            return PSTRING_ENOMEM;
+        assign_string(dst, &str, PSTRING_FALSE);
+        return PSTRING_OK;
+    case PSTROBJ_LIST:
+    case PSTROBJ_DICT:
+        if (depth >= PSTROBJ_MAX_DEPTH)
+            return PSTRING_ERANGE;
+
+        dst->type = src->type;
+
+        for (const pstrobj_t *c = src->child; c; c = c->next) {
+            pstrobj_t *item = pstrobj__new(dst->allocator);
+
+            if (!item)
+                return PSTRING_ENOMEM;
+
+            if (c->key) {
+                pstring_t key = { 0 };
+
+                if (pstrdup(&key, c->key, dst->allocator)) {
+                    release_node(item);
+                    return PSTRING_ENOMEM;
+                }
+                pstrobj__set_key(item, &key);
+            }
+
+            if ((rc = copy_value(item, c, depth + 1))
+                || (rc = pstrobj__append(dst, item))) {
+                pstrobj_free(item);
+                return rc;
+            }
+        }
+
+        return PSTRING_OK;
+    default:
+        return PSTRING_EINVAL;
+    }
+
+    dst->type = src->type;
+    return PSTRING_OK;
+}
+
+pstrobj_t *pstrobj_clone(const pstrobj_t *obj, allocator_t *allocator) {
+    if (!obj)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
+
+    pstrobj_t *copy = pstrobj__new(allocator ? allocator : obj->allocator);
+    int rc = PSTRING_ENOMEM;
+
+    if (copy && obj->key) {
+        pstring_t key = { 0 };
+
+        if (pstrdup(&key, obj->key, copy->allocator)) {
+            pstrobj_free(copy);
+            return PSTRTHROW_NULL(PSTRING_ENOMEM);
+        }
+        pstrobj__set_key(copy, &key);
+    }
+
+    if (!copy || (rc = copy_value(copy, obj, 0))) {
+        pstrobj_free(copy);
+        return PSTRTHROW_NULL(rc);
+    }
+
+    return copy;
+}
+
+static int numbers_equal(const pstrobj_t *a, const pstrobj_t *b) {
+    int64_t x, y;
+
+    if (a->type == PSTROBJ_DOUBLE && b->type == PSTROBJ_DOUBLE)
+        return a->as.double_ == b->as.double_;
+
+    /* One of them is an integer: equal only to an integral double. */
+    return !read_int64(a, &x) && !read_int64(b, &y) && x == y;
+}
+
+static int is_number(const pstrobj_t *obj) {
+    return obj->type == PSTROBJ_LONG || obj->type == PSTROBJ_DOUBLE;
+}
+
+static int equal_value(const pstrobj_t *a, const pstrobj_t *b, int depth) {
+    if (is_number(a) && is_number(b))
+        return numbers_equal(a, b);
+
+    if (a->type != b->type)
+        return PSTRING_FALSE;
+
+    switch (a->type) {
+    case PSTROBJ_NULL:
+        return PSTRING_TRUE;
+    case PSTROBJ_BOOL:
+        return a->as.bool_ == b->as.bool_;
+    case PSTROBJ_POINTER:
+        return a->as.pointer == b->as.pointer;
+    case PSTROBJ_STRING:
+        return pstrequal(a->as.string, b->as.string);
+    case PSTROBJ_LIST:
+    case PSTROBJ_DICT:
+        break;
+    default:
+        return PSTRING_FALSE;
+    }
+
+    if (depth >= PSTROBJ_MAX_DEPTH
+        || a->as.container.count != b->as.container.count)
+        return PSTRING_FALSE;
+
+    const pstrobj_t *x = a->child, *y = b->child;
+
+    for (; x; x = x->next) {
+        if (a->type == PSTROBJ_DICT)
+            y = dict_find(b, pstrbuf(x->key), pstrlen(x->key));
+
+        if (!y || !equal_value(x, y, depth + 1))
+            return PSTRING_FALSE;
+
+        if (a->type == PSTROBJ_LIST)
+            y = y->next;
+    }
+
+    return PSTRING_TRUE;
+}
+
+int pstrobj_equal(const pstrobj_t *a, const pstrobj_t *b) {
+    if (!a || !b)
+        return a == b;
+
+    return equal_value(a, b, 0);
+}
+
+static const pstrobj_t *tree_root(const pstrobj_t *obj) {
+    while (obj->parent)
+        obj = obj->parent;
+    return obj;
+}
+
+static int merge_value(pstrobj_t *target, const pstrobj_t *patch, int depth) {
+    if (patch->type != PSTROBJ_DICT) {
+        reset_value(target);
+        return copy_value(target, patch, depth);
+    }
+
+    if (depth >= PSTROBJ_MAX_DEPTH)
+        return PSTRING_ERANGE;
+
+    if (target->type != PSTROBJ_DICT) {
+        reset_value(target);
+        target->type = PSTROBJ_DICT;
+    }
+
+    for (const pstrobj_t *p = patch->child; p; p = p->next) {
+        const char *key = pstrbuf(p->key);
+        size_t len = pstrlen(p->key);
+        pstrobj_t *item = dict_find(target, key, len);
+        int rc;
+
+        if (p->type == PSTROBJ_NULL) {
+            pstrobj_free(item);
+            continue;
+        }
+
+        if (!item && !(item = dict_add(target, key, len)))
+            return PSTRING_ENOMEM;
+
+        if ((rc = merge_value(item, p, depth + 1)))
+            return rc;
+    }
+
+    return PSTRING_OK;
+}
+
+int pstrobj_merge(pstrobj_t *target, const pstrobj_t *patch) {
+    if (!target || !patch || tree_root(target) == tree_root(patch))
+        return PSTRTHROW_EINVAL;
+
+    int rc = merge_value(target, patch, 0);
+    return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
 }
