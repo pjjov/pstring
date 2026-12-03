@@ -1,12 +1,9 @@
-# Streaming and serialization functions for pstrings.
+# Streaming and file I/O for pstrings.
 
 The `pf_stream_t` object can be used as a generic interface for interacting
 with byte streams. Unlike standard library `FILE`, `pf_stream_t` objects
 can use user-defined stream implementations such as network sockets,
 in-memory buffers, encoders and serializers.
-
-This header also provides powerful serialization and deserialization
-mechanisms through the `pstrmodel` and associated structures.
 
 - [`pstrreadall`](#pstrreadall) — Concatenates the contents of the file onto the end of `out`.
 - [`pstrwriteall`](#pstrwriteall) — Writes the entire string `out` to the file at `path`.

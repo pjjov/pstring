@@ -8,15 +8,12 @@
 #ifndef PSTRING_IO_H
 #define PSTRING_IO_H
 
-/** Module: Streaming and serialization functions for pstrings.
+/** Module: Streaming and file I/O for pstrings.
 
     The `pf_stream_t` object can be used as a generic interface for interacting
     with byte streams. Unlike standard library `FILE`, `pf_stream_t` objects
     can use user-defined stream implementations such as network sockets,
     in-memory buffers, encoders and serializers.
-
-    This header also provides powerful serialization and deserialization
-    mechanisms through the `pstrmodel` and associated structures.
 */
 
 #ifndef PSTR_INLINE
@@ -45,18 +42,6 @@ enum pstream_origin {
     PSTR_SEEK_END,
 };
 
-enum pstring_typeid {
-    PSTRING_TYPE = 3 | ('P' << 8),
-    PSTRING_PTR_TYPE,
-    PSTRMODEL_TYPE,
-    PSTRMODEL_ARRAY,
-    PSTRMODEL_LLIST,
-
-    PSTRMODEL__KEY,
-    PSTRMODEL__BEGIN,
-    PSTRMODEL__END,
-};
-
 /** Concatenates the contents of the file onto the end of `out`.
     Errors: EINVAL, ENOMEM, EIO.
 */
@@ -78,38 +63,6 @@ PSTR_API int pstrio_printf(pstring_t *dst, const char *fmt, ...);
 */
 PSTR_API int pstrio_vprintf(pstring_t *dst, const char *fmt, va_list args);
 
-struct pstrmodel_array {
-    size_t stride;
-    size_t count;
-    struct pstrmodel *submodel;
-};
-
-struct pstrmodel_llist {
-    size_t linkOffset;
-    allocator_t *allocator;
-    struct pstrmodel *submodel;
-};
-
-struct pstrmodel_member {
-    const char *name;
-    int type;
-    size_t offset;
-    void *model;
-};
-
-struct pstrmodel {
-    const char *name;
-    struct pstrmodel_member *members;
-};
-
-typedef int(pstream_save_fn)(
-    pf_stream_t *stream, const void *obj, const struct pstrmodel *model
-);
-
-typedef int(pstream_load_fn)(
-    pf_stream_t *stream, void *obj, const struct pstrmodel *model
-);
-
 /** Initializes a stream that will read and write to the buffer
     of `str`, expanding it if needed. The stream must be released with
     `pf_stream_close`, which does NOT free `str`.
@@ -123,28 +76,6 @@ PSTR_API int pf_stream_pstring(pf_stream_t *out, pstring_t *str);
     Errors: EINVAL, EIO.
 */
 PSTR_API int pf_stream_putp(pf_stream_t *stream, const pstring_t *str);
-
-PSTR_API int pstream_save(
-    const char *format,
-    pf_stream_t *stream,
-    const void *obj,
-    const struct pstrmodel *model
-);
-
-PSTR_API int pstream_load(
-    const char *format,
-    pf_stream_t *stream,
-    void *obj,
-    const struct pstrmodel *model
-);
-
-PSTR_API int pstream_save_json(
-    pf_stream_t *stream, const void *obj, const struct pstrmodel *model
-);
-
-PSTR_API int pstream_load_json(
-    pf_stream_t *stream, void *obj, const struct pstrmodel *model
-);
 
 #ifdef __cplusplus
 }

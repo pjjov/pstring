@@ -170,9 +170,6 @@ pf_stream_close(&st);                    /* required: frees the stream, not s */
 - **Query** it with `pstrobj_query`, `pstrobj_dict_get(s)` and
   `pstrobj_expect_*`/`pstrobj_get_*`.
 - **Write** it back with `pstrobj_to_buffer` or `pstrobj_to_stream`.
-- To serialize C structs, describe them with a `struct pstrmodel` (members
-  typed with cpolyfill's `PF_TYPE_*` ids or `PSTRING_TYPE`) and use
-  `pstream_save`/`pstream_load` with `"json"`.
 
 ### Pattern matching (`<pstring/pattern.h>`)
 

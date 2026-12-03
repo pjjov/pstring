@@ -11,8 +11,7 @@
 /** Module: Dynamic object handling and serialization.
 
     `pstrobj_t` represents a dynamically typed object which can be saved to and
-    loaded from various formats. Unlike `struct pstrmodel` which maps objects
-    directly to C structures, `pstrobj` maintains the whole object in memory.
+    loaded from various formats. The whole object is kept in memory.
 */
 
 #ifndef PSTR_INLINE
