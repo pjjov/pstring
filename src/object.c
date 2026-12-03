@@ -67,11 +67,144 @@ pstrobj_t *pstrobj_new(allocator_t *alloc) {
     return obj;
 }
 
+/* ==================================================================
+   dict index
+
+   A dict with at least TABLE_MIN_COUNT items gets an open addressing
+   table of its items, probed linearly. The table only speeds up
+   lookups: when it can't be allocated the dict has none, and lookups
+   scan the items instead.
+   ================================================================== */
+
+#define TABLE_MIN_COUNT 8
+
+struct pstrobj__table {
+    size_t cap;  /* a power of two */
+    size_t used; /* items and tombstones */
+    pstrobj_t *slots[];
+};
+
+static char tombstone_mark;
+#define TOMBSTONE ((pstrobj_t *)&tombstone_mark)
+
+static size_t hash_key(const char *key, size_t len) {
+    uint64_t hash = 14695981039346656037ULL;
+
+    for (size_t i = 0; i < len; i++) {
+        hash ^= (unsigned char)key[i];
+        hash *= 1099511628211ULL;
+    }
+
+    return (size_t)hash;
+}
+
+static int key_equals(const pstrobj_t *node, const char *key, size_t len) {
+    return pstrlen(node->key) == len
+        && (len == 0 || 0 == memcmp(pstrbuf(node->key), key, len));
+}
+
+static void table_free(pstrobj_t *dict) {
+    struct pstrobj__table *t = dict->as.container.table;
+
+    if (t) {
+        deallocate(
+            dict->allocator, t, sizeof(*t) + t->cap * sizeof(pstrobj_t *)
+        );
+        dict->as.container.table = NULL;
+    }
+}
+
+static void table_put(struct pstrobj__table *t, pstrobj_t *item) {
+    size_t mask = t->cap - 1;
+    size_t i = hash_key(pstrbuf(item->key), pstrlen(item->key)) & mask;
+
+    while (t->slots[i] && t->slots[i] != TOMBSTONE)
+        i = (i + 1) & mask;
+
+    if (!t->slots[i])
+        t->used++;
+
+    t->slots[i] = item;
+}
+
+/* Builds the table for the current items, dropping tombstones. */
+static void table_rebuild(pstrobj_t *dict) {
+    size_t count = dict->as.container.count;
+    size_t cap = 16;
+
+    table_free(dict);
+
+    if (count < TABLE_MIN_COUNT)
+        return;
+
+    while (cap < count * 2)
+        cap <<= 1;
+
+    size_t size = sizeof(struct pstrobj__table) + cap * sizeof(pstrobj_t *);
+    struct pstrobj__table *t = allocate(dict->allocator, size);
+
+    if (!t)
+        return;
+
+    memset(t, 0, size);
+    t->cap = cap;
+
+    for (pstrobj_t *node = dict->child; node; node = node->next)
+        table_put(t, node);
+
+    dict->as.container.table = t;
+}
+
+/* Adds `item`, already linked into `dict`, to the table. */
+static void table_add(pstrobj_t *dict, pstrobj_t *item) {
+    struct pstrobj__table *t = dict->as.container.table;
+
+    if (!t || (t->used + 1) * 4 > t->cap * 3)
+        table_rebuild(dict);
+    else
+        table_put(t, item);
+}
+
+static void table_remove(pstrobj_t *dict, const pstrobj_t *item) {
+    struct pstrobj__table *t = dict->as.container.table;
+
+    if (!t)
+        return;
+
+    size_t mask = t->cap - 1;
+    size_t i = hash_key(pstrbuf(item->key), pstrlen(item->key)) & mask;
+
+    for (; t->slots[i]; i = (i + 1) & mask) {
+        if (t->slots[i] == item) {
+            t->slots[i] = TOMBSTONE;
+            return;
+        }
+    }
+}
+
+static pstrobj_t *table_find(
+    const struct pstrobj__table *t, const char *key, size_t len
+) {
+    size_t mask = t->cap - 1;
+    size_t i = hash_key(key, len) & mask;
+
+    for (; t->slots[i]; i = (i + 1) & mask) {
+        pstrobj_t *node = t->slots[i];
+
+        if (node != TOMBSTONE && key_equals(node, key, len))
+            return node;
+    }
+
+    return NULL;
+}
+
 /* Releases what one node owns, except its children, and the node itself. */
 static void release_node(pstrobj_t *obj) {
     if (obj->type == PSTROBJ_STRING
         && !PF_FLAG_TEST(obj->flags, PSTROBJ_FLAG_WRAP)) {
         pstrfree(obj->as.string);
+    } else if (obj->type == PSTROBJ_DICT) {
+        table_free(obj);
     }
 
     if (obj->key && !PF_FLAG_TEST(obj->flags, PSTROBJ_FLAG_WRAP_KEY))
@@ -126,6 +259,7 @@ static void reset_value(pstrobj_t *obj) {
         pstrfree(obj->as.string);
     } else if (is_container(obj)) {
         clear_children(obj);
+        table_free(obj);
     }
 
     obj->flags = PF_FLAG_CLEAR(obj->flags, PSTROBJ_FLAG_WRAP);
@@ -163,6 +297,9 @@ static void unlink_node(pstrobj_t *item) {
 
     if (!parent)
         return;
+
+    if (parent->type == PSTROBJ_DICT)
+        table_remove(parent, item);
 
     if (item->prev)
         item->prev->next = item->next;
@@ -212,11 +349,12 @@ static pstrobj_t *list_at(const pstrobj_t *list, size_t index) {
 static pstrobj_t *dict_find(
     const pstrobj_t *dict, const char *key, size_t len
 ) {
-    for (pstrobj_t *node = dict->child; node; node = node->next) {
-        if (pstrlen(node->key) == len
-            && (len == 0 || 0 == memcmp(pstrbuf(node->key), key, len)))
+    if (dict->as.container.table)
+        return table_find(dict->as.container.table, key, len);
+
+    for (pstrobj_t *node = dict->child; node; node = node->next)
+        if (key_equals(node, key, len))
             return node;
-    }
 
     return NULL;
 }
@@ -462,6 +600,8 @@ static int replace_key(pstrobj_t *obj, pstring_t *key, int wrap) {
                 pstrfree(key);
             return PSTRING_EEXIST;
         }
+
+        table_remove(parent, obj);
     }
 
     if (obj->key && !PF_FLAG_TEST(obj->flags, PSTROBJ_FLAG_WRAP_KEY))
@@ -474,6 +614,9 @@ static int replace_key(pstrobj_t *obj, pstring_t *key, int wrap) {
         obj->flags = PF_FLAG_SET(obj->flags, PSTROBJ_FLAG_WRAP_KEY);
     else
         obj->flags = PF_FLAG_CLEAR(obj->flags, PSTROBJ_FLAG_WRAP_KEY);
+
+    if (parent && parent->type == PSTROBJ_DICT)
+        table_add(parent, obj);
 
     return PSTRING_OK;
 }
@@ -728,6 +871,7 @@ int pstrobj_dict_insert(pstrobj_t *dict, pstrobj_t *item) {
         return PSTRTHROW_EINVAL;
 
     link_node(dict, NULL, item);
+    table_add(dict, item);
     return PSTRING_OK;
 }
 

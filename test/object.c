@@ -12,6 +12,7 @@
 #include <pstring/pstring.h>
 
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 int test_object_scalars(int seed, int rep) {
@@ -392,6 +393,58 @@ int test_object_rename(int seed, int rep) {
     return 0;
 }
 
+int test_object_index(int seed, int rep) {
+    pstrobj_t *dict = pstrobj_new(NULL);
+    pstrobj_set_dict(dict);
+    char key[32];
+
+    for (int i = 0; i < 1000; i++) {
+        snprintf(key, sizeof(key), "key%d", i);
+        PF_ASSERT_ALWAYS_EQ(pstrobj_dict_insert(dict, new_keyed(key, i)), 0);
+    }
+
+    pstrobj_t *dup = new_keyed("key500", 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_dict_insert(dict, dup), PSTRING_EEXIST);
+    pstrobj_free(dup);
+
+    for (int i = 0; i < 1000; i += 2) {
+        snprintf(key, sizeof(key), "key%d", i);
+        PF_ASSERT_ALWAYS_EQ(pstrobj_dict_free(dict, key, 0), 0);
+    }
+
+    /* renaming keeps the index in step */
+    pstrobj_t *item = pstrobj_dict_gets(dict, "key1", 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_copy_keys(item, "renamed", 0), 0);
+    PF_ASSERT_ALWAYS(item == pstrobj_dict_gets(dict, "renamed", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrobj_copy_keys(item, "key3", 0), PSTRING_EEXIST);
+
+    for (int i = 3; i < 1000; i++) {
+        snprintf(key, sizeof(key), "key%d", i);
+        pstrobj_t *found = pstrobj_dict_gets(dict, key, 0);
+
+        if (i % 2 == 0) {
+            PF_ASSERT_ALWAYS_NULL(found);
+        } else {
+            PF_ASSERT_ALWAYS_NOT_NULL(found);
+            PF_ASSERT_ALWAYS(i == pstrobj_get_int(found, -1));
+        }
+    }
+
+    /* the index survives emptying and refilling */
+    while (dict->child)
+        pstrobj_free(dict->child);
+    for (int i = 0; i < 20; i++) {
+        snprintf(key, sizeof(key), "k%d", i);
+        PF_ASSERT_ALWAYS_EQ(pstrobj_dict_insert(dict, new_keyed(key, i)), 0);
+    }
+    PF_ASSERT_ALWAYS(
+        19 == pstrobj_get_int(pstrobj_dict_gets(dict, "k19", 0), -1)
+    );
+
+    pstrobj_free(dict);
+    return 0;
+}
+
 const pf_test_t suite_object[] = {
     { test_object_scalars, "/pstring/object/scalars" },
     { test_object_defaults, "/pstring/object/defaults" },
@@ -407,5 +460,6 @@ const pf_test_t suite_object[] = {
     { test_object_deep, "/pstring/object/deep" },
     { test_object_numbers, "/pstring/object/numbers" },
     { test_object_rename, "/pstring/object/rename" },
+    { test_object_index, "/pstring/object/index" },
     { 0 },
 };
