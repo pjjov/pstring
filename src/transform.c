@@ -244,9 +244,10 @@ int pstrlstrip(pstring_t *str, const char *chars) {
     if (!chars)
         chars = " \t\r\n\v\f";
 
+    /* NULL when every character is stripped */
     char *left = pstrcpbrk(str, chars);
     if (left == NULL)
-        return PSTRING_OK;
+        return pstrcut(str, pstrlen(str), pstrlen(str));
 
     return pstrcut(str, left - pstrbuf(str), pstrlen(str));
 }
@@ -258,9 +259,10 @@ int pstrrstrip(pstring_t *str, const char *chars) {
     if (!chars)
         chars = " \t\r\n\v\f";
 
+    /* NULL when every character is stripped */
     char *right = pstrrcpbrk(str, chars);
     if (right == NULL)
-        return PSTRING_OK;
+        return pstrcut(str, 0, 0);
 
     return pstrcut(str, 0, right - pstrbuf(str) + 1);
 }
@@ -272,16 +274,15 @@ int pstrstrip(pstring_t *str, const char *chars) {
     if (!chars)
         chars = " \t\r\n\v\f";
 
+    /* NULL when every character is stripped */
     char *left = pstrcpbrk(str, chars);
     if (left == NULL)
-        left = pstrbuf(str);
+        return pstrcut(str, pstrlen(str), pstrlen(str));
 
+    /* not NULL: `left` itself is kept */
     pstring_t tmp;
     pstrrange(&tmp, NULL, left, pstrend(str));
-
     char *right = pstrrcpbrk(&tmp, chars);
-    if (right == NULL)
-        right = pstrend(str);
 
     return pstrcut(str, left - pstrbuf(str), (right + 1) - pstrbuf(str));
 }

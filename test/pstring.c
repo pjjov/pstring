@@ -345,6 +345,23 @@ int test_pstring_strip(int seed, int rep) {
     PF_ASSERT_ALWAYS_EQ(pstrstrip(&str, NULL), 0);
     PF_ASSERT_ALWAYS(pstrequal(&str, &other));
 
+    /* strings made only of stripped characters become empty */
+    pstring_t blank = PSTRWRAP(" \n\t ");
+    PF_ASSERT_ALWAYS_EQ(pstrlstrip(&blank, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&blank) == 0);
+    blank = PSTRWRAP(" \n\t ");
+    PF_ASSERT_ALWAYS_EQ(pstrrstrip(&blank, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&blank) == 0);
+    blank = PSTRWRAP(" \n\t ");
+    PF_ASSERT_ALWAYS_EQ(pstrstrip(&blank, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&blank) == 0);
+
+    pstring_t owned = { 0 };
+    pstrcats(&owned, "   ", 0);
+    PF_ASSERT_ALWAYS_EQ(pstrstrip(&owned, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&owned) == 0);
+    pstrfree(&owned);
+
     return 0;
 }
 
@@ -372,10 +389,10 @@ int test_pstring_substring(int seed, int repetition) {
 
 int test_pstring_replace(int seed, int rep) {
 
-#define TEST_REPL(m_str, m_old, m_new, m_max, m_res)                       \
-    PF_ASSERT_ALWAYS_EQ(                                                          \
-        pstrrepl((m_str), &PSTRWRAP((m_old)), &PSTRWRAP((m_new)), (m_max)) \
-    , 0);                                                                     \
+#define TEST_REPL(m_str, m_old, m_new, m_max, m_res)                          \
+    PF_ASSERT_ALWAYS_EQ(                                                      \
+        pstrrepl((m_str), &PSTRWRAP((m_old)), &PSTRWRAP((m_new)), (m_max)), 0 \
+    );                                                                        \
     PF_ASSERT_ALWAYS(pstrequal((m_str), &PSTRWRAP(m_res)))
 
     pstring_t str;
