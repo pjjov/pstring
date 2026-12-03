@@ -48,53 +48,62 @@ int pstrenc_xml(pstring_t *dst, const pstring_t *src) {
     return PSTRING_OK;
 }
 
-static inline int decode_xml_hex(char *out, pstring_t *entity) {
-    uint32_t code = 0;
-    uint8_t hex;
+/* Decodes a character reference, `#` followed by decimal digits or `x` and
+   hexadecimal digits. Returns the length written to `out`. */
+static int decode_xml_number(char *out, const pstring_t *entity) {
+    size_t len = pstrlen(entity);
+    size_t i = 1;
+    uint32_t base = 10, code = 0;
 
-    for (int i = 0; i < 4; i++) {
-        if (16 >= (hex = hex2num(pstrget(entity, i + 1))))
-            break;
-
-        code = (code << 4) | hex;
+    if (len > 1 && (pstrget(entity, 1) == 'x' || pstrget(entity, 1) == 'X')) {
+        base = 16;
+        i = 2;
     }
 
-    return pstr_write_utf8(out, code) - out;
+    if (i >= len)
+        return PSTRING_EDECODE;
+
+    for (; i < len; i++) {
+        char c = pstrget(entity, i);
+        uint32_t digit = (uint32_t)(base == 16 ? hex2num(c) : dec2num(c));
+
+        if (digit >= base)
+            return PSTRING_EDECODE;
+
+        code = code * base + digit;
+
+        if (code > 0x10FFFF)
+            return PSTRING_EDECODE;
+    }
+
+    if (code == 0 || (code >= 0xD800 && code <= 0xDFFF))
+        return PSTRING_EDECODE;
+
+    return (int)(pstr_write_utf8(out, code) - out);
 }
 
-static inline int decode_xml_dec(char *out, pstring_t *entity) {
-    uint32_t code = 0;
-    uint8_t dec;
+/* Decodes the entity between `&` and `;`. Returns the length written to
+   `out`, or EDECODE for an unknown entity. */
+static int decode_xml(char *out, const pstring_t *entity) {
+    static const struct {
+        const char *name;
+        char value;
+    } names[] = {
+        { "amp", '&' },  { "lt", '<' },    { "gt", '>' },
+        { "quot", '"' }, { "apos", '\'' },
+    };
 
-    for (int i = 0; i < 4; i++) {
-        if (10 >= (dec = dec2num(pstrget(entity, i + 1))))
-            break;
+    if (pstrlen(entity) > 0 && pstrget(entity, 0) == '#')
+        return decode_xml_number(out, entity);
 
-        code = (code * 10) + dec;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (pstrequals(entity, names[i].name, 0)) {
+            out[0] = names[i].value;
+            return 1;
+        }
     }
 
-    return pstr_write_utf8(out, code) - out;
-}
-
-static inline int decode_xml(char *out, pstring_t *entity) {
-    if (pstrget(entity, 0) == '#') {
-        if (pstrget(entity, 1) == 'x')
-            return decode_xml_hex(out, entity);
-        else
-            return decode_xml_dec(out, entity);
-    }
-
-    char *result = NULL;
-
-#define DECODE_XML(code, num)               \
-    if (pstrequal(entity, PSTR(code)))      \
-        result = pstr_write_utf8(out, num);
-
-    DECODE_XML("amp", '&');
-    DECODE_XML("lt", '<');
-    DECODE_XML("gt", '>');
-    DECODE_XML("quot", '"');
-    return result ? result - out : PSTRING_ENOENT;
+    return PSTRING_EDECODE;
 }
 
 int pstrdec_xml(pstring_t *dst, const pstring_t *src) {
@@ -110,7 +119,8 @@ int pstrdec_xml(pstring_t *dst, const pstring_t *src) {
     const char *amp, *semi;
     const char *prev = pstrbuf(src);
     const char *end = pstrend(src);
-    size_t i = 0, shift;
+    size_t i = 0;
+    int shift;
 
     while ((amp = pstrchr(&search, '&'))) {
         if (pstrreserve(dst, i + amp - prev + 6))
@@ -131,7 +141,7 @@ int pstrdec_xml(pstring_t *dst, const pstring_t *src) {
         if ((shift = decode_xml(&out[i], &search)) < 0)
             return PSTRTHROW_EDECODE;
 
-        i += shift;
+        i += (size_t)shift;
         prev = semi + 1;
         pstrrange(&search, NULL, prev, end);
     }

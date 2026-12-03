@@ -5,16 +5,16 @@
     SPDX-License-Identifier: Apache-2.0
 */
 
-#include <limits.h>
 #include <cpolyfill/assert.h>
 #include <cpolyfill/test.h>
+#include <limits.h>
 
 #include <pstring/encoding.h>
 #include <pstring/pstring.h>
 
-#define TEST_ENCODING(fn, from, to)                      \
-    pstr__setlen(&dst, 0);                               \
-    PF_ASSERT_ALWAYS_EQ(fn(&dst, &PSTRWRAP(from)), 0);             \
+#define TEST_ENCODING(fn, from, to)                             \
+    pstr__setlen(&dst, 0);                                      \
+    PF_ASSERT_ALWAYS_EQ(fn(&dst, &PSTRWRAP(from)), 0);          \
     PF_ASSERT_ALWAYS(pstrlen(&dst) == sizeof(to) - 1);          \
     PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&dst), to, sizeof(to) - 1);
 
@@ -108,21 +108,39 @@ int test_encoding_cstring(int seed, int rep) {
 
     PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrenc_cstring(NULL, NULL));
     PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrdec_cstring(NULL, NULL));
-    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\xaaa")));
-    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\xz")));
-    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\x")));
-    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u")));
-    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\U")));
-    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u123z")));
+    PF_ASSERT_ALWAYS(
+        PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\xaaa"))
+    );
+    PF_ASSERT_ALWAYS(
+        PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\xz"))
+    );
+    PF_ASSERT_ALWAYS(
+        PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\x"))
+    );
+    PF_ASSERT_ALWAYS(
+        PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u"))
+    );
+    PF_ASSERT_ALWAYS(
+        PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\U"))
+    );
+    PF_ASSERT_ALWAYS(
+        PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u123z"))
+    );
     PF_ASSERT_ALWAYS(
         PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\U1234567"))
     );
-    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\uD800")));
-    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\uDFFF")));
+    PF_ASSERT_ALWAYS(
+        PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\uD800"))
+    );
+    PF_ASSERT_ALWAYS(
+        PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\uDFFF"))
+    );
     PF_ASSERT_ALWAYS(
         PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\U00110000"))
     );
-    PF_ASSERT_ALWAYS(PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u09F")));
+    PF_ASSERT_ALWAYS(
+        PSTRING_EDECODE == pstrdec_cstring(&dst, &PSTRWRAP("\\u09F"))
+    );
 
     pstrfree(&dst);
     return 0;
@@ -139,16 +157,16 @@ int test_encoding_utf8(int seed, int rep) {
     PF_ASSERT_ALWAYS(pstrlen(&dst) == sizeof(result) - 1);
     PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&dst), result, sizeof(result) - 1);
 
-#define TEST_ENC_UTF8(value, str)                          \
-    code = (value);                                        \
-    pstr__setlen(&dst, 0);                                 \
-    PF_ASSERT_ALWAYS_EQ(pstrenc_utf8(&dst, &code, 1), 0);            \
+#define TEST_ENC_UTF8(value, str)                                 \
+    code = (value);                                               \
+    pstr__setlen(&dst, 0);                                        \
+    PF_ASSERT_ALWAYS_EQ(pstrenc_utf8(&dst, &code, 1), 0);         \
     PF_ASSERT_ALWAYS(pstrlen(&dst) == sizeof(str) - 1);           \
     PF_ASSERT_ALWAYS_MEM_EQ(pstrbuf(&dst), str, sizeof(str) - 1);
 
-#define TEST_DEC_UTF8(str, value)                               \
+#define TEST_DEC_UTF8(str, value)                                         \
     PF_ASSERT_ALWAYS_EQ(pstrdec_utf8(&code, &length, &PSTRWRAP(str)), 0); \
-    PF_ASSERT_ALWAYS(length == 1);                                     \
+    PF_ASSERT_ALWAYS(length == 1);                                        \
     PF_ASSERT_ALWAYS(code == (value))
 
     size_t length = 1;
@@ -227,6 +245,23 @@ int test_encoding_xml(int seed, int rep) {
         "&lt;div class=&quot;box&quot;&gt;Text&lt;/div&gt;",
         "<div class=\"box\">Text</div>"
     );
+
+    TEST_ENCODING(pstrenc_xml, "it's", "it&#39;s");
+    TEST_ENCODING(pstrdec_xml, "it&#39;s &apos;x&apos;", "it's 'x'");
+    TEST_ENCODING(pstrdec_xml, "&#65;&#x42;&#X43;", "ABC");
+    TEST_ENCODING(pstrdec_xml, "&#x10FFFF;", "\xF4\x8F\xBF\xBF");
+    TEST_ENCODING(pstrdec_xml, "&#20013;", "\xE4\xB8\xAD");
+
+    const char *invalid[] = {
+        "&bogus;", "&#;",      "&#x;",       "&#12a;",
+        "&#0;",    "&#xD800;", "&#x110000;", "&amp",
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        pstring_t src;
+        pstrwrap(&src, (char *)invalid[i], 0, 0);
+        pstr__setlen(&dst, 0);
+        PF_ASSERT_ALWAYS_EQ(pstrdec_xml(&dst, &src), PSTRING_EDECODE);
+    }
 
     pstrfree(&dst);
     return 0;
