@@ -11,6 +11,7 @@
 #include <pstring/object.h>
 #include <pstring/pstring.h>
 
+#include <stdint.h>
 #include <string.h>
 
 int test_object_scalars(int seed, int rep) {
@@ -258,10 +259,136 @@ int test_object_errors(int seed, int rep) {
     pstrobj_t *not_a_dict = pstrobj_new(NULL);
     pstrobj_set_int(not_a_dict, 1);
     pstrobj_t *item = pstrobj_new(NULL);
-    PF_ASSERT_ALWAYS(PSTRTHROW_EOBJECT == pstrobj_list_insert(not_a_dict, item, 0));
+    PF_ASSERT_ALWAYS(
+        PSTRTHROW_EOBJECT == pstrobj_list_insert(not_a_dict, item, 0)
+    );
 
     pstrobj_free(item);
     pstrobj_free(not_a_dict);
+    return 0;
+}
+
+static pstrobj_t *new_long(long value) {
+    pstrobj_t *obj = pstrobj_new(NULL);
+    pstrobj_set_long(obj, value);
+    return obj;
+}
+
+static pstrobj_t *new_keyed(const char *key, long value) {
+    pstrobj_t *obj = new_long(value);
+    pstrobj_copy_keys(obj, key, 0);
+    return obj;
+}
+
+int test_object_order(int seed, int rep) {
+    pstring_t src = PSTRWRAP("{\"a\":1,\"b\":2,\"c\":[1,2,3]}");
+    pstrobj_t *obj = pstrobj_from_buffer("json", &src, NULL);
+    PF_ASSERT_ALWAYS_NOT_NULL(obj);
+
+    pstring_t out = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrobj_to_buffer(obj, "json", &out), 0);
+    PF_ASSERT_ALWAYS(pstrequal(&out, &src));
+
+    pstrfree(&out);
+    pstrobj_free(obj);
+    return 0;
+}
+
+int test_object_ownership(int seed, int rep) {
+    pstrobj_t *list = pstrobj_new(NULL);
+    pstrobj_set_list(list);
+
+    pstrobj_t *a = new_long(1), *b = new_long(2), *c = new_long(3);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_list_insert(list, a, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_list_insert(list, b, 1), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_list_insert(list, c, 2), 0);
+    PF_ASSERT_ALWAYS(b->parent == list);
+
+    /* an attached item can't be inserted twice, nor can an ancestor */
+    PF_ASSERT_ALWAYS_EQ(pstrobj_list_insert(list, b, 0), PSTRING_EINVAL);
+    pstrobj_t *inner = pstrobj_new(NULL);
+    pstrobj_set_list(inner);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_list_insert(list, inner, 3), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_list_insert(inner, list, 0), PSTRING_EINVAL);
+    pstrobj_t *spare = new_long(0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_list_insert(list, spare, 9), PSTRING_ERANGE);
+    pstrobj_free(spare);
+
+    /* freeing an attached item detaches only that item */
+    pstrobj_free(b);
+    PF_ASSERT_ALWAYS(list->child == a && a->next == c && c->prev == a);
+    PF_ASSERT_ALWAYS(list->as.container.count == 3);
+
+    /* changing the type releases the items */
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_long(list, 5), 0);
+    PF_ASSERT_ALWAYS_NULL(list->child);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_list(list), 0);
+    PF_ASSERT_ALWAYS(list->as.container.count == 0);
+
+    pstrobj_free(list);
+    return 0;
+}
+
+int test_object_deep(int seed, int rep) {
+    /* built from the leaf up, so every insert is into a detached list */
+    pstrobj_t *root = pstrobj_new(NULL);
+
+    for (int i = 0; i < 200000; i++) {
+        pstrobj_t *parent = pstrobj_new(NULL);
+        pstrobj_set_list(parent);
+        PF_ASSERT_ALWAYS_EQ(pstrobj_list_insert(parent, root, 0), 0);
+        root = parent;
+    }
+
+    pstrobj_free(root);
+    return 0;
+}
+
+int test_object_numbers(int seed, int rep) {
+    pstrobj_t *obj = pstrobj_new(NULL);
+    int status;
+
+    pstrobj_set_int64(obj, INT64_MAX);
+    status = 0;
+    PF_ASSERT_ALWAYS(INT64_MAX == pstrobj_expect_int64(obj, &status));
+    PF_ASSERT_ALWAYS(status == 0);
+    pstrobj_expect_int(obj, &status);
+    PF_ASSERT_ALWAYS(status == PSTRING_ERANGE);
+
+    pstrobj_set_double(obj, 4.0);
+    status = 0;
+    PF_ASSERT_ALWAYS(4 == pstrobj_expect_long(obj, &status));
+    PF_ASSERT_ALWAYS(status == 0);
+
+    pstrobj_set_double(obj, 4.5);
+    pstrobj_expect_long(obj, &status);
+    PF_ASSERT_ALWAYS(status == PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(7 == pstrobj_get_int(obj, 7));
+
+    pstrobj_set_double(obj, 1e300);
+    status = 0;
+    pstrobj_expect_int64(obj, &status);
+    PF_ASSERT_ALWAYS(status == PSTRING_ERANGE);
+
+    pstrobj_free(obj);
+    return 0;
+}
+
+int test_object_rename(int seed, int rep) {
+    pstrobj_t *dict = pstrobj_new(NULL);
+    pstrobj_set_dict(dict);
+
+    pstrobj_t *x = new_keyed("x", 1);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_dict_insert(dict, x), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_dict_insert(dict, new_keyed("y", 2)), 0);
+
+    PF_ASSERT_ALWAYS_EQ(pstrobj_copy_keys(x, "y", 0), PSTRING_EEXIST);
+    PF_ASSERT_ALWAYS(pstrequals(x->key, "x", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrobj_copy_keys(x, "z", 0), 0);
+    PF_ASSERT_ALWAYS(x == pstrobj_dict_gets(dict, "z", 0));
+    PF_ASSERT_ALWAYS_NULL(pstrobj_dict_gets(dict, "x", 0));
+
+    pstrobj_free(dict);
     return 0;
 }
 
@@ -275,5 +402,10 @@ const pf_test_t suite_object[] = {
     { test_object_json_roundtrip, "/pstring/object/json_roundtrip" },
     { test_object_xml_roundtrip, "/pstring/object/xml_roundtrip" },
     { test_object_errors, "/pstring/object/errors" },
+    { test_object_order, "/pstring/object/order" },
+    { test_object_ownership, "/pstring/object/ownership" },
+    { test_object_deep, "/pstring/object/deep" },
+    { test_object_numbers, "/pstring/object/numbers" },
+    { test_object_rename, "/pstring/object/rename" },
     { 0 },
 };

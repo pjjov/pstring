@@ -23,6 +23,7 @@
 #endif
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -55,16 +56,24 @@ enum pstrobj_type {
 };
 
 enum pstrobj_flag {
-    PSTROBJ_FLAG_ROOT = 1,
-    PSTROBJ_FLAG_ARENA = 2,
-    PSTROBJ_FLAG_WRAP = 4,
-    PSTROBJ_FLAG_WRAP_KEY = 8,
+    PSTROBJ_FLAG_WRAP = 1,
+    PSTROBJ_FLAG_WRAP_KEY = 2,
 };
 
+struct pstrobj__table;
+
+/** A node of a dynamic object tree.
+
+    The fields are read-only: change a node only through the `pstrobj_*`
+    functions. `child` is the first item of a list or dict, `next` and `prev`
+    link its siblings in insertion order, and `parent` is the list or dict
+    that holds it (NULL for a detached object, which its owner must free).
+*/
 struct pstrobj_t {
     pstrobj_t *next;
     pstrobj_t *prev;
     pstrobj_t *child;
+    pstrobj_t *parent;
     allocator_t *allocator;
 
     pstring_t *key;
@@ -73,9 +82,14 @@ struct pstrobj_t {
 
     union {
         char bool_;
-        long long_;
+        int64_t long_;
         double double_;
         pstring_t *string;
+        struct {
+            pstrobj_t *tail;
+            size_t count;
+            struct pstrobj__table *table;
+        } container;
     } as;
 };
 
@@ -127,7 +141,9 @@ PSTR_API int pstrobj_to_stream(
 PSTR_API int pstrobj_save_json(pstrobj_t *obj, pf_stream_t *stream);
 PSTR_API int pstrobj_save_xml(pstrobj_t *obj, pf_stream_t *stream);
 
-/** Frees object and it's children if it's detached. */
+/** Frees `obj` and everything it holds. An object that is still inside a
+    list or dict is removed from it first.
+*/
 PSTR_API void pstrobj_free(pstrobj_t *obj);
 
 /** Finds an object using the JSON Pointer format. */
@@ -140,13 +156,16 @@ PSTR_API void *pstrobj_query_value(pstrobj_t *obj, const char *query);
 
 /** Name: pstrobj_set_*
 
-    Following functions set the object's value and type.
+    Following functions set the object's value and type. The previous value
+    is released first: a list or dict loses all of its items, so
+    `pstrobj_set_list` and `pstrobj_set_dict` always leave an empty container.
     Errors: EINVAL, ENOMEM.
 */
 PSTR_API int pstrobj_set_null(pstrobj_t *obj);
 PSTR_API int pstrobj_set_bool(pstrobj_t *obj, char value);
 PSTR_API int pstrobj_set_int(pstrobj_t *obj, int value);
 PSTR_API int pstrobj_set_long(pstrobj_t *obj, long value);
+PSTR_API int pstrobj_set_int64(pstrobj_t *obj, int64_t value);
 PSTR_API int pstrobj_set_float(pstrobj_t *obj, float value);
 PSTR_API int pstrobj_set_double(pstrobj_t *obj, double value);
 PSTR_API int pstrobj_set_list(pstrobj_t *obj);
@@ -156,11 +175,17 @@ PSTR_API int pstrobj_set_dict(pstrobj_t *obj);
 
     Following functions return the object's value if `obj` has a matching type.
     Otherwise a default value is returned and `status` is set to an error code.
+    `status` is left unchanged on success.
+
+    Numbers convert between integer and floating point types when no
+    information is lost: `2.0` is a valid integer, `2.5` is not (EINVAL), and
+    an integer outside the range of the requested type gives ERANGE.
 */
 PSTR_API void pstrobj_expect_null(pstrobj_t *obj, int *status);
 PSTR_API int pstrobj_expect_bool(pstrobj_t *obj, int *status);
 PSTR_API int pstrobj_expect_int(pstrobj_t *obj, int *status);
 PSTR_API long pstrobj_expect_long(pstrobj_t *obj, int *status);
+PSTR_API int64_t pstrobj_expect_int64(pstrobj_t *obj, int *status);
 PSTR_API float pstrobj_expect_float(pstrobj_t *obj, int *status);
 PSTR_API double pstrobj_expect_double(pstrobj_t *obj, int *status);
 PSTR_API const char *pstrobj_expect_string(pstrobj_t *obj, int *status);
@@ -183,6 +208,7 @@ PSTR_API pstrobj_t *pstrobj_expect_dict(pstrobj_t *obj, int *status);
 PSTROBJ__IMPL_QUERY(bool, int);
 PSTROBJ__IMPL_QUERY(int, int);
 PSTROBJ__IMPL_QUERY(long, long);
+PSTROBJ__IMPL_QUERY(int64, int64_t);
 PSTROBJ__IMPL_QUERY(float, float);
 PSTROBJ__IMPL_QUERY(double, double);
 PSTROBJ__IMPL_QUERY(string, const char *);
@@ -198,31 +224,40 @@ PSTROBJ__IMPL_QUERY(dict, pstrobj_t *);
 */
 PSTR_API int pstrobj_get_int(pstrobj_t *obj, int def);
 PSTR_API long pstrobj_get_long(pstrobj_t *obj, long def);
+PSTR_API int64_t pstrobj_get_int64(pstrobj_t *obj, int64_t def);
 PSTR_API float pstrobj_get_float(pstrobj_t *obj, float def);
 PSTR_API double pstrobj_get_double(pstrobj_t *obj, double def);
 
-/** Copies the contents of `str` as the value of `obj`.
-    Errors: EINVAL, ENOMEM.
+/** Copies the contents of `str` as the value or key of `obj`.
+
+    Changing the key of an item inside a dict fails with EEXIST when another
+    item already has that key.
+    Errors: EINVAL, ENOMEM, EEXIST.
 */
 PSTR_API int pstrobj_copy_string(pstrobj_t *obj, const char *str, size_t len);
 PSTR_API int pstrobj_copy_pstring(pstrobj_t *obj, const pstring_t *str);
 PSTR_API int pstrobj_copy_key(pstrobj_t *obj, const pstring_t *str);
 PSTR_API int pstrobj_copy_keys(pstrobj_t *obj, const char *str, size_t len);
 
-/** Wraps the contents of `str` as the value of `obj`.
-    Errors: EINVAL, ENOMEM.
+/** Wraps the contents of `str` as the value or key of `obj`, without copying.
+    `str` must outlive the object.
+    Errors: EINVAL, ENOMEM, EEXIST.
 */
 PSTR_API int pstrobj_wrap_string(pstrobj_t *obj, const char *str, size_t len);
 PSTR_API int pstrobj_wrap_pstring(pstrobj_t *obj, const pstring_t *str);
 PSTR_API int pstrobj_wrap_key(pstrobj_t *obj, const pstring_t *str);
 PSTR_API int pstrobj_wrap_keys(pstrobj_t *obj, const char *str, size_t len);
 
-/** Inserts `item` at index `i` inside `list`.
-    Errors: EINVAL, ENOMEM.
+/** Inserts the detached `item` at index `i` inside `list`. `i` may be the
+    number of items, which appends.
+    Errors: EINVAL (`item` is in a container or holds `list`), EOBJECT (not a
+    list), ERANGE (`i` past the end).
 */
 PSTR_API int pstrobj_list_insert(pstrobj_t *list, pstrobj_t *item, size_t i);
 
-/** Removes item at index `i` in `list` and returns it. */
+/** Removes item at index `i` in `list` (or dict) and returns it. The caller
+    owns the returned item.
+*/
 PSTR_API pstrobj_t *pstrobj_list_remove(pstrobj_t *list, size_t i);
 
 /** Removes item at index `i` in `list` and frees it.
@@ -240,12 +275,14 @@ PSTR_API pstrobj_t *pstrobj_dict_gets(
     pstrobj_t *dict, const char *key, size_t length
 );
 
-/** Inserts `item` into `dict` with a previously set key.
-    Errors: EINVAL, ENOMEM.
+/** Appends the detached `item` to `dict` with its previously set key.
+    Errors: EINVAL, EOBJECT (not a dict), EEXIST (key already present).
 */
 PSTR_API int pstrobj_dict_insert(pstrobj_t *dict, pstrobj_t *item);
 
-/** Removes item with specified key in `dict` and returns it. */
+/** Removes item with specified key in `dict` and returns it, or NULL if
+    there is none. The caller owns the returned item.
+*/
 PSTR_API pstrobj_t *pstrobj_dict_remove(
     pstrobj_t *dict, const char *key, size_t length
 );

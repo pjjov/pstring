@@ -86,7 +86,7 @@ static int write_value(pf_stream_t *s, pstrobj_t *obj) {
         return pf_stream_puts(s, obj->as.bool_ ? "true" : "false");
 
     case PSTROBJ_LONG:
-        return pstr__stream_printf(s, "%ld", obj->as.long_);
+        return pstr__stream_printf(s, "%lld", (long long)obj->as.long_);
 
     case PSTROBJ_DOUBLE:
         return pstr__stream_printf(s, "%.17g", obj->as.double_);

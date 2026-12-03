@@ -392,7 +392,7 @@ static int json_write_obj(pstrobj_t *o, pf_stream_t *s) {
         /* clang-format off */
     case PSTROBJ_NULL: return pf_stream_puts(s, "null");
     case PSTROBJ_BOOL: return pf_stream_puts(s, o->as.bool_ ? "true" : "false");
-    case PSTROBJ_LONG: return pstr__stream_printf(s, "%ld", o->as.long_);
+    case PSTROBJ_LONG: return pstr__stream_printf(s, "%lld", (long long)o->as.long_);
     case PSTROBJ_DOUBLE: return pstr__stream_printf(s, "%.17g", o->as.double_);
         /* clang-format on */
 
