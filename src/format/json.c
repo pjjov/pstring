@@ -451,11 +451,15 @@ static int json_write(struct json_writer *w, const pstrobj_t *o, int depth) {
     return pf_stream_putc(s, isDict ? '}' : ']');
 }
 
-int pstrobj_save_json(pstrobj_t *obj, pf_stream_t *stream) {
-    if (!obj || !stream)
+int pstrobj_save_json_pretty(pstrobj_t *obj, pf_stream_t *stream, int indent) {
+    if (!obj || !stream || indent < 0)
         return PSTRTHROW_EINVAL;
 
-    struct json_writer w = { stream, 0 };
+    struct json_writer w = { stream, indent };
     int rc = json_write(&w, obj, 0);
     return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
+}
+
+int pstrobj_save_json(pstrobj_t *obj, pf_stream_t *stream) {
+    return pstrobj_save_json_pretty(obj, stream, 0);
 }

@@ -117,9 +117,38 @@ PSTR_API pstrobj_t *pstrobj_from_buffer(
 PSTR_API pstrobj_t *pstrobj_from_stream(
     const char *format, pf_stream_t *stream, allocator_t *allocator
 );
+
+/** Loads a JSON document (RFC 8259) from `stream`. Integers that don't fit
+    in `int64_t` become doubles, and duplicate keys fail.
+    Errors: EINVAL, ENOMEM, EOBJECT (invalid or too deeply nested).
+*/
 PSTR_API pstrobj_t *pstrobj_load_json(
     pf_stream_t *stream, allocator_t *allocator
 );
+
+/** Loads an XML document from `stream`. The content of the root element
+    becomes the object, and the root's name is dropped. An element becomes:
+
+    - null when it is empty, and otherwise a scalar read from its trimmed
+      text when it has no attributes and no child elements: `true`, `false`,
+      a JSON number, or else a string;
+    - a list when all of its child elements are named `item` and it has no
+      attributes;
+    - a dict otherwise. Attributes become keys prefixed with `@`, child
+      elements become keys named after them, a name that repeats becomes a
+      list of the elements, and text next to child elements or attributes
+      becomes the `#text` key.
+
+    `<field key="name">` sets the key `name`, which the writer uses for keys
+    that aren't valid XML names. Comments, processing instructions and the
+    doctype are skipped, CDATA sections are text, and entities are decoded.
+
+    ```xml
+    <root id="7"><tag>a</tag><tag>b</tag><note lang="en">hi</note></root>
+    ```
+    loads as `{"@id":7,"tag":["a","b"],"note":{"@lang":"en","#text":"hi"}}`.
+    Errors: EINVAL, ENOMEM, EOBJECT (invalid or too deeply nested).
+*/
 PSTR_API pstrobj_t *pstrobj_load_xml(
     pf_stream_t *stream, allocator_t *allocator
 );
@@ -134,24 +163,38 @@ PSTR_API int pstrobj_to_buffer(
     pstrobj_t *obj, const char *format, pstring_t *source
 );
 
-/** Saves an object in `format` by writing to `stream`.
-
-    Since XML has no native list/dict distinction the way JSON does, the
-    mapping used is: the root object becomes a single `<root>` element;
-    a dict's members become child elements named after their keys; a
-    list's items become repeated `<item>` elements; a string/long/double/
-    bool becomes the element's text content; `null` becomes an empty
-    element. This is the same convention most JSON&lt;-&gt;XML converters
-    use, and is reversed exactly by `pstrobj_load_xml`.
-
-    JSON has no infinity or NaN, so saving one gives EDOM.
+/** Saves an object in `format` by writing to `stream`. Saving a pointer
+    value gives EINVAL, and an infinity or NaN gives EDOM.
     Errors: EINVAL, ENOSYS (unknown format), EDOM, ERANGE (too deep), EIO.
 */
 PSTR_API int pstrobj_to_stream(
     pstrobj_t *obj, const char *format, pf_stream_t *stream
 );
+
+/** Saves `obj` as compact JSON, or indented by `indent` spaces per level.
+    Errors: EINVAL, EDOM, ERANGE, EIO.
+*/
 PSTR_API int pstrobj_save_json(pstrobj_t *obj, pf_stream_t *stream);
+PSTR_API int pstrobj_save_json_pretty(
+    pstrobj_t *obj, pf_stream_t *stream, int indent
+);
+
+/** Saves `obj` as XML inside a `<root>` element, the reverse of
+    `pstrobj_load_xml`: dict items become elements named after their keys,
+    list items become `<item>` elements, and null becomes an empty element.
+    In a dict, a scalar under an `@name` key becomes an attribute and a
+    scalar under `#text` becomes text. Keys that aren't valid XML names are
+    written as `<field key="...">`.
+
+    Not everything survives a round trip: an empty string, list or dict
+    reads back as null, a string such as `"12"` or `"true"` reads back as a
+    number or bool, and a dict holding only `#text` reads back as its text.
+    Errors: EINVAL, EDOM, ERANGE, EIO.
+*/
 PSTR_API int pstrobj_save_xml(pstrobj_t *obj, pf_stream_t *stream);
+PSTR_API int pstrobj_save_xml_pretty(
+    pstrobj_t *obj, pf_stream_t *stream, int indent
+);
 
 /** Frees `obj` and everything it holds. An object that is still inside a
     list or dict is removed from it first.
@@ -405,6 +448,9 @@ PSTR_INLINE int pstrobj_dict_free(
 /* Forcefully sets the string or key by dereferencing `str`. */
 void pstrobj__set_string(pstrobj_t *obj, pstring_t *str);
 void pstrobj__set_key(pstrobj_t *obj, pstring_t *key);
+
+/* Removes the key of a detached object. */
+void pstrobj__clear_key(pstrobj_t *obj);
 
 /* Allocates an object without throwing on failure. */
 pstrobj_t *pstrobj__new(allocator_t *allocator);

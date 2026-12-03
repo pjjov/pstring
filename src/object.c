@@ -697,6 +697,17 @@ void pstrobj__set_string(pstrobj_t *obj, pstring_t *str) {
     assign_string(obj, str, PSTRING_FALSE);
 }
 
+void pstrobj__clear_key(pstrobj_t *obj) {
+    if (!obj || !obj->key || obj->parent)
+        return;
+
+    if (!PF_FLAG_TEST(obj->flags, PSTROBJ_FLAG_WRAP_KEY))
+        pstrfree(obj->key);
+
+    obj->key = NULL;
+    obj->flags = PF_FLAG_CLEAR(obj->flags, PSTROBJ_FLAG_WRAP_KEY);
+}
+
 void pstrobj__set_key(pstrobj_t *obj, pstring_t *key) {
     if (!obj || !key)
         return;

@@ -13,129 +13,246 @@
 #include <cpolyfill/io.h>
 
 #include "../stream.h"
+#include "number.h"
 
-#include <ctype.h>
-#include <stdlib.h>
 #include <string.h>
+
+/* ==================================================================
+   names
+   ================================================================== */
+
+static int is_name_start(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+        || c == ':' || (unsigned char)c >= 0x80;
+}
+
+static int is_name_char(char c) {
+    return is_name_start(c) || pstr__isdigit(c) || c == '-' || c == '.';
+}
+
+/* Whether the writer can use `name` as an element or attribute name. Only
+   ASCII names are accepted, so the check doesn't need Unicode tables. */
+static int is_valid_name(const char *name, size_t len) {
+    if (len == 0 || !is_name_start(name[0]))
+        return PSTRING_FALSE;
+
+    for (size_t i = 0; i < len; i++)
+        if ((unsigned char)name[i] >= 0x80 || !is_name_char(name[i]))
+            return PSTRING_FALSE;
+
+    return PSTRING_TRUE;
+}
+
+static int is_scalar(const pstrobj_t *obj) {
+    return obj->type == PSTROBJ_BOOL || obj->type == PSTROBJ_LONG
+        || obj->type == PSTROBJ_DOUBLE || obj->type == PSTROBJ_STRING;
+}
+
+static int key_is(const pstrobj_t *obj, const char *text) {
+    return obj->key && pstrequals(obj->key, text, 0);
+}
 
 /* ==================================================================
    writer
    ================================================================== */
 
-static int write_value(pf_stream_t *s, pstrobj_t *obj);
+struct xml_writer {
+    pf_stream_t *stream;
+    int indent;
+};
 
-static int is_valid_name(pstring_t *key) {
-    if (!key || pstrlen(key) == 0)
-        return 0;
+static int xml_newline(struct xml_writer *w, int depth) {
+    static const char spaces[] = "                                ";
+    size_t count = (size_t)w->indent * (size_t)depth;
+    int rc;
 
-    char first = pstrget(key, 0);
-    if (!(isalpha((unsigned char)first) || first == '_'))
-        return 0;
-
-    for (size_t i = 0; i < pstrlen(key); i++) {
-        char c = pstrget(key, i);
-        if (!(isalnum((unsigned char)c) || c == '_' || c == '-' || c == '.'))
-            return 0;
-    }
-
-    return 1;
-}
-
-static int write_children(pf_stream_t *s, pstrobj_t *obj) {
-    pstrobj_t *child;
-    int rc = PSTRING_OK;
-
-    PSTROBJ_FOREACH(obj, child) {
-        int usedFallback = !is_valid_name(child->key);
-
-        if (usedFallback) {
-            if ((rc = pstrfprintf(s, "<field key=\"%!xml%P\">", child->key)))
-                break;
-        } else {
-            if ((rc = pf_stream_putc(s, '<') || pf_stream_putp(s, child->key)
-                     || pf_stream_putc(s, '>')))
-                break;
-        }
-
-        if ((rc = write_value(s, child)))
-            break;
-
-        if (usedFallback)
-            rc = pf_stream_puts(s, "</field>");
-        else {
-            rc = pf_stream_puts(s, "</") || pf_stream_putp(s, child->key)
-                || pf_stream_putc(s, '>');
-        }
-
-        if (rc)
-            break;
-    }
-
-    return rc;
-}
-
-static int write_value(pf_stream_t *s, pstrobj_t *obj) {
-    if (!obj)
+    if (w->indent <= 0)
         return PSTRING_OK;
+
+    if ((rc = pf_stream_putc(w->stream, '\n')))
+        return rc;
+
+    while (count > 0) {
+        size_t n = count < sizeof(spaces) - 1 ? count : sizeof(spaces) - 1;
+
+        if ((rc = pf_stream_write_all(w->stream, spaces, n)))
+            return rc;
+        count -= n;
+    }
+
+    return PSTRING_OK;
+}
+
+/* An `@name` item of a dict written as an attribute. Inside a
+   `<field key="...">` element, `@key` is written as a child instead. */
+static int is_attribute(const pstrobj_t *item, int inField) {
+    const pstring_t *key = item->key;
+
+    return key && pstrlen(key) > 1 && pstrget(key, 0) == '@' && is_scalar(item)
+        && is_valid_name(pstrbuf(key) + 1, pstrlen(key) - 1)
+        && !(inField && pstrequals(key, "@key", 4));
+}
+
+static int is_text(const pstrobj_t *item) {
+    return is_scalar(item) && key_is(item, "#text");
+}
+
+static int xml_write_scalar(pf_stream_t *s, const pstrobj_t *obj) {
+    char buf[32];
+    int rc;
 
     switch (obj->type) {
-    case PSTROBJ_NULL:
-        return PSTRING_OK;
-
     case PSTROBJ_BOOL:
         return pf_stream_puts(s, obj->as.bool_ ? "true" : "false");
-
     case PSTROBJ_LONG:
         return pstr__stream_printf(s, "%lld", (long long)obj->as.long_);
-
     case PSTROBJ_DOUBLE:
-        return pstr__stream_printf(s, "%.17g", obj->as.double_);
-
+        if ((rc = pstr__format_double(buf, sizeof(buf), obj->as.double_)) < 0)
+            return rc;
+        return pf_stream_write_all(s, buf, (size_t)rc);
     case PSTROBJ_STRING:
+        if (pstrlen(obj->as.string) == 0)
+            return PSTRING_OK;
         return pstrfprintf(s, "%!xml%P", obj->as.string);
+    default:
+        return PSTRING_EINVAL;
+    }
+}
 
-    case PSTROBJ_LIST: {
-        pstrobj_t *child;
-        int rc = PSTRING_OK;
+/* Whether `obj` gives its element any content besides attributes. */
+static int has_content(const pstrobj_t *obj, int inField) {
+    if (obj->type == PSTROBJ_NULL)
+        return PSTRING_FALSE;
+    if (obj->type != PSTROBJ_DICT)
+        return obj->type != PSTROBJ_LIST || obj->child;
 
-        PSTROBJ_FOREACH(obj, child) {
-            if ((rc = pf_stream_puts(s, "<item>") || write_value(s, child)
-                     || pf_stream_puts(s, "</item>")))
-                break;
+    for (const pstrobj_t *c = obj->child; c; c = c->next)
+        if (!is_attribute(c, inField))
+            return PSTRING_TRUE;
+
+    return PSTRING_FALSE;
+}
+
+static int xml_write_element(
+    struct xml_writer *w, const pstring_t *name, const pstrobj_t *obj, int depth
+);
+
+static int xml_write_content(
+    struct xml_writer *w, const pstrobj_t *obj, int depth, int inField
+) {
+    int elements = PSTRING_FALSE;
+    int rc;
+
+    if (is_scalar(obj))
+        return xml_write_scalar(w->stream, obj);
+    if (obj->type != PSTROBJ_LIST && obj->type != PSTROBJ_DICT)
+        return PSTRING_EINVAL;
+
+    for (const pstrobj_t *c = obj->child; c; c = c->next) {
+        if (obj->type == PSTROBJ_DICT && is_attribute(c, inField))
+            continue;
+
+        if (obj->type == PSTROBJ_DICT && is_text(c)) {
+            if ((rc = xml_write_scalar(w->stream, c)))
+                return rc;
+            continue;
         }
 
+        const pstring_t *name = obj->type == PSTROBJ_LIST ? PSTR("item")
+                                                          : c->key;
+
+        if ((rc = xml_newline(w, depth + 1))
+            || (rc = xml_write_element(w, name, c, depth + 1)))
+            return rc;
+
+        elements = PSTRING_TRUE;
+    }
+
+    return elements ? xml_newline(w, depth) : PSTRING_OK;
+}
+
+static int xml_write_element(
+    struct xml_writer *w, const pstring_t *name, const pstrobj_t *obj, int depth
+) {
+    pf_stream_t *s = w->stream;
+    int inField = !is_valid_name(pstrbuf(name), pstrlen(name));
+    int rc;
+
+    if (depth > PSTROBJ_MAX_DEPTH)
+        return PSTRING_ERANGE;
+
+    if (inField && pstrlen(name) > 0)
+        rc = pstrfprintf(s, "<field key=\"%!xml%P\"", name);
+    else if (inField)
+        rc = pf_stream_puts(s, "<field key=\"\"");
+    else if (pf_stream_putc(s, '<') || pf_stream_putp(s, name))
+        rc = PSTRING_EIO;
+    else
+        rc = PSTRING_OK;
+
+    if (rc)
         return rc;
+
+    if (obj->type == PSTROBJ_DICT) {
+        for (const pstrobj_t *c = obj->child; c; c = c->next) {
+            if (!is_attribute(c, inField))
+                continue;
+
+            pstring_t attr;
+            pstrslice(&attr, c->key, 1, pstrlen(c->key));
+
+            if ((rc = pf_stream_putc(s, ' ')) || (rc = pf_stream_putp(s, &attr))
+                || (rc = pf_stream_puts(s, "=\""))
+                || (rc = xml_write_scalar(s, c))
+                || (rc = pf_stream_putc(s, '"')))
+                return rc;
+        }
     }
 
-    case PSTROBJ_DICT:
-        return write_children(s, obj);
-    }
+    if (!has_content(obj, inField))
+        return pf_stream_puts(s, "/>");
 
-    return PSTRTHROW_EINVAL;
+    if ((rc = pf_stream_putc(s, '>'))
+        || (rc = xml_write_content(w, obj, depth, inField)))
+        return rc;
+
+    if (inField)
+        return pf_stream_puts(s, "</field>");
+
+    return pf_stream_puts(s, "</") || pf_stream_putp(s, name)
+            || pf_stream_putc(s, '>')
+        ? PSTRING_EIO
+        : PSTRING_OK;
+}
+
+int pstrobj_save_xml_pretty(pstrobj_t *obj, pf_stream_t *stream, int indent) {
+    if (!obj || !stream || indent < 0)
+        return PSTRTHROW_EINVAL;
+
+    struct xml_writer w = { stream, indent };
+    int rc = pf_stream_puts(
+        stream, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+    );
+
+    if (!rc)
+        rc = xml_newline(&w, 0);
+    if (!rc)
+        rc = xml_write_element(&w, PSTR("root"), obj, 0);
+    if (!rc && indent > 0)
+        rc = pf_stream_putc(stream, '\n');
+
+    return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
 }
 
 int pstrobj_save_xml(pstrobj_t *obj, pf_stream_t *stream) {
-    if (!obj || !stream)
-        return PSTRTHROW_EINVAL;
-
-    int rc = pf_stream_puts(
-                 stream, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-             )
-        || pf_stream_puts(stream, "<root>") || write_value(stream, obj)
-        || pf_stream_puts(stream, "</root>");
-
-    return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
+    return pstrobj_save_xml_pretty(obj, stream, 0);
 }
 
 /* ==================================================================
    reader
 
-   The whole document is read into memory up front and parsed with a
-   small hand-written recursive-descent scanner over that buffer. XML
-   documents modelled as pstrobj trees are not expected to be huge (the
-   same assumption format/json.c's own reader makes for a single JSON
-   document), so this trades true incremental streaming for a much
-   simpler and easier to get right implementation.
+   The whole document is read into memory and parsed by recursive
+   descent over that buffer.
    ================================================================== */
 
 struct xml_parser {
@@ -145,8 +262,12 @@ struct xml_parser {
     int error;
 };
 
+static int xml_isspace(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
 static void xml_skip_ws(struct xml_parser *x) {
-    while (x->p < x->end && isspace((unsigned char)*x->p))
+    while (x->p < x->end && xml_isspace(*x->p))
         x->p++;
 }
 
@@ -155,422 +276,461 @@ static int xml_starts_with(struct xml_parser *x, const char *tok) {
     return (size_t)(x->end - x->p) >= len && 0 == memcmp(x->p, tok, len);
 }
 
-static void xml_skip_until(struct xml_parser *x, const char *tok) {
+/* Moves past `tok`; returns the text before it, or fails at the end. */
+static const char *xml_skip_past(struct xml_parser *x, const char *tok) {
     size_t len = strlen(tok);
+    const char *start = x->p;
+
     while (x->p < x->end && !xml_starts_with(x, tok))
         x->p++;
-    if (x->p < x->end)
-        x->p += len;
-    else
-        x->error = PSTRING_EINVAL; /* unterminated comment/PI/doctype */
+
+    if (x->p >= x->end) {
+        x->error = PSTRING_EINVAL;
+        return NULL;
+    }
+
+    x->p += len;
+    return start;
 }
 
-/** Skips whitespace, XML/PHP-style processing instructions (`<?...?>`),
-    comments (`<!--...-->`), and the doctype declaration (`<!...>`,
-    tracking bracket depth for an internal subset) -- anything that can
-    legally appear before or between elements but isn't itself part of
-    the object model. */
+/* Skips a comment or processing instruction at `x->p`, if there is one. */
+static int xml_skip_comment(struct xml_parser *x) {
+    if (xml_starts_with(x, "<!--"))
+        return xml_skip_past(x, "-->") != NULL;
+    if (xml_starts_with(x, "<?"))
+        return xml_skip_past(x, "?>") != NULL;
+    return PSTRING_FALSE;
+}
+
+/* Skips what may surround the root element: whitespace, comments,
+   processing instructions and the doctype, with its internal subset. */
 static void xml_skip_misc(struct xml_parser *x) {
     for (;;) {
         xml_skip_ws(x);
 
-        if (xml_starts_with(x, "<?")) {
-            xml_skip_until(x, "?>");
-        } else if (xml_starts_with(x, "<!--")) {
-            xml_skip_until(x, "-->");
-        } else if (xml_starts_with(x, "<!")) {
-            int depth = 0;
-            const char *start = x->p;
-            x->p += 2;
-            while (x->p < x->end) {
-                if (*x->p == '[')
-                    depth++;
-                else if (*x->p == ']')
-                    depth--;
-                else if (*x->p == '>' && depth <= 0) {
-                    x->p++;
-                    break;
-                }
-                x->p++;
-            }
-            if (x->p >= x->end && start != x->p)
-                x->error = PSTRING_EINVAL;
-        } else {
-            break;
-        }
-
+        if (xml_skip_comment(x))
+            continue;
         if (x->error)
             break;
+
+        if (!xml_starts_with(x, "<!"))
+            break;
+
+        int depth = 0;
+
+        for (x->p += 2; x->p < x->end; x->p++) {
+            if (*x->p == '[')
+                depth++;
+            else if (*x->p == ']')
+                depth--;
+            else if (*x->p == '>' && depth <= 0)
+                break;
+        }
+
+        if (x->p >= x->end) {
+            x->error = PSTRING_EINVAL;
+            break;
+        }
+        x->p++;
     }
 }
 
-static int is_name_start(char c) {
-    return isalpha((unsigned char)c) || c == '_' || c == ':';
-}
+static void xml_read_name(struct xml_parser *x, pstring_t *name) {
+    const char *start = x->p;
 
-static int is_name_char(char c) {
-    return isalnum((unsigned char)c) || c == '_' || c == ':' || c == '-'
-        || c == '.';
-}
-
-static void xml_read_name(
-    struct xml_parser *x, const char **start, const char **stop
-) {
-    *start = x->p;
     if (x->p < x->end && is_name_start(*x->p))
-        x->p++;
-    while (x->p < x->end && is_name_char(*x->p))
-        x->p++;
-    *stop = x->p;
+        while (++x->p < x->end && is_name_char(*x->p))
+            ;
+
+    pstrrange(name, NULL, start, x->p);
 }
 
-/** Skips an attribute list up to the tag's closing `>` (or `/>`),
-    respecting quoted attribute values so a `>` inside e.g.
-    `alt=">"` doesn't end the tag early. Attribute values themselves
-    aren't modelled -- pstrobj has no representation for them -- so
-    they're intentionally discarded rather than parsed. Returns 1 if
-    the tag is self-closing. */
-static int xml_skip_attrs(struct xml_parser *x) {
-    char quote = 0;
+/* Appends `raw` to `text`, decoding entities. */
+static int xml_append_decoded(pstring_t *text, const char *raw, size_t len) {
+    pstring_t src;
 
-    while (x->p < x->end) {
-        char c = *x->p;
+    if (len == 0)
+        return PSTRING_OK;
 
-        if (quote) {
-            if (c == quote)
-                quote = 0;
-            x->p++;
-            continue;
-        }
+    pstrrange(&src, NULL, raw, raw + len);
+    return pstrdec_xml(text, &src) ? PSTRING_EINVAL : PSTRING_OK;
+}
 
-        if (c == '\'' || c == '"') {
-            quote = c;
-            x->p++;
-            continue;
-        }
+/* Sets `obj` to the value of the trimmed `text`: null when empty, a bool,
+   a number in the JSON grammar, or else a string. */
+static int xml_set_scalar(pstrobj_t *obj, pstring_t *text) {
+    pstring_t trimmed, copy = { 0 };
 
-        if (c == '>') {
-            int selfClose = (x->p > (x->p - 1)) && x->p[-1] == '/';
-            x->p++;
-            return selfClose;
-        }
+    pstrslice(&trimmed, text, 0, pstrlen(text));
+    pstrlstrip(&trimmed, " \t\r\n");
+    pstrrstrip(&trimmed, " \t\r\n");
 
-        x->p++;
+    if (pstrlen(&trimmed) == 0)
+        return pstrobj_set_null(obj);
+    if (pstrequals(&trimmed, "true", 4))
+        return pstrobj_set_bool(obj, 1);
+    if (pstrequals(&trimmed, "false", 5))
+        return pstrobj_set_bool(obj, 0);
+    if (pstr__number_kind(pstrbuf(&trimmed), pstrlen(&trimmed)))
+        return pstr__parse_number(obj, pstrbuf(&trimmed), pstrlen(&trimmed));
+
+    if (pstrdup(&copy, &trimmed, obj->allocator))
+        return PSTRING_ENOMEM;
+
+    pstrobj__set_string(obj, &copy);
+    return PSTRING_OK;
+}
+
+/* Creates a detached object with a copy of `key`, or NULL on failure. */
+static pstrobj_t *xml_new(struct xml_parser *x, const pstring_t *key) {
+    pstrobj_t *obj = pstrobj__new(x->alloc);
+    pstring_t copy = { 0 };
+
+    if (!obj) {
+        x->error = PSTRING_ENOMEM;
+        return NULL;
     }
 
-    x->error = PSTRING_EINVAL; /* unterminated tag */
-    return 0;
-}
+    if (key) {
+        if (pstrdup(&copy, key, obj->allocator)) {
+            pstrobj_free(obj);
+            x->error = PSTRING_ENOMEM;
+            return NULL;
+        }
+        pstrobj__set_key(obj, &copy);
+    }
 
-static pstrobj_t *xml_new(struct xml_parser *x) {
-    pstrobj_t *obj = pstrobj_new(x->alloc);
-    if (!obj)
-        x->error = PSTRING_ENOMEM;
     return obj;
 }
 
-/** Infers a scalar type from an element's trimmed text content, the
-    same way `format/json.c`'s number handling does: no digits/sign/dot
-    at all falls through to a plain string, so this never misclassifies
-    ordinary text as a number by accident. */
-static int xml_set_scalar(
-    struct xml_parser *x, pstrobj_t *obj, pstring_t *text
+/* Appends `item` to `container`, or frees it and records the error. */
+static void xml_append(
+    struct xml_parser *x, pstrobj_t *container, pstrobj_t *item
 ) {
-    (void)x;
-    size_t len = pstrlen(text);
+    int rc = pstrobj__append(container, item);
 
-    if (len == 0)
-        return pstrobj_set_null(obj);
-
-    if (len == 4 && 0 == memcmp(pstrbuf(text), "true", 4))
-        return pstrobj_set_bool(obj, 1);
-    if (len == 5 && 0 == memcmp(pstrbuf(text), "false", 5))
-        return pstrobj_set_bool(obj, 0);
-
-    int isNumeric = 1, isFloat = 0;
-    for (size_t i = 0; i < len && isNumeric; i++) {
-        char c = pstrget(text, i);
-        if (c == '-' && i == 0)
-            continue;
-        if (c == '.' || c == 'e' || c == 'E' || c == '+') {
-            isFloat = 1;
-            continue;
-        }
-        if (!isdigit((unsigned char)c))
-            isNumeric = 0;
+    if (rc) {
+        pstrobj_free(item);
+        x->error = rc;
     }
-
-    if (isNumeric) {
-        char buf[64];
-        const char *cstr = pstrterms(text, buf, sizeof(buf));
-        if (cstr) {
-            char *stop;
-            if (isFloat) {
-                double v = strtod(cstr, &stop);
-                if (*stop == '\0')
-                    return pstrobj_set_double(obj, v);
-            } else {
-                long v = strtol(cstr, &stop, 10);
-                if (*stop == '\0')
-                    return pstrobj_set_long(obj, v);
-            }
-        }
-        /* fell through: didn't fully parse (e.g. "1.2.3") -- treat as
-           text after all instead of failing the whole document */
-    }
-
-    pstring_t decoded = { 0 };
-    if (pstrdec_xml(&decoded, text))
-        return PSTRING_EINVAL;
-
-    int rc = pstrobj_copy_pstring(obj, &decoded);
-    pstrfree(&decoded);
-    return rc;
 }
 
-static pstrobj_t *xml_parse_element(struct xml_parser *x, pstring_t *outName);
+/* Parses the attributes of a start tag into `*attrs`, a dict created on
+   the first attribute. For a `<field>`, `hasKey` is non-NULL: its `key`
+   attribute goes to `fieldKey` instead and sets `*hasKey`. Returns true for
+   a self-closing tag. */
+static int xml_parse_attrs(
+    struct xml_parser *x, pstrobj_t **attrs, pstring_t *fieldKey, int *hasKey
+) {
+    pstring_t name, raw, at = { 0 };
 
-/** Parses the content of an already-opened, non-self-closing element:
-    a run of child elements and/or text, up to (but not including) its
-    closing tag. Decides the resulting object's shape from what it
-    found -- no children at all means a scalar leaf; every child named
-    "item" means a list; anything else means a dict (a child using the
-    `<field key="...">` escape from the writer contributes its `key`
-    attribute as the dict key instead of its tag name). */
-static pstrobj_t *xml_parse_content(struct xml_parser *x) {
-    pstring_t text = { 0 };
-    pstrobj_t *list = NULL;
-    pstrobj_t *dict = NULL;
-    size_t index = 0;
-    int allItems = 1;
-    int anyChild = 0;
+    while (!x->error) {
+        xml_skip_ws(x);
 
-    while (!x->error && x->p < x->end && *x->p != '<') {
-        const char *start = x->p;
-        while (x->p < x->end && *x->p != '<')
+        if (xml_starts_with(x, "/>")) {
+            x->p += 2;
+            return PSTRING_TRUE;
+        }
+        if (x->p < x->end && *x->p == '>') {
             x->p++;
-        pstrcats(&text, start, x->p - start);
-    }
+            return PSTRING_FALSE;
+        }
 
-    while (!x->error && x->p < x->end && *x->p == '<' && x->p[1] != '/') {
-        pstring_t rawName;
-        pstrwrap(&rawName, NULL, 0, 0);
-        pstrobj_t *child = xml_parse_element(x, &rawName);
+        xml_read_name(x, &name);
+        xml_skip_ws(x);
 
-        if (x->error) {
-            pstrfree(&rawName);
+        if (pstrlen(&name) == 0 || x->p >= x->end || *x->p != '=') {
+            x->error = PSTRING_EINVAL;
             break;
         }
 
-        anyChild = 1;
+        x->p++;
+        xml_skip_ws(x);
 
-        int isItem = pstrlen(&rawName) == 4
-            && 0 == memcmp(pstrbuf(&rawName), "item", 4);
-        int isField = pstrlen(&rawName) == 5
-            && 0 == memcmp(pstrbuf(&rawName), "field", 5);
+        char quote = x->p < x->end ? *x->p : 0;
 
-        if (isItem && allItems) {
-            if (!list) {
-                list = xml_new(x);
-                if (list)
-                    pstrobj_set_list(list);
-            }
-            if (list && !x->error)
-                x->error = pstrobj_list_insert(list, child, index++);
-        } else {
-            allItems = 0;
-            if (!dict) {
-                dict = xml_new(x);
-                if (dict)
-                    pstrobj_set_dict(dict);
-                /* an "item"-only run seen so far becomes a dict too:
-                   move it under a synthetic numeric-ish key so no data
-                   is silently dropped if a document mixes styles */
-                if (list) {
-                    pstrobj_t *item;
-                    size_t i = 0;
-                    while ((item = pstrobj_list_remove(list, 0))) {
-                        char key[24];
-                        int n = snprintf(key, sizeof(key), "item%zu", i++);
-                        pstrobj_copy_keys(item, key, (size_t)n);
-                        if (dict)
-                            pstrobj_dict_insert(dict, item);
-                    }
-                    pstrobj_free(list);
-                    list = NULL;
-                }
-            }
-
-            if (dict) {
-                if (isField) {
-                    /* key already attached to `child` by
-                       xml_parse_element via the "key" attribute path;
-                       nothing further to do here */
-                } else {
-                    pstrobj_copy_keys(
-                        child, pstrbuf(&rawName), pstrlen(&rawName)
-                    );
-                }
-                if (!x->error)
-                    x->error = pstrobj_dict_insert(dict, child);
-            }
+        if (quote != '"' && quote != '\'') {
+            x->error = PSTRING_EINVAL;
+            break;
         }
 
-        pstrfree(&rawName);
+        const char *value = ++x->p;
 
-        while (!x->error && x->p < x->end && *x->p != '<') {
-            const char *start = x->p;
-            while (x->p < x->end && *x->p != '<')
-                x->p++;
-            pstrcats(&text, start, x->p - start);
+        if (!xml_skip_past(x, quote == '"' ? "\"" : "'"))
+            break;
+
+        pstrrange(&raw, NULL, value, x->p - 1);
+
+        if (hasKey && pstrequals(&name, "key", 3)) {
+            pstrclear(fieldKey);
+            x->error = xml_append_decoded(fieldKey, value, pstrlen(&raw));
+            *hasKey = PSTRING_TRUE;
+            continue;
         }
+
+        if (!*attrs) {
+            if (!(*attrs = xml_new(x, NULL)))
+                break;
+            pstrobj_set_dict(*attrs);
+        }
+
+        pstrclear(&at);
+        pstrcatc(&at, '@');
+        pstrcat(&at, &name);
+
+        pstring_t text = { 0 };
+        pstrobj_t *item;
+
+        x->error = xml_append_decoded(&text, value, pstrlen(&raw));
+
+        if (!x->error && (item = xml_new(x, &at))) {
+            if ((x->error = xml_set_scalar(item, &text)))
+                pstrobj_free(item);
+            else
+                xml_append(x, *attrs, item);
+        }
+
+        pstrfree(&text);
     }
 
-    pstrobj_t *result = NULL;
+    pstrfree(&at);
+    return PSTRING_FALSE;
+}
 
-    if (!x->error) {
-        if (anyChild) {
-            result = list ? list : dict;
-            if (!result) {
-                /* shouldn't happen, but don't leak `text` if it does */
-                result = xml_new(x);
-                if (result)
-                    pstrobj_set_null(result);
-            }
-        } else {
-            result = xml_new(x);
-            if (result) {
-                pstrlstrip(&text, " \t\r\n");
-                pstrrstrip(&text, " \t\r\n");
-                x->error = xml_set_scalar(x, result, &text);
-            }
+static pstrobj_t *xml_parse_element(
+    struct xml_parser *x, int depth, int *named
+);
+
+/* Gathers the child elements and text of an element up to its end tag.
+   Children go to `kids`, a list, each keyed by its name. */
+static void xml_parse_content(
+    struct xml_parser *x,
+    pstrobj_t *kids,
+    pstring_t *text,
+    int *allItems,
+    int depth
+) {
+    while (!x->error && x->p < x->end) {
+        const char *start = x->p;
+
+        while (x->p < x->end && *x->p != '<')
+            x->p++;
+
+        if ((x->error = xml_append_decoded(
+                 text, start, (size_t)(x->p - start)
+             )))
+            return;
+
+        if (x->p >= x->end) {
+            x->error = PSTRING_EINVAL; /* unterminated element */
+            return;
         }
+
+        if (xml_starts_with(x, "</"))
+            return;
+
+        if (xml_starts_with(x, "<![CDATA[")) {
+            x->p += 9;
+            const char *data = xml_skip_past(x, "]]>");
+            if (data && (size_t)(x->p - 3 - data) > 0)
+                pstrcats(text, data, (size_t)(x->p - 3 - data));
+            continue;
+        }
+
+        if (xml_skip_comment(x))
+            continue;
+
+        int named = PSTRING_FALSE;
+        pstrobj_t *child = xml_parse_element(x, depth + 1, &named);
+
+        if (!child)
+            return;
+
+        if (named || !key_is(child, "item"))
+            *allItems = PSTRING_FALSE;
+
+        xml_append(x, kids, child);
     }
+}
 
-    pstrfree(&text);
+/* Builds the value of an element from its attributes, children and text. */
+static pstrobj_t *xml_build(
+    struct xml_parser *x,
+    pstrobj_t *attrs,
+    pstrobj_t *kids,
+    pstring_t *text,
+    int allItems
+) {
+    pstrobj_t *result = attrs;
+    pstrobj_t *child, *counts = NULL;
 
-    if (x->error) {
-        if (list)
-            pstrobj_free(list);
-        if (dict)
-            pstrobj_free(dict);
-        if (result && result != list && result != dict)
+    if (!kids->child && !attrs) {
+        if ((result = xml_new(x, NULL))
+            && (x->error = xml_set_scalar(result, text))) {
             pstrobj_free(result);
-        return NULL;
+            return NULL;
+        }
+        return result;
+    }
+
+    /* children all named "item": an anonymous list */
+    if (!attrs && allItems) {
+        result = xml_new(x, NULL);
+        if (!result || pstrobj_set_list(result))
+            return result;
+
+        while ((child = kids->child)) {
+            pstrobj_detach(child);
+            pstrobj__clear_key(child);
+            xml_append(x, result, child);
+        }
+        return result;
+    }
+
+    if (!result) {
+        if (!(result = xml_new(x, NULL)))
+            return NULL;
+        pstrobj_set_dict(result);
+    }
+
+    /* count the names, so that a repeated one becomes a list */
+    if (!(counts = xml_new(x, NULL)))
+        return result;
+    pstrobj_set_dict(counts);
+
+    for (child = kids->child; child && !x->error; child = child->next) {
+        pstrobj_t *count = pstrobj_dict_get(counts, child->key);
+
+        if (count) {
+            count->as.long_++;
+        } else if ((count = xml_new(x, child->key))) {
+            pstrobj_set_int64(count, 1);
+            xml_append(x, counts, count);
+        }
+    }
+
+    while (!x->error && (child = kids->child)) {
+        pstrobj_detach(child);
+
+        if (pstrobj_get_int64(pstrobj_dict_get(counts, child->key), 1) == 1) {
+            xml_append(x, result, child);
+            continue;
+        }
+
+        pstrobj_t *list = pstrobj_dict_get(result, child->key);
+
+        if (!list) {
+            if (!(list = xml_new(x, child->key))) {
+                pstrobj_free(child);
+                break;
+            }
+            pstrobj_set_list(list);
+            xml_append(x, result, list);
+        } else if (list->type != PSTROBJ_LIST) {
+            x->error = PSTRING_EEXIST; /* the name of an attribute */
+            pstrobj_free(child);
+            break;
+        }
+
+        pstrobj__clear_key(child);
+        xml_append(x, list, child);
+    }
+
+    pstrobj_free(counts);
+
+    /* text next to attributes or child elements */
+    pstring_t trimmed;
+    pstrslice(&trimmed, text, 0, pstrlen(text));
+    pstrlstrip(&trimmed, " \t\r\n");
+
+    if (!x->error && pstrlen(&trimmed) > 0) {
+        pstrobj_t *item = xml_new(x, PSTR("#text"));
+
+        if (item && (x->error = xml_set_scalar(item, text)))
+            pstrobj_free(item);
+        else if (item)
+            xml_append(x, result, item);
     }
 
     return result;
 }
 
-/** Parses one element starting at `x->p == '<'`: reads the tag name
-    into `*outName` (used by the caller to recognise "item"/"field"),
-    handles the `<field key="...">` escape hatch the writer uses for
-    dict keys that aren't valid XML names, recurses into the element's
-    content, and consumes the matching closing tag. */
-static pstrobj_t *xml_parse_element(struct xml_parser *x, pstring_t *outName) {
+/* Parses the element at `x->p`, returning its value keyed by its name, or
+   by the `key` attribute of a `<field>`, in which case `named` is set. */
+static pstrobj_t *xml_parse_element(
+    struct xml_parser *x, int depth, int *named
+) {
+    pstring_t name, fieldKey = { 0 }, text = { 0 };
+    pstrobj_t *attrs = NULL, *kids = NULL, *result = NULL;
+
+    if (depth > PSTROBJ_MAX_DEPTH) {
+        x->error = PSTRING_ERANGE;
+        return NULL;
+    }
+
     x->p++; /* '<' */
+    xml_read_name(x, &name);
 
-    const char *nameStart, *nameEnd;
-    xml_read_name(x, &nameStart, &nameEnd);
-
-    if (nameStart == nameEnd) {
+    if (pstrlen(&name) == 0) {
         x->error = PSTRING_EINVAL;
         return NULL;
     }
 
-    pstrwrap(outName, (char *)nameStart, (size_t)(nameEnd - nameStart), 0);
+    int hasKey = PSTRING_FALSE;
+    int isField = pstrequals(&name, "field", 5);
+    int selfClosing = xml_parse_attrs(
+        x, &attrs, &fieldKey, isField ? &hasKey : NULL
+    );
 
-    int isField = pstrlen(outName) == 5
-        && 0 == memcmp(pstrbuf(outName), "field", 5);
+    if (!x->error && !selfClosing && (kids = xml_new(x, NULL))) {
+        int allItems = PSTRING_TRUE;
+        pstring_t close;
 
-    pstring_t keyAttr = { 0 };
-    int haveKeyAttr = 0;
-
-    if (isField) {
-        /* look for key="..." (or key='...') among the attributes; any
-           other attribute is still skipped normally below */
-        xml_skip_ws(x);
-        while (x->p < x->end && *x->p != '>' && *x->p != '/') {
-            const char *attrStart, *attrEnd;
-            xml_read_name(x, &attrStart, &attrEnd);
-            if (attrStart == attrEnd)
-                break;
-
-            xml_skip_ws(x);
-            int isKeyAttr = (attrEnd - attrStart == 3)
-                && 0 == memcmp(attrStart, "key", 3);
-
-            if (x->p < x->end && *x->p == '=') {
-                x->p++;
-                xml_skip_ws(x);
-                if (x->p < x->end && (*x->p == '"' || *x->p == '\'')) {
-                    char q = *x->p++;
-                    const char *valStart = x->p;
-                    while (x->p < x->end && *x->p != q)
-                        x->p++;
-                    if (isKeyAttr && !haveKeyAttr) {
-                        pstring_t raw;
-                        pstrrange(&raw, NULL, valStart, x->p);
-                        if (!pstrdec_xml(&keyAttr, &raw))
-                            haveKeyAttr = 1;
-                    }
-                    if (x->p < x->end)
-                        x->p++; /* closing quote */
-                }
-            }
-            xml_skip_ws(x);
-        }
-    }
-
-    int selfClose = xml_skip_attrs(x);
-    if (x->error) {
-        pstrfree(&keyAttr);
-        return NULL;
-    }
-
-    pstrobj_t *obj;
-
-    if (selfClose) {
-        obj = xml_new(x);
-        if (obj)
-            x->error = pstrobj_set_null(obj);
-    } else {
-        obj = xml_parse_content(x);
+        pstrobj_set_list(kids);
+        xml_parse_content(x, kids, &text, &allItems, depth);
 
         if (!x->error) {
-            /* expect the matching closing tag; the name isn't
-               re-validated against `outName` (a generic recursive
-               descent already guarantees correct nesting depth) */
-            if (x->p + 1 < x->end && x->p[0] == '<' && x->p[1] == '/') {
-                x->p += 2;
-                const char *closeStart, *closeEnd;
-                xml_read_name(x, &closeStart, &closeEnd);
-                xml_skip_ws(x);
-                if (x->p < x->end && *x->p == '>')
-                    x->p++;
-                else
-                    x->error = PSTRING_EINVAL;
-                (void)closeStart;
-                (void)closeEnd;
-            } else {
+            x->p += 2; /* "</" */
+            xml_read_name(x, &close);
+            xml_skip_ws(x);
+
+            if (!pstrequal(&close, &name) || x->p >= x->end || *x->p != '>')
                 x->error = PSTRING_EINVAL;
-            }
+            else
+                x->p++;
         }
+
+        if (!x->error)
+            result = xml_build(x, attrs, kids, &text, allItems);
+    } else if (!x->error) {
+        result = attrs ? attrs : xml_new(x, NULL);
     }
 
-    if (haveKeyAttr && obj && !x->error) {
-        int rc = pstrobj_copy_key(obj, &keyAttr);
-        if (rc)
-            x->error = rc;
-    }
-    pstrfree(&keyAttr);
+    if (result == attrs)
+        attrs = NULL;
 
-    if (x->error && obj) {
-        pstrobj_free(obj);
+    pstrobj_free(attrs);
+    pstrobj_free(kids);
+    pstrfree(&text);
+
+    if (result && !x->error) {
+        pstring_t key = { 0 };
+
+        if (pstrdup(&key, hasKey ? &fieldKey : &name, x->alloc))
+            x->error = PSTRING_ENOMEM;
+        else
+            pstrobj__set_key(result, &key);
+    }
+
+    pstrfree(&fieldKey);
+
+    if (x->error) {
+        pstrobj_free(result);
         return NULL;
     }
 
-    return obj;
+    *named = hasKey;
+    return result;
 }
 
 pstrobj_t *pstrobj_load_xml(pf_stream_t *stream, allocator_t *allocator) {
@@ -595,27 +755,30 @@ pstrobj_t *pstrobj_load_xml(pf_stream_t *stream, allocator_t *allocator) {
         .error = 0,
     };
 
+    pstrobj_t *result = NULL;
+    int named;
+
     xml_skip_misc(&x);
 
-    pstrobj_t *result = NULL;
+    if (!x.error && x.p < x.end && *x.p == '<')
+        result = xml_parse_element(&x, 0, &named);
+    else if (!x.error)
+        x.error = PSTRING_EINVAL; /* no root element */
 
-    if (!x.error && x.p < x.end && *x.p == '<') {
-        pstring_t rootName;
-        result = xml_parse_element(&x, &rootName);
-        pstrfree(&rootName);
-    } else if (!x.error) {
-        x.error = PSTRING_EINVAL; /* no root element at all */
-    }
+    xml_skip_misc(&x);
 
-    xml_skip_misc(&x); /* trailing comments/whitespace are fine */
+    if (!x.error && x.p < x.end)
+        x.error = PSTRING_EINVAL; /* content after the root element */
 
     pstrfree(&buffer);
 
     if (x.error) {
-        if (result)
-            pstrobj_free(result);
-        return PSTRTHROW_NULL(x.error);
+        pstrobj_free(result);
+        return PSTRTHROW_NULL(
+            x.error == PSTRING_ENOMEM ? x.error : PSTRING_EOBJECT
+        );
     }
 
+    pstrobj__clear_key(result);
     return result;
 }

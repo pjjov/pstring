@@ -6,6 +6,7 @@
 */
 
 #include <cpolyfill/assert.h>
+#include <cpolyfill/io.h>
 #include <cpolyfill/test.h>
 
 #include <pstring/object.h>
@@ -707,6 +708,180 @@ int test_object_merge(int seed, int rep) {
     return 0;
 }
 
+static pstrobj_t *parse_xml(const char *text) {
+    pstring_t src;
+    pstrwrap(&src, (char *)text, 0, 0);
+    return pstrobj_from_buffer("xml", &src, NULL);
+}
+
+/* Whether the XML `xml` loads as the JSON `json`. */
+static int xml_loads_as(const char *xml, const char *json) {
+    pstrobj_t *a = parse_xml(xml), *b = parse(json);
+    int same = a && b && pstrobj_equal(a, b);
+    pstrobj_free(a);
+    pstrobj_free(b);
+    return same;
+}
+
+static int xml_saves_as(pstrobj_t *obj, int indent, const char *text) {
+    pstring_t out = { 0 };
+    pf_stream_t stream;
+    int same = 0;
+
+    if (!pf_stream_pstring(&stream, &out)) {
+        same = 0 == pstrobj_save_xml_pretty(obj, &stream, indent)
+            && pstrequals(&out, text, 0);
+        pf_stream_close(&stream);
+    }
+
+    pstrfree(&out);
+    return same;
+}
+
+int test_object_xml_load(int seed, int rep) {
+    PF_ASSERT_ALWAYS(xml_loads_as(
+        "<root id=\"7\"><tag>a</tag><tag>b</tag><note "
+        "lang='en'>hi</note></root>",
+        "{\"@id\":7,\"tag\":[\"a\",\"b\"],\"note\":{\"@lang\":\"en\",\"#text\":"
+        "\"hi\"}}"
+    ));
+    PF_ASSERT_ALWAYS(xml_loads_as(
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE r [<!ENTITY x \"y\">]>\n"
+        "<!-- c --><r>\n  <a>1</a><!-- inside --><b/>\n</r>\n<!-- end -->",
+        "{\"a\":1,\"b\":null}"
+    ));
+    PF_ASSERT_ALWAYS(
+        xml_loads_as("<r><item>1</item><item>x</item></r>", "[1,\"x\"]")
+    );
+    PF_ASSERT_ALWAYS(xml_loads_as(
+        "<r><s>&lt;&#65;&apos;</s><c><![CDATA[a<b&c]]></c><z>007</z><n>-1.5e3</"
+        "n></r>",
+        "{\"s\":\"<A'\",\"c\":\"a<b&c\",\"z\":\"007\",\"n\":-1500.0}"
+    ));
+    PF_ASSERT_ALWAYS(xml_loads_as(
+        "<r>text <b>1</b> more</r>", "{\"b\":1,\"#text\":\"text  more\"}"
+    ));
+    PF_ASSERT_ALWAYS(
+        xml_loads_as("<r><field key=\"a b\">1</field></r>", "{\"a b\":1}")
+    );
+    PF_ASSERT_ALWAYS(xml_loads_as("<r>  </r>", "null"));
+    PF_ASSERT_ALWAYS(xml_loads_as("<r>true</r>", "true"));
+
+    const char *invalid[] = {
+        "",
+        "text",
+        "<r>",
+        "<r></s>",
+        "<r><a></r></a>",
+        "<r a=\"1\" a=\"2\"/>",
+        "<r a=1/>",
+        "<r/><s/>",
+        "<r>&bogus;</r>",
+        "<r><![CDATA[x</r>",
+        "<r><!-- x</r>",
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        pstrobj_t *obj = parse_xml(invalid[i]);
+        PF_ASSERT_ALWAYS_MSG(obj == NULL, "loaded: %s", invalid[i]);
+    }
+
+    pstring_t deep = { 0 };
+    for (int i = 0; i <= PSTROBJ_MAX_DEPTH + 1; i++)
+        pstrcats(&deep, "<a>", 3);
+    PF_ASSERT_ALWAYS_NULL(pstrobj_from_buffer("xml", &deep, NULL));
+    pstrfree(&deep);
+    return 0;
+}
+
+int test_object_xml_save(int seed, int rep) {
+    pstrobj_t *obj = parse(
+        "{\"@id\":7,\"name\":\"Ann\",\"tags\":[\"a\",2.5],\"none\":null,"
+        "\"bad key\":\"it's "
+        "<ok>\",\"note\":{\"@lang\":\"en\",\"#text\":\"hi\"}}"
+    );
+    PF_ASSERT_ALWAYS_NOT_NULL(obj);
+
+    PF_ASSERT_ALWAYS(xml_saves_as(
+        obj,
+        0,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root "
+        "id=\"7\"><name>Ann</name>"
+        "<tags><item>a</item><item>2.5</item></tags><none/>"
+        "<field key=\"bad key\">it&#39;s &lt;ok&gt;</field>"
+        "<note lang=\"en\">hi</note></root>"
+    ));
+
+    PF_ASSERT_ALWAYS(xml_saves_as(
+        obj,
+        2,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<root id=\"7\">\n"
+        "  <name>Ann</name>\n  <tags>\n    <item>a</item>\n    "
+        "<item>2.5</item>\n"
+        "  </tags>\n  <none/>\n  <field key=\"bad key\">it&#39;s "
+        "&lt;ok&gt;</field>\n"
+        "  <note lang=\"en\">hi</note>\n</root>\n"
+    ));
+
+    /* both forms read back as the same object */
+    for (int indent = 0; indent <= 2; indent += 2) {
+        pstring_t xml = { 0 };
+        pf_stream_t stream;
+        PF_ASSERT_ALWAYS_EQ(pf_stream_pstring(&stream, &xml), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrobj_save_xml_pretty(obj, &stream, indent), 0);
+        pf_stream_close(&stream);
+
+        pstrobj_t *back = pstrobj_from_buffer("xml", &xml, NULL);
+        PF_ASSERT_ALWAYS(back && pstrobj_equal(obj, back));
+        pstrobj_free(back);
+        pstrfree(&xml);
+    }
+
+    pstrobj_free(obj);
+
+    /* nested lists and a scalar root */
+    obj = parse("[[1,2],[],{\"k\":[true]}]");
+    PF_ASSERT_ALWAYS(xml_saves_as(
+        obj,
+        0,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root><item><item>1</item>"
+        "<item>2</item></item><item/><item><k><item>true</item></k></item></"
+        "root>"
+    ));
+    pstrobj_free(obj);
+
+    obj = new_long(5);
+    PF_ASSERT_ALWAYS(xml_saves_as(
+        obj, 0, "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root>5</root>"
+    ));
+    pstrobj_free(obj);
+    return 0;
+}
+
+int test_object_json_pretty(int seed, int rep) {
+    pstrobj_t *obj = parse("{\"a\":[1,{}],\"b\":{\"c\":null},\"d\":[]}");
+    pstring_t out = { 0 };
+    pf_stream_t stream;
+
+    PF_ASSERT_ALWAYS_EQ(pf_stream_pstring(&stream, &out), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_save_json_pretty(obj, &stream, 2), 0);
+    pf_stream_close(&stream);
+
+    PF_ASSERT_ALWAYS(pstrequals(
+        &out,
+        "{\n  \"a\": [\n    1,\n    {}\n  ],\n  \"b\": {\n    \"c\": null\n  },"
+        "\n  \"d\": []\n}",
+        0
+    ));
+
+    pstrobj_t *back = pstrobj_from_buffer("json", &out, NULL);
+    PF_ASSERT_ALWAYS(back && pstrobj_equal(obj, back));
+
+    pstrobj_free(back);
+    pstrobj_free(obj);
+    pstrfree(&out);
+    return 0;
+}
+
 const pf_test_t suite_object[] = {
     { test_object_scalars, "/pstring/object/scalars" },
     { test_object_defaults, "/pstring/object/defaults" },
@@ -729,5 +904,8 @@ const pf_test_t suite_object[] = {
     { test_object_query_create, "/pstring/object/query_create" },
     { test_object_clone_equal, "/pstring/object/clone_equal" },
     { test_object_merge, "/pstring/object/merge" },
+    { test_object_xml_load, "/pstring/object/xml_load" },
+    { test_object_xml_save, "/pstring/object/xml_save" },
+    { test_object_json_pretty, "/pstring/object/json_pretty" },
     { 0 },
 };
