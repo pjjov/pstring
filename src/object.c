@@ -950,7 +950,9 @@ static const pstring_t *query_escape(pstring_t *dst, pstring_t *src) {
         if (esc + 1 == pstrend(src))
             return NULL;
 
-        pstrcats(dst, pstrbuf(src), esc - pstrbuf(src));
+        /* a length of 0 would mean strlen */
+        if (esc > pstrbuf(src))
+            pstrcats(dst, pstrbuf(src), esc - pstrbuf(src));
 
         switch (esc[1]) {
         case '0':
