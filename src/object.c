@@ -52,19 +52,24 @@ static int is_container(const pstrobj_t *obj) {
     return obj->type == PSTROBJ_LIST || obj->type == PSTROBJ_DICT;
 }
 
-pstrobj_t *pstrobj_new(allocator_t *alloc) {
+pstrobj_t *pstrobj__new(allocator_t *alloc) {
     if (!alloc)
         alloc = &standard_allocator;
 
     pstrobj_t *obj;
 
     if (!(obj = allocate(alloc, sizeof(struct pstrobj_str))))
-        return PSTRTHROW_NULL(PSTRING_ENOMEM);
+        return NULL;
 
     memset(obj, 0, sizeof(*obj));
     obj->allocator = alloc;
     obj->type = PSTROBJ_NULL;
     return obj;
+}
+
+pstrobj_t *pstrobj_new(allocator_t *alloc) {
+    pstrobj_t *obj = pstrobj__new(alloc);
+    return obj ? obj : PSTRTHROW_NULL(PSTRING_ENOMEM);
 }
 
 /* ==================================================================
@@ -873,6 +878,26 @@ int pstrobj_dict_insert(pstrobj_t *dict, pstrobj_t *item) {
     link_node(dict, NULL, item);
     table_add(dict, item);
     return PSTRING_OK;
+}
+
+int pstrobj__append(pstrobj_t *container, pstrobj_t *item) {
+    if (container->type == PSTROBJ_DICT) {
+        if (!item->key)
+            return PSTRING_EINVAL;
+        if (dict_find(container, pstrbuf(item->key), pstrlen(item->key)))
+            return PSTRING_EEXIST;
+
+        link_node(container, NULL, item);
+        table_add(container, item);
+        return PSTRING_OK;
+    }
+
+    if (container->type == PSTROBJ_LIST) {
+        link_node(container, NULL, item);
+        return PSTRING_OK;
+    }
+
+    return PSTRING_EOBJECT;
 }
 
 pstrobj_t *pstrobj_dict_remove(

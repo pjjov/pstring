@@ -23,217 +23,204 @@
 #include <pstring/object.h>
 #include <pstring/pstring.h>
 
-#include <stdlib.h>
-#include <string.h>
-
 #include <cpolyfill/io.h>
 
 #include "../stream.h"
+#include "number.h"
+
+#include <string.h>
 
 #define JSON_BUFFER_SIZE 4096
+#define JSON_EOF 0
 
-struct json_lexer {
+/* ==================================================================
+   reader
+
+   Tokens are copied out of the read buffer into `currValue` and
+   `prevValue`, so they may be of any length and stay valid while the
+   buffer is refilled. `curr` is one token of lookahead.
+   ================================================================== */
+
+struct json_reader {
     pf_stream_t *stream;
     size_t start;
     size_t end;
     int eof;
+    int failed;
+    int prev, curr;
+    pstring_t prevValue, currValue;
     char buf[JSON_BUFFER_SIZE];
 };
 
-struct json_reader {
-    struct json_lexer lexer;
-    int prev, curr;
-    unsigned int failed : 1;
-    pstring_t prevValue, currValue;
-};
+/* Makes at least one byte available; false at the end of the input. A
+   read error ends the input too. */
+static int json_fill(struct json_reader *json) {
+    if (json->start < json->end)
+        return PSTRING_TRUE;
+    if (json->eof)
+        return PSTRING_FALSE;
 
-static int json_isblank(char c) {
-    return c == ' ' || c == '\n' || c == '\r' || c == '\t';
+    pf_ssize_t got = pf_stream_read(json->stream, json->buf, JSON_BUFFER_SIZE);
+
+    json->start = 0;
+    json->end = got > 0 ? (size_t)got : 0;
+    json->eof = got <= 0;
+    return got > 0;
 }
 
-static int json_reserve(struct json_lexer *lex, size_t count) {
-    size_t diff = lex->end - lex->start;
-
-    if (lex->eof || diff >= count)
-        return PSTRING_OK;
-
-    if (lex->start > 0) {
-        if (diff > 0)
-            memmove(lex->buf, &lex->buf[lex->start], diff);
-        lex->start = 0;
-        lex->end = diff;
-    }
-
-    pf_ssize_t got = pf_stream_read(
-        lex->stream, &lex->buf[lex->end], JSON_BUFFER_SIZE - diff
-    );
-
-    /* A read error ends the input like the end of the stream does. */
-    size_t read = got > 0 ? (size_t)got : 0;
-    if (read == 0)
-        lex->eof = PSTRING_TRUE;
-    lex->end += read;
-
-    return diff + read < count ? PSTRING_ENOMEM : PSTRING_OK;
+static int json_peek(struct json_reader *json) {
+    return json_fill(json) ? (unsigned char)json->buf[json->start] : -1;
 }
 
-static int json_skip_blank(struct json_lexer *lex) {
-    while (!json_reserve(lex, 1)) {
-        if (!json_isblank(lex->buf[lex->start]))
-            break;
-        lex->start++;
-    }
-
-    return lex->eof == 0 ? PSTRING_OK : PSTRING_EIO;
+static int json_append(pstring_t *out, const char *text, size_t len) {
+    return len > 0 ? pstrcats(out, text, len) : PSTRING_OK;
 }
 
-static int json_read_number(struct json_lexer *lex) {
-    int len = 1;
-
-    while (!json_reserve(lex, len + 1)) {
-        char c = lex->buf[lex->start + len];
-
-        if (!((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.'
-              || c == 'e' || c == 'E'))
-            return len;
-
-        len++;
-    }
-
-    return lex->eof == 0 ? PSTRING_OK : PSTRING_EIO;
-}
-
-static int json_read_string(struct json_lexer *lex, pstring_t *out) {
-    int len = 1;
+/* Reads the raw, still escaped, text of a string after its quote. */
+static int json_read_string(struct json_reader *json, pstring_t *out) {
     int escape = PSTRING_FALSE;
-    int quote = PSTRING_FALSE;
 
-    while (!json_reserve(lex, len)) {
-        char c = lex->buf[lex->start + len];
+    while (json_fill(json)) {
+        size_t i = json->start;
 
-        if (c == '"' && !escape) {
-            quote = PSTRING_TRUE;
-            break;
+        for (; i < json->end; i++) {
+            unsigned char c = (unsigned char)json->buf[i];
+
+            if (c < 0x20)
+                return PSTRING_EINVAL;
+
+            if (escape)
+                escape = PSTRING_FALSE;
+            else if (c == '\\')
+                escape = PSTRING_TRUE;
+            else if (c == '"')
+                break;
         }
 
-        if (c == '\\' || escape)
-            escape = !escape;
+        if (json_append(out, &json->buf[json->start], i - json->start))
+            return PSTRING_ENOMEM;
 
-        len++;
+        if (i < json->end) {
+            json->start = i + 1;
+            return '"';
+        }
+
+        json->start = i;
     }
 
-    if (quote) {
-        pstrrange(
-            out, NULL, &lex->buf[lex->start + 1], &lex->buf[lex->start + len]
-        );
+    return PSTRING_EINVAL;
+}
 
-        lex->start += len + 1;
+static int json_isnumber(char c) {
+    return pstr__isdigit(c) || c == '-' || c == '+' || c == '.' || c == 'e'
+        || c == 'E';
+}
+
+/* Reads the characters a number can hold; the grammar is checked later. */
+static int json_read_number(struct json_reader *json, pstring_t *out) {
+    while (json_fill(json)) {
+        size_t i = json->start;
+
+        while (i < json->end && json_isnumber(json->buf[i]))
+            i++;
+
+        if (json_append(out, &json->buf[json->start], i - json->start))
+            return PSTRING_ENOMEM;
+
+        int stopped = i < json->end;
+        json->start = i;
+
+        if (stopped)
+            break;
     }
 
-    return lex->eof == 0 || quote ? PSTRING_OK : PSTRING_EIO;
+    return 'd';
 }
 
 static int json_read_keyword(
-    struct json_lexer *lex, const char *kw, size_t len
+    struct json_reader *json, const char *kw, int kind
 ) {
-    if (json_reserve(lex, len))
-        return PSTRING_EINVAL;
+    for (; *kw; kw++) {
+        if (json_peek(json) != *kw)
+            return PSTRING_EINVAL;
+        json->start++;
+    }
 
-    if (memcmp(kw, &lex->buf[lex->start], len))
-        return PSTRING_EINVAL;
-
-    lex->start += len;
-    return PSTRING_OK;
+    return kind;
 }
 
-static int json_read_token(struct json_lexer *lex, pstring_t *out) {
-    json_skip_blank(lex);
+/* Returns the kind of the next token: its first character, 'd' for a
+   number, JSON_EOF, or a negative error code. */
+static int json_read_token(struct json_reader *json, pstring_t *out) {
+    int c;
 
-    if (json_reserve(lex, 1))
-        return PSTRING_EIO;
-
-    char c = lex->buf[lex->start];
+    while ((c = json_peek(json)) == ' ' || c == '\n' || c == '\r' || c == '\t')
+        json->start++;
 
     switch (c) {
+    case -1:
+        return JSON_EOF;
     case '{':
     case '}':
     case '[':
     case ']':
     case ':':
     case ',':
-        lex->start++;
+        json->start++;
         return c;
     case '"':
-        if (json_read_string(lex, out))
-            return PSTRING_EINVAL;
-        return '"';
+        json->start++;
+        return json_read_string(json, out);
     case 't':
-        if (json_read_keyword(lex, "true", 4))
-            return PSTRING_EINVAL;
-        return 't';
+        return json_read_keyword(json, "true", 't');
     case 'f':
-        if (json_read_keyword(lex, "false", 5))
-            return PSTRING_EINVAL;
-        return 'f';
+        return json_read_keyword(json, "false", 'f');
     case 'n':
-        if (json_read_keyword(lex, "null", 4))
-            return PSTRING_EINVAL;
-        return 'n';
+        return json_read_keyword(json, "null", 'n');
     default:
-        if (c == '-' || c == '+' || (c >= '0' && c <= '9')) {
-            int len = json_read_number(lex);
-
-            pstrrange(
-                out, NULL, &lex->buf[lex->start], &lex->buf[lex->start + len]
-            );
-
-            lex->start += len;
-            return 'd';
-        }
-
+        if (c == '-' || pstr__isdigit((char)c))
+            return json_read_number(json, out);
         return PSTRING_EINVAL;
     }
 }
 
 static void json_advance(struct json_reader *json) {
+    pstring_t spare = json->prevValue;
+
     json->prev = json->curr;
     json->prevValue = json->currValue;
-    json->curr = json_read_token(&json->lexer, &json->currValue);
+    json->currValue = spare;
+    pstrclear(&json->currValue);
+
+    json->curr = json_read_token(json, &json->currValue);
+    if (json->curr < 0)
+        json->failed = PSTRING_TRUE;
 }
 
 static int json_match(struct json_reader *json, int kind) {
-    if (json->curr == kind) {
-        json_advance(json);
-        return PSTRING_TRUE;
-    }
-
-    return PSTRING_FALSE;
-}
-
-static void json_consume(struct json_reader *json, int kind) {
-    if (!json_match(json, kind))
-        json->failed = 1;
-}
-
-static bool json_expect(struct json_reader *json, int kind) {
-    if (!json_match(json, kind)) {
-        json->failed = 1;
+    if (json->failed || json->curr != kind)
         return PSTRING_FALSE;
-    }
 
+    json_advance(json);
     return PSTRING_TRUE;
 }
 
-static int json_read_obj(struct json_reader *json, pstrobj_t *out);
+static int json_expect(struct json_reader *json, int kind) {
+    if (!json_match(json, kind))
+        json->failed = PSTRING_TRUE;
+    return !json->failed;
+}
 
-static int obj_copy_string(pstrobj_t *obj, pstring_t *dst, pstring_t *src) {
-    if (pstralloc(dst, pstrlen(src), obj->allocator))
+/* Decodes the previous string token into `dst`, owned by `obj`. */
+static int json_take_string(
+    struct json_reader *json, pstrobj_t *obj, pstring_t *dst
+) {
+    pstring_t *raw = &json->prevValue;
+
+    if (pstralloc(dst, pstrlen(raw), obj->allocator))
         return PSTRING_ENOMEM;
 
-    if (pstrlen(src) == 0)
-        return PSTRING_OK;
-
-    if (pstrdec_json(dst, src)) {
+    if (pstrlen(raw) > 0 && pstrdec_json(dst, raw)) {
         pstrfree(dst);
         return PSTRING_EINVAL;
     }
@@ -241,207 +228,234 @@ static int obj_copy_string(pstrobj_t *obj, pstring_t *dst, pstring_t *src) {
     return PSTRING_OK;
 }
 
-static int json_read_obj_pair(
-    struct json_reader *json, pstrobj_t *out, pstrobj_t *child
+static int json_read_value(struct json_reader *json, pstrobj_t *out, int depth);
+
+static int json_read_item(
+    struct json_reader *json, pstrobj_t *out, int depth, int keyed
 ) {
-    pstring_t tmp;
-    int result;
+    pstrobj_t *child;
+    pstring_t key;
+    int rc;
 
-    if (!json_expect(json, '"')) /* key */
-        return PSTRING_EINVAL;
+    if (!(child = pstrobj__new(out->allocator)))
+        return PSTRING_ENOMEM;
 
-    if ((result = obj_copy_string(child, &tmp, &json->prevValue)))
-        return result;
-    pstrobj__set_key(child, &tmp);
-
-    json_consume(json, ':');
-
-    if ((result = json_read_obj(json, child)))
-        return result;
-
-    if ((result = pstrobj_dict_insert(out, child)))
-        return result;
-
-    return PSTRING_OK;
-}
-
-static int json_read_obj_index(
-    struct json_reader *json, pstrobj_t *out, pstrobj_t *child, size_t index
-) {
-    int result;
-
-    if ((result = json_read_obj(json, child)))
-        return result;
-
-    if ((result = pstrobj_list_insert(out, child, index)))
-        return result;
-
-    return PSTRING_OK;
-}
-
-static int json_read_obj(struct json_reader *json, pstrobj_t *out) {
-    int result;
-    json_advance(json);
-
-    switch (json->prev) {
-    case '{': {
-        pstrobj_t *child;
-        pstrobj_set_dict(out);
-
-        while (!json->failed && !json_match(json, '}')) {
-            if (out->child != NULL)
-                json_consume(json, ',');
-
-            if (!(child = pstrobj_new(out->allocator)))
-                return PSTRING_ENOMEM;
-
-            if ((result = json_read_obj_pair(json, out, child))) {
-                pstrobj_free(child);
-                return result;
-            }
+    if (keyed) {
+        if (!json_expect(json, '"')) {
+            pstrobj_free(child);
+            return PSTRING_EINVAL;
         }
 
-        return PSTRING_OK;
+        if ((rc = json_take_string(json, child, &key))) {
+            pstrobj_free(child);
+            return rc;
+        }
+
+        pstrobj__set_key(child, &key);
+
+        if (!json_expect(json, ':')) {
+            pstrobj_free(child);
+            return PSTRING_EINVAL;
+        }
     }
 
-    case '[': {
-        pstrobj_t *child;
-        size_t count = 0;
+    if ((rc = json_read_value(json, child, depth))
+        || (rc = pstrobj__append(out, child))) {
+        pstrobj_free(child);
+        return rc;
+    }
+
+    return PSTRING_OK;
+}
+
+static int json_read_container(
+    struct json_reader *json, pstrobj_t *out, int depth, char close
+) {
+    int keyed = close == '}';
+    int rc;
+
+    if (depth > PSTROBJ_MAX_DEPTH)
+        return PSTRING_ERANGE;
+
+    if (keyed)
+        pstrobj_set_dict(out);
+    else
         pstrobj_set_list(out);
 
-        while (!json->failed && !json_match(json, ']')) {
-            if (out->child != NULL)
-                json_consume(json, ',');
-
-            if (!(child = pstrobj_new(out->allocator)))
-                return PSTRING_ENOMEM;
-
-            if ((result = json_read_obj_index(json, out, child, count++))) {
-                pstrobj_free(child);
-                return result;
-            }
-        }
-
+    if (json_match(json, close))
         return PSTRING_OK;
-    }
 
-    case '"': {
-        pstring_t tmp;
+    do {
+        if ((rc = json_read_item(json, out, depth, keyed)))
+            return rc;
+    } while (json_match(json, ','));
 
-        if ((result = obj_copy_string(out, &tmp, &json->prevValue)))
-            return result;
+    return json_expect(json, close) ? PSTRING_OK : PSTRING_EINVAL;
+}
 
-        pstrobj__set_string(out, &tmp);
+static int json_read_value(
+    struct json_reader *json, pstrobj_t *out, int depth
+) {
+    pstring_t text;
+    int rc;
+
+    json_advance(json);
+
+    if (json->failed)
+        return PSTRING_EINVAL;
+
+    switch (json->prev) {
+    case '{':
+        return json_read_container(json, out, depth + 1, '}');
+    case '[':
+        return json_read_container(json, out, depth + 1, ']');
+    case '"':
+        if ((rc = json_take_string(json, out, &text)))
+            return rc;
+        pstrobj__set_string(out, &text);
         return PSTRING_OK;
-    }
-
     case 't':
     case 'f':
         return pstrobj_set_bool(out, json->prev == 't');
     case 'n':
         return pstrobj_set_null(out);
-
-    case 'd': {
-        pstring_t *text = &json->prevValue;
-        int isFloat = NULL != pstrpbrk(text, ".eE");
-
-        char buf[64];
-        const char *cstr = pstrterms(text, buf, sizeof(buf));
-        if (!cstr)
-            return PSTRING_EINVAL;
-
-        if (isFloat)
-            return pstrobj_set_double(out, strtod(cstr, NULL));
-
-        return pstrobj_set_long(out, strtol(cstr, NULL, 10));
-    }
-
+    case 'd':
+        return pstr__parse_number(
+            out, pstrbuf(&json->prevValue), pstrlen(&json->prevValue)
+        );
     default:
-        break;
+        return PSTRING_EINVAL;
     }
-
-    return PSTRING_EINVAL;
 }
 
 pstrobj_t *pstrobj_load_json(pf_stream_t *stream, allocator_t *allocator) {
     if (!stream)
         return PSTRTHROW_NULL(PSTRING_EINVAL);
 
-    pstrobj_t *obj;
     struct json_reader json;
-    json.failed = 0;
-    json.lexer.stream = stream;
-    json.lexer.eof = 0;
-    json.lexer.start = 0;
-    json.lexer.end = 0;
+    memset(&json, 0, sizeof(json));
+    json.stream = stream;
 
-    if (!(obj = pstrobj_new(allocator)))
+    pstrobj_t *obj = pstrobj__new(allocator);
+    if (!obj)
         return PSTRTHROW_NULL(PSTRING_ENOMEM);
 
     json_advance(&json);
-    if (json_read_obj(&json, obj) || json.failed) {
+    int rc = json_read_value(&json, obj, 0);
+
+    /* Anything but the end of input after the value is an error. */
+    if (!rc && (json.failed || json.curr != JSON_EOF))
+        rc = PSTRING_EINVAL;
+
+    pstrfree(&json.prevValue);
+    pstrfree(&json.currValue);
+
+    if (rc) {
         pstrobj_free(obj);
-        return PSTRTHROW_NULL(PSTRING_EOBJECT);
+        return PSTRTHROW_NULL(rc == PSTRING_ENOMEM ? rc : PSTRING_EOBJECT);
     }
 
     return obj;
 }
 
-static int json_write_obj(pstrobj_t *o, pf_stream_t *s) {
+/* ==================================================================
+   writer
+   ================================================================== */
+
+struct json_writer {
+    pf_stream_t *stream;
+    int indent;
+};
+
+static int json_newline(struct json_writer *w, int depth) {
+    static const char spaces[] = "                                ";
+    size_t count = (size_t)w->indent * (size_t)depth;
+    int rc;
+
+    if (w->indent <= 0)
+        return PSTRING_OK;
+
+    if ((rc = pf_stream_putc(w->stream, '\n')))
+        return rc;
+
+    while (count > 0) {
+        size_t n = count < sizeof(spaces) - 1 ? count : sizeof(spaces) - 1;
+
+        if ((rc = pf_stream_write_all(w->stream, spaces, n)))
+            return rc;
+        count -= n;
+    }
+
+    return PSTRING_OK;
+}
+
+static int json_write_string(pf_stream_t *s, const pstring_t *str) {
+    if (pstrlen(str) == 0)
+        return pf_stream_puts(s, "\"\"");
+    return pstrfprintf(s, "\"%!json%P\"", str);
+}
+
+static int json_write(struct json_writer *w, const pstrobj_t *o, int depth) {
+    pf_stream_t *s = w->stream;
+    char buf[32];
+    int rc;
+
     switch (o->type) {
-        /* clang-format off */
-    case PSTROBJ_NULL: return pf_stream_puts(s, "null");
-    case PSTROBJ_BOOL: return pf_stream_puts(s, o->as.bool_ ? "true" : "false");
-    case PSTROBJ_LONG: return pstr__stream_printf(s, "%lld", (long long)o->as.long_);
-    case PSTROBJ_DOUBLE: return pstr__stream_printf(s, "%.17g", o->as.double_);
-        /* clang-format on */
-
+    case PSTROBJ_NULL:
+        return pf_stream_puts(s, "null");
+    case PSTROBJ_BOOL:
+        return pf_stream_puts(s, o->as.bool_ ? "true" : "false");
+    case PSTROBJ_LONG:
+        return pstr__stream_printf(s, "%lld", (long long)o->as.long_);
+    case PSTROBJ_DOUBLE:
+        if ((rc = pstr__format_double(buf, sizeof(buf), o->as.double_)) < 0)
+            return rc;
+        return pf_stream_write_all(s, buf, (size_t)rc);
     case PSTROBJ_STRING:
-        if (pstrlen(o->as.string) > 0)
-            return pstrfprintf(s, "\"%!json%P\"", o->as.string);
-        else
-            return pf_stream_puts(s, "\"\"");
-
-    case PSTROBJ_LIST: {
-        pstrobj_t *child;
-        int result = PSTRING_OK;
-        pf_stream_putc(s, '[');
-
-        for (child = o->child; !result && child; child = child->next) {
-            if (child != o->child)
-                pf_stream_putc(s, ',');
-            result = json_write_obj(child, s);
-        }
-
-        pf_stream_putc(s, ']');
-        return result;
-    }
-    case PSTROBJ_DICT: {
-        pstrobj_t *ch;
-        int result = PSTRING_OK;
-        pf_stream_putc(s, '{');
-
-        for (ch = o->child; !result && ch; ch = ch->next) {
-            if (ch != o->child)
-                pf_stream_putc(s, ',');
-
-            result = pstrfprintf(s, "\"%!json%P\":", ch->key)
-                || json_write_obj(ch, s);
-        }
-
-        pf_stream_putc(s, '}');
-        return result;
-    }
-
+        return json_write_string(s, o->as.string);
+    case PSTROBJ_LIST:
+    case PSTROBJ_DICT:
+        break;
     default:
         return PSTRING_EINVAL;
     }
+
+    if (depth >= PSTROBJ_MAX_DEPTH)
+        return PSTRING_ERANGE;
+
+    int isDict = o->type == PSTROBJ_DICT;
+
+    if ((rc = pf_stream_putc(s, isDict ? '{' : '[')))
+        return rc;
+
+    for (const pstrobj_t *child = o->child; child; child = child->next) {
+        if (child != o->child && (rc = pf_stream_putc(s, ',')))
+            return rc;
+        if ((rc = json_newline(w, depth + 1)))
+            return rc;
+
+        if (isDict) {
+            if ((rc = json_write_string(s, child->key))
+                || (rc = pf_stream_putc(s, ':'))
+                || (w->indent > 0 && (rc = pf_stream_putc(s, ' '))))
+                return rc;
+        }
+
+        if ((rc = json_write(w, child, depth + 1)))
+            return rc;
+    }
+
+    if (o->child && (rc = json_newline(w, depth)))
+        return rc;
+
+    return pf_stream_putc(s, isDict ? '}' : ']');
 }
 
 int pstrobj_save_json(pstrobj_t *obj, pf_stream_t *stream) {
     if (!obj || !stream)
         return PSTRTHROW_EINVAL;
 
-    int rc = json_write_obj(obj, stream);
-    return PSTRTHROW(rc, NULL);
+    struct json_writer w = { stream, 0 };
+    int rc = json_write(&w, obj, 0);
+    return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
 }

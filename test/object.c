@@ -445,6 +445,98 @@ int test_object_index(int seed, int rep) {
     return 0;
 }
 
+static int json_roundtrips(const char *text) {
+    pstring_t src, out = { 0 };
+    pstrwrap(&src, (char *)text, 0, 0);
+
+    pstrobj_t *obj = pstrobj_from_buffer("json", &src, NULL);
+    if (!obj)
+        return 0;
+
+    int same = 0 == pstrobj_to_buffer(obj, "json", &out)
+        && pstrequal(&out, &src);
+    pstrfree(&out);
+    pstrobj_free(obj);
+    return same;
+}
+
+static int json_loads(const char *text) {
+    pstring_t src;
+    pstrwrap(&src, (char *)text, 0, 0);
+
+    pstrobj_t *obj = pstrobj_from_buffer("json", &src, NULL);
+    pstrobj_free(obj);
+    return obj != NULL;
+}
+
+int test_object_json_syntax(int seed, int rep) {
+    PF_ASSERT_ALWAYS(json_roundtrips("123"));
+    PF_ASSERT_ALWAYS(json_roundtrips("-0.5"));
+    PF_ASSERT_ALWAYS(json_roundtrips("[0.1,1.0,1e+100,-7]"));
+    PF_ASSERT_ALWAYS(json_roundtrips("{\"a\":{},\"b\":[],\"c\":\"\"}"));
+    PF_ASSERT_ALWAYS(json_roundtrips("\"tab\\tquote\\\"\""));
+    PF_ASSERT_ALWAYS(json_loads(" { \"a\" : [ 1 , 2 ] } \n"));
+
+    PF_ASSERT_ALWAYS(!json_loads(""));
+    PF_ASSERT_ALWAYS(!json_loads("[1-2]"));
+    PF_ASSERT_ALWAYS(!json_loads("[01]"));
+    PF_ASSERT_ALWAYS(!json_loads("[1.]"));
+    PF_ASSERT_ALWAYS(!json_loads("[1] x"));
+    PF_ASSERT_ALWAYS(!json_loads("[1,]"));
+    PF_ASSERT_ALWAYS(!json_loads("{\"a\":1,}"));
+    PF_ASSERT_ALWAYS(!json_loads("{\"a\":1,\"a\":2}"));
+    PF_ASSERT_ALWAYS(!json_loads("\"unterminated"));
+    PF_ASSERT_ALWAYS(!json_loads("tru"));
+    PF_ASSERT_ALWAYS(!json_loads("\"raw\nnewline\""));
+    return 0;
+}
+
+int test_object_json_limits(int seed, int rep) {
+    pstring_t src = { 0 };
+    int status = 0;
+
+    /* strings longer than the read buffer */
+    pstrcatc(&src, '"');
+    for (int i = 0; i < 10000; i++)
+        pstrcatc(&src, 'a' + i % 26);
+    pstrcatc(&src, '"');
+    pstrobj_t *obj = pstrobj_from_buffer("json", &src, NULL);
+    PF_ASSERT_ALWAYS_NOT_NULL(obj);
+    PF_ASSERT_ALWAYS(pstrlen(pstrobj_expect_pstring(obj, &status)) == 10000);
+    pstrobj_free(obj);
+
+    /* integers beyond int64_t become doubles */
+    pstrclear(&src);
+    pstrcats(&src, "99999999999999999999", 0);
+    obj = pstrobj_from_buffer("json", &src, NULL);
+    PF_ASSERT_ALWAYS(obj && obj->type == PSTROBJ_DOUBLE);
+    pstrobj_free(obj);
+
+    /* nesting is limited */
+    pstrclear(&src);
+    for (int i = 0; i < PSTROBJ_MAX_DEPTH; i++)
+        pstrcatc(&src, '[');
+    for (int i = 0; i < PSTROBJ_MAX_DEPTH; i++)
+        pstrcatc(&src, ']');
+    obj = pstrobj_from_buffer("json", &src, NULL);
+    PF_ASSERT_ALWAYS_NOT_NULL(obj);
+    pstrobj_free(obj);
+
+    pstrinsertc(&src, 0, 1, '[');
+    pstrcatc(&src, ']');
+    PF_ASSERT_ALWAYS_NULL(pstrobj_from_buffer("json", &src, NULL));
+
+    /* JSON has no NaN */
+    obj = pstrobj_new(NULL);
+    pstrobj_set_double(obj, 0.0 / 0.0);
+    pstrclear(&src);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_to_buffer(obj, "json", &src), PSTRING_EDOM);
+    pstrobj_free(obj);
+
+    pstrfree(&src);
+    return 0;
+}
+
 const pf_test_t suite_object[] = {
     { test_object_scalars, "/pstring/object/scalars" },
     { test_object_defaults, "/pstring/object/defaults" },
@@ -461,5 +553,7 @@ const pf_test_t suite_object[] = {
     { test_object_numbers, "/pstring/object/numbers" },
     { test_object_rename, "/pstring/object/rename" },
     { test_object_index, "/pstring/object/index" },
+    { test_object_json_syntax, "/pstring/object/json_syntax" },
+    { test_object_json_limits, "/pstring/object/json_limits" },
     { 0 },
 };

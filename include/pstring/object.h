@@ -12,6 +12,10 @@
 
     `pstrobj_t` represents a dynamically typed object which can be saved to and
     loaded from various formats. The whole object is kept in memory.
+
+    Loading, saving, cloning, comparing and merging walk the tree recursively
+    and refuse trees nested deeper than `PSTROBJ_MAX_DEPTH` levels (ERANGE, or
+    EOBJECT for a document that fails to load). `pstrobj_free` has no limit.
 */
 
 #ifndef PSTR_INLINE
@@ -28,6 +32,9 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** Deepest nesting of lists and dicts that loading and saving accept. */
+#define PSTROBJ_MAX_DEPTH 512
 
 /* Forward declarations */
 typedef struct allocator_t allocator_t;
@@ -134,6 +141,9 @@ PSTR_API int pstrobj_to_buffer(
     bool becomes the element's text content; `null` becomes an empty
     element. This is the same convention most JSON&lt;-&gt;XML converters
     use, and is reversed exactly by `pstrobj_load_xml`.
+
+    JSON has no infinity or NaN, so saving one gives EDOM.
+    Errors: EINVAL, ENOSYS (unknown format), EDOM, ERANGE (too deep), EIO.
 */
 PSTR_API int pstrobj_to_stream(
     pstrobj_t *obj, const char *format, pf_stream_t *stream
@@ -298,9 +308,18 @@ PSTR_INLINE int pstrobj_dict_free(
     return obj ? PSTROBJ_OK : PSTROBJ_EINVAL;
 }
 
+/* Internal, for the format loaders: never throw. */
+
 /* Forcefully sets the string or key by dereferencing `str`. */
 void pstrobj__set_string(pstrobj_t *obj, pstring_t *str);
 void pstrobj__set_key(pstrobj_t *obj, pstring_t *key);
+
+/* Allocates an object without throwing on failure. */
+pstrobj_t *pstrobj__new(allocator_t *allocator);
+
+/* Appends the detached `item` to a list or dict.
+   Errors: EINVAL (no key for a dict), EEXIST, EOBJECT. */
+int pstrobj__append(pstrobj_t *container, pstrobj_t *item);
 
 #ifdef __cplusplus
 }
