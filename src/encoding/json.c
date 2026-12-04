@@ -7,7 +7,8 @@
 
 #include "common.h"
 
-static inline int is_json_esc(char c) {
+/* Bytes from 0x80 up are UTF-8 and are not escaped. */
+static inline int is_json_esc(unsigned char c) {
     return c < 0x20 || c == '/' || c == '\\' || c == '"';
 }
 
@@ -27,8 +28,9 @@ int pstrenc_json(pstring_t *dst, const pstring_t *src) {
         if (pstrreserve(dst, i + 6))
             return PSTRTHROW_ENOMEM;
 
+        unsigned char c = (unsigned char)*curr;
         char *out = pstrend(dst);
-        if (is_json_esc(*curr))
+        if (is_json_esc(c))
             out[i++] = '\\';
 
         switch (*curr) {
@@ -40,10 +42,10 @@ int pstrenc_json(pstring_t *dst, const pstring_t *src) {
         case '\t': out[i] = 't'; break;
             /* clang-format on */
         default:
-            if (*curr < 0x20) {
+            if (c < 0x20) {
                 memcpy(&out[i], "u00", 3);
-                out[i + 3] = hexdigits[(*curr >> 4) & 0xF];
-                out[i + 4] = hexdigits[(*curr) & 0xF];
+                out[i + 3] = hexdigits[c >> 4];
+                out[i + 4] = hexdigits[c & 0xF];
                 i += 4;
             } else {
                 out[i] = *curr;

@@ -199,7 +199,8 @@ int test_encoding_json(int seed, int rep) {
     TEST_ENCODING(pstrenc_json, "\"\"", "\\\"\\\"");
     TEST_ENCODING(pstrenc_json, "\\\\", "\\\\\\\\");
     TEST_ENCODING(pstrenc_json, "/\b\f\n\r\t", "\\/\\b\\f\\n\\r\\t");
-    TEST_ENCODING(pstrenc_json, "\"caf\351\"", "\\\"caf\\u00E9\\\"");
+    TEST_ENCODING(pstrenc_json, "\"caf\303\251\"", "\\\"caf\303\251\\\"");
+    TEST_ENCODING(pstrenc_json, "\001\037", "\\u0001\\u001F");
     TEST_ENCODING(
         pstrenc_json, "{\"key\":\"value\"}", "{\\\"key\\\":\\\"value\\\"}"
     );
