@@ -21,6 +21,7 @@ install_headers(
     'include/pstring/pattern.h',
     'include/pstring/pstring.h',
     'include/pstring/search.h',
+    'include/pstring/serde.h',
     'include/pstring/transform.h',
     'include/pstring/wordexp.h',
     subdir: 'pstring',

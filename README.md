@@ -64,6 +64,7 @@ Reference documentation for each module (manual pages are in `docs/manual`):
 - [Encoding and decoding](./docs/reference/pstring-encoding.md)
 - [Streams and file I/O](./docs/reference/pstring-io.md)
 - [Dynamic objects](./docs/reference/pstring-object.md)
+- [Serialization of C values](./docs/reference/pstring-serde.md)
 - [Arithmetic expansion](./docs/reference/pstring-eval.md)
 - [Filename globbing](./docs/reference/pstring-glob.md)
 - [Word expansion](./docs/reference/pstring-wordexp.md)

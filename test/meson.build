@@ -44,6 +44,7 @@ tests = executable(
         'object.c',
         'pattern.c',
         'pstring.c',
+        'serde.c',
         'wordexp.c',
     ),
     c_args: test_args,

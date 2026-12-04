@@ -27,7 +27,7 @@ cc main.c $(pkg-config --cflags --libs pstring)
 
 `#include <pstring/pstring.h>` brings in every module, or include only what
 you use: `core`, `search`, `transform`, `format`, `encoding`, `io`,
-`object`, `eval`, `glob`, `wordexp`, `pattern`.
+`object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`.
 
 ## The string model
 
@@ -131,7 +131,8 @@ pstrfree(&s);
       integers
     - `%!enc` encodes the next conversion, e.g. `"%!html%P"`, or
       `"%!*%s"` with the encoding name as an argument
-  - `%?` is documented but not implemented: it returns `ENOSYS`.
+  - `%J` saves a value as compact JSON: pass a `pserde_fn` and a pointer
+    to the value (see `<pstring/serde.h>`).
   - `pstrprintf` and `pstrerrorf` write to stdout and stderr.
 - **Encode or decode** (appends to `dst`):
   - by function: `pstrenc_<name>(dst, src)` and `pstrdec_<name>(dst, src)`
@@ -170,6 +171,24 @@ pf_stream_close(&st);                    /* required: frees the stream, not s */
 - **Query** it with `pstrobj_query`, `pstrobj_dict_get(s)` and
   `pstrobj_expect_*`/`pstrobj_get_*`.
 - **Write** it back with `pstrobj_to_buffer` or `pstrobj_to_stream`.
+
+### Serializing structs (`<pstring/serde.h>`)
+
+- Write one `pserde_fn` per struct; the same callback saves, loads and
+  releases it. Chain field functions with `||`:
+  `return pserde_pstring(s, "host", &v->host) || pserde_int(s, "port",
+  &v->port);`
+- Run it with `pserde_save`/`pserde_load(format, stream, fn, &value)`
+  (`"json"`, `"xml"`), or `pserde_save_obj`/`pserde_load_obj` for a
+  `pstrobj_t` tree. Free what loading allocated with
+  `pserde_release(fn, &value, alloc)`.
+- Set defaults before loading: absent keys keep their values. Unknown keys
+  are errors; take them with `pserde_skip` or keep them with `pserde_rest`.
+- On failure, `pserde_last_error()` gives the first message with its JSON
+  Pointer. For options (`indent`, `allow_unknown`, ...) use `pserde_init`,
+  `pserde_run` and `pserde_free`.
+- Arrays loaded by `pserde_array` must start NULL or come from the
+  allocator; never point them at a static array.
 
 ### Pattern matching (`<pstring/pattern.h>`)
 

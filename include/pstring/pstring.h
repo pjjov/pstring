@@ -17,6 +17,7 @@
 #include <pstring/object.h>
 #include <pstring/pattern.h>
 #include <pstring/search.h>
+#include <pstring/serde.h>
 #include <pstring/transform.h>
 #include <pstring/wordexp.h>
 

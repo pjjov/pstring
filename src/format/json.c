@@ -22,10 +22,14 @@
 #include <pstring/io.h>
 #include <pstring/object.h>
 #include <pstring/pstring.h>
+#include <pstring/serde.h>
 
+#include <allocator.h>
+#include <allocator_std.h>
 #include <cpolyfill/io.h>
 
 #include "../stream.h"
+#include "backend.h"
 #include "number.h"
 
 #include <string.h>
@@ -34,21 +38,18 @@
 #define JSON_EOF 0
 
 /* ==================================================================
-   reader
+   lexer
 
-   Tokens are copied out of the read buffer into `currValue` and
-   `prevValue`, so they may be of any length and stay valid while the
-   buffer is refilled. `curr` is one token of lookahead.
+   The text of a token is copied out of the read buffer, so it may be of
+   any length and stays valid while the buffer is refilled.
    ================================================================== */
 
 struct json_reader {
     pf_stream_t *stream;
     size_t start;
     size_t end;
+    size_t line; /* newlines skipped so far */
     int eof;
-    int failed;
-    int prev, curr;
-    pstring_t prevValue, currValue;
     char buf[JSON_BUFFER_SIZE];
 };
 
@@ -154,8 +155,11 @@ static int json_read_keyword(
 static int json_read_token(struct json_reader *json, pstring_t *out) {
     int c;
 
-    while ((c = json_peek(json)) == ' ' || c == '\n' || c == '\r' || c == '\t')
+    while ((c = json_peek(json)) == ' ' || c == '\n' || c == '\r'
+           || c == '\t') {
+        json->line += c == '\n';
         json->start++;
+    }
 
     switch (c) {
     case -1:
@@ -184,204 +188,211 @@ static int json_read_token(struct json_reader *json, pstring_t *out) {
     }
 }
 
-static void json_advance(struct json_reader *json) {
-    pstring_t spare = json->prevValue;
+/* ==================================================================
+   format state
+   ================================================================== */
 
-    json->prev = json->curr;
-    json->prevValue = json->currValue;
-    json->currValue = spare;
-    pstrclear(&json->currValue);
+/* What the reader expects next. */
+enum json_expect {
+    EXPECT_VALUE,      /* the root, after ':' or after ',' in a list */
+    EXPECT_FIRST_KEY,  /* after '{': a key or '}' */
+    EXPECT_KEY,        /* after ',' in a dict */
+    EXPECT_FIRST_ITEM, /* after '[': a value or ']' */
+    EXPECT_AFTER,      /* after a value: ',', the closer or the end */
+    EXPECT_DONE,
+};
 
-    json->curr = json_read_token(json, &json->currValue);
-    if (json->curr < 0)
-        json->failed = PSTRING_TRUE;
-}
+struct json_state {
+    /* reader */
+    struct json_reader rd;
+    int expect;
+    pstring_t raw;    /* text of the current token, still escaped */
+    pstring_t text;   /* decoded string value */
+    pstring_t closer; /* '}' or ']' for each open container */
 
-static int json_match(struct json_reader *json, int kind) {
-    if (json->failed || json->curr != kind)
-        return PSTRING_FALSE;
+    /* writer */
+    int indent;
+    int depth;
+    int first;    /* nothing written yet in the current container */
+    int afterKey; /* a key was written, its value comes next */
+};
 
-    json_advance(json);
-    return PSTRING_TRUE;
-}
+static int json_open(pserde_t *s) {
+    struct json_state *j = allocate(&standard_allocator, sizeof(*j));
 
-static int json_expect(struct json_reader *json, int kind) {
-    if (!json_match(json, kind))
-        json->failed = PSTRING_TRUE;
-    return !json->failed;
-}
-
-/* Decodes the previous string token into `dst`, owned by `obj`. */
-static int json_take_string(
-    struct json_reader *json, pstrobj_t *obj, pstring_t *dst
-) {
-    pstring_t *raw = &json->prevValue;
-
-    if (pstralloc(dst, pstrlen(raw), obj->allocator))
+    if (!j)
         return PSTRING_ENOMEM;
 
-    if (pstrlen(raw) > 0 && pstrdec_json(dst, raw)) {
-        pstrfree(dst);
-        return PSTRING_EINVAL;
+    memset(j, 0, sizeof(*j));
+    j->rd.stream = s->stream;
+    j->indent = s->indent > 0 ? s->indent : 0;
+    j->expect = EXPECT_VALUE;
+    s->format_data = j;
+    return PSTRING_OK;
+}
+
+static void json_close(pserde_t *s) {
+    struct json_state *j = s->format_data;
+
+    if (j) {
+        pstrfree(&j->raw);
+        pstrfree(&j->text);
+        pstrfree(&j->closer);
+        deallocate(&standard_allocator, j, sizeof(*j));
+        s->format_data = NULL;
     }
+}
+
+/* ==================================================================
+   reader
+   ================================================================== */
+
+/* Decodes the raw text of the current string token into `out`. */
+static int json_decode(struct json_state *j, pstring_t *out) {
+    pstrclear(out);
+
+    if (pstrlen(&j->raw) > 0 && pstrdec_json(out, &j->raw))
+        return PSTRING_EOBJECT;
 
     return PSTRING_OK;
 }
 
-static int json_read_value(struct json_reader *json, pstrobj_t *out, int depth);
-
-static int json_read_item(
-    struct json_reader *json, pstrobj_t *out, int depth, int keyed
-) {
-    pstrobj_t *child;
-    pstring_t key;
+static int json_scalar(struct json_state *j, int kind, pserde_scan_t *t) {
     int rc;
 
-    if (!(child = pstrobj__new(out->allocator)))
-        return PSTRING_ENOMEM;
-
-    if (keyed) {
-        if (!json_expect(json, '"')) {
-            pstrobj_free(child);
-            return PSTRING_EINVAL;
-        }
-
-        if ((rc = json_take_string(json, child, &key))) {
-            pstrobj_free(child);
-            return rc;
-        }
-
-        pstrobj__set_key(child, &key);
-
-        if (!json_expect(json, ':')) {
-            pstrobj_free(child);
-            return PSTRING_EINVAL;
-        }
-    }
-
-    if ((rc = json_read_value(json, child, depth))
-        || (rc = pstrobj__append(out, child))) {
-        pstrobj_free(child);
-        return rc;
-    }
-
-    return PSTRING_OK;
-}
-
-static int json_read_container(
-    struct json_reader *json, pstrobj_t *out, int depth, char close
-) {
-    int keyed = close == '}';
-    int rc;
-
-    if (depth > PSTROBJ_MAX_DEPTH)
-        return PSTRING_ERANGE;
-
-    if (keyed)
-        pstrobj_set_dict(out);
-    else
-        pstrobj_set_list(out);
-
-    if (json_match(json, close))
-        return PSTRING_OK;
-
-    do {
-        if ((rc = json_read_item(json, out, depth, keyed)))
-            return rc;
-    } while (json_match(json, ','));
-
-    return json_expect(json, close) ? PSTRING_OK : PSTRING_EINVAL;
-}
-
-static int json_read_value(
-    struct json_reader *json, pstrobj_t *out, int depth
-) {
-    pstring_t text;
-    int rc;
-
-    json_advance(json);
-
-    if (json->failed)
-        return PSTRING_EINVAL;
-
-    switch (json->prev) {
-    case '{':
-        return json_read_container(json, out, depth + 1, '}');
-    case '[':
-        return json_read_container(json, out, depth + 1, ']');
+    switch (kind) {
     case '"':
-        if ((rc = json_take_string(json, out, &text)))
+        if ((rc = json_decode(j, &j->text)))
             return rc;
-        pstrobj__set_string(out, &text);
-        return PSTRING_OK;
+        return pstrobj_wrap_pstring(t->scalar, &j->text);
     case 't':
     case 'f':
-        return pstrobj_set_bool(out, json->prev == 't');
+        return pstrobj_set_bool(t->scalar, kind == 't');
     case 'n':
-        return pstrobj_set_null(out);
+        return pstrobj_set_null(t->scalar);
     case 'd':
-        return pstr__parse_number(
-            out, pstrbuf(&json->prevValue), pstrlen(&json->prevValue)
-        );
+        rc = pstr__parse_number(t->scalar, pstrbuf(&j->raw), pstrlen(&j->raw));
+        return rc == PSTRING_EINVAL ? PSTRING_EOBJECT : rc;
     default:
-        return PSTRING_EINVAL;
+        return PSTRING_EOBJECT;
     }
 }
 
-pstrobj_t *pstrobj_load_json(pf_stream_t *stream, allocator_t *allocator) {
-    if (!stream)
-        return PSTRTHROW_NULL(PSTRING_EINVAL);
+static char json_top(struct json_state *j) {
+    size_t n = pstrlen(&j->closer);
+    return n > 0 ? pstrget(&j->closer, n - 1) : '\0';
+}
 
-    struct json_reader json;
-    memset(&json, 0, sizeof(json));
-    json.stream = stream;
+static int json_close_container(struct json_state *j, pserde_scan_t *t) {
+    pstr__setlen(&j->closer, pstrlen(&j->closer) - 1);
+    j->expect = EXPECT_AFTER;
+    t->token = PSERDE_TOKEN_CLOSE;
+    return PSTRING_OK;
+}
 
-    pstrobj_t *obj = pstrobj__new(allocator);
-    if (!obj)
-        return PSTRTHROW_NULL(PSTRING_ENOMEM);
+static int json_value(struct json_state *j, int kind, pserde_scan_t *t) {
+    if (kind == '{' || kind == '[') {
+        if (pstrcatc(&j->closer, kind == '{' ? '}' : ']'))
+            return PSTRING_ENOMEM;
 
-    json_advance(&json);
-    int rc = json_read_value(&json, obj, 0);
-
-    /* Anything but the end of input after the value is an error. */
-    if (!rc && (json.failed || json.curr != JSON_EOF))
-        rc = PSTRING_EINVAL;
-
-    pstrfree(&json.prevValue);
-    pstrfree(&json.currValue);
-
-    if (rc) {
-        pstrobj_free(obj);
-        return PSTRTHROW_NULL(rc == PSTRING_ENOMEM ? rc : PSTRING_EOBJECT);
+        j->expect = kind == '{' ? EXPECT_FIRST_KEY : EXPECT_FIRST_ITEM;
+        t->token = kind == '{' ? PSERDE_TOKEN_BEGIN_DICT
+                               : PSERDE_TOKEN_BEGIN_LIST;
+        return PSTRING_OK;
     }
 
-    return obj;
+    j->expect = EXPECT_AFTER;
+    t->token = PSERDE_TOKEN_SCALAR;
+    return json_scalar(j, kind, t);
+}
+
+static int json_scan(struct json_state *j, pserde_scan_t *t) {
+    int kind, rc;
+
+    for (;;) {
+        if (j->expect == EXPECT_DONE) {
+            t->token = PSERDE_TOKEN_END;
+            return PSTRING_OK;
+        }
+
+        pstrclear(&j->raw);
+        kind = json_read_token(&j->rd, &j->raw);
+
+        if (kind == PSTRING_ENOMEM)
+            return kind;
+        if (kind < 0)
+            return PSTRING_EOBJECT;
+
+        switch (j->expect) {
+        case EXPECT_FIRST_ITEM:
+            if (kind == ']')
+                return json_close_container(j, t);
+            /* fallthrough */
+        case EXPECT_VALUE:
+            if (kind == JSON_EOF || kind == ']' || kind == '}' || kind == ','
+                || kind == ':')
+                return PSTRING_EOBJECT;
+            return json_value(j, kind, t);
+
+        case EXPECT_FIRST_KEY:
+            if (kind == '}')
+                return json_close_container(j, t);
+            /* fallthrough */
+        case EXPECT_KEY:
+            if (kind != '"')
+                return PSTRING_EOBJECT;
+            if ((rc = json_decode(j, t->key)))
+                return rc;
+
+            pstrclear(&j->raw);
+            if (json_read_token(&j->rd, &j->raw) != ':')
+                return PSTRING_EOBJECT;
+
+            j->expect = EXPECT_VALUE;
+            t->token = PSERDE_TOKEN_KEY;
+            return PSTRING_OK;
+
+        case EXPECT_AFTER:
+            if (json_top(j) == '\0') {
+                if (kind != JSON_EOF)
+                    return PSTRING_EOBJECT;
+                j->expect = EXPECT_DONE;
+                continue;
+            }
+
+            if (kind == json_top(j))
+                return json_close_container(j, t);
+            if (kind != ',')
+                return PSTRING_EOBJECT;
+
+            j->expect = json_top(j) == '}' ? EXPECT_KEY : EXPECT_VALUE;
+            continue;
+
+        default:
+            return PSTRING_EOBJECT;
+        }
+    }
 }
 
 /* ==================================================================
    writer
    ================================================================== */
 
-struct json_writer {
-    pf_stream_t *stream;
-    int indent;
-};
-
-static int json_newline(struct json_writer *w, int depth) {
+static int json_newline(struct json_state *j, pf_stream_t *s, int depth) {
     static const char spaces[] = "                                ";
-    size_t count = (size_t)w->indent * (size_t)depth;
+    size_t count = (size_t)j->indent * (size_t)depth;
     int rc;
 
-    if (w->indent <= 0)
+    if (j->indent <= 0)
         return PSTRING_OK;
 
-    if ((rc = pf_stream_putc(w->stream, '\n')))
+    if ((rc = pf_stream_putc(s, '\n')))
         return rc;
 
     while (count > 0) {
         size_t n = count < sizeof(spaces) - 1 ? count : sizeof(spaces) - 1;
 
-        if ((rc = pf_stream_write_all(w->stream, spaces, n)))
+        if ((rc = pf_stream_write_all(s, spaces, n)))
             return rc;
         count -= n;
     }
@@ -389,74 +400,187 @@ static int json_newline(struct json_writer *w, int depth) {
     return PSTRING_OK;
 }
 
+/* Writes `str` quoted. Bytes from 0x80 up are UTF-8 and written as is. */
 static int json_write_string(pf_stream_t *s, const pstring_t *str) {
-    if (pstrlen(str) == 0)
-        return pf_stream_puts(s, "\"\"");
-    return pstrfprintf(s, "\"%!json%P\"", str);
+    static const char hex[] = "0123456789ABCDEF";
+    const char *p = pstrbuf(str);
+    size_t len = pstrlen(str), run = 0;
+    int rc;
+
+    if ((rc = pf_stream_putc(s, '"')))
+        return rc;
+
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)p[i];
+        char esc[6] = { '\\', 0 };
+        size_t n = 2;
+
+        switch (c) {
+            /* clang-format off */
+        case '"': case '\\': case '/': esc[1] = (char)c; break;
+        case '\b': esc[1] = 'b'; break;
+        case '\f': esc[1] = 'f'; break;
+        case '\n': esc[1] = 'n'; break;
+        case '\r': esc[1] = 'r'; break;
+        case '\t': esc[1] = 't'; break;
+            /* clang-format on */
+        default:
+            if (c >= 0x20)
+                continue;
+            memcpy(esc + 1, "u00", 3);
+            esc[4] = hex[c >> 4];
+            esc[5] = hex[c & 0xF];
+            n = 6;
+            break;
+        }
+
+        if ((rc = pf_stream_write_all(s, p + run, i - run))
+            || (rc = pf_stream_write_all(s, esc, n)))
+            return rc;
+        run = i + 1;
+    }
+
+    if ((rc = pf_stream_write_all(s, p + run, len - run)))
+        return rc;
+
+    return pf_stream_putc(s, '"');
 }
 
-static int json_write(struct json_writer *w, const pstrobj_t *o, int depth) {
-    pf_stream_t *s = w->stream;
-    char buf[32];
+/* Separates a list item or the root from what comes before it. */
+static int json_before_value(struct json_state *j, pf_stream_t *s) {
     int rc;
+
+    if (j->afterKey) {
+        j->afterKey = PSTRING_FALSE;
+        return PSTRING_OK;
+    }
+
+    if (j->depth == 0)
+        return PSTRING_OK;
+
+    if (!j->first && (rc = pf_stream_putc(s, ',')))
+        return rc;
+
+    j->first = PSTRING_FALSE;
+    return json_newline(j, s, j->depth);
+}
+
+static int json_begin(pserde_t *s, int kind) {
+    struct json_state *j = s->format_data;
+    int rc;
+
+    if ((rc = json_before_value(j, s->stream))
+        || (rc = pf_stream_putc(s->stream, kind == PSTROBJ_DICT ? '{' : '[')))
+        return rc;
+
+    j->depth++;
+    j->first = PSTRING_TRUE;
+    return PSTRING_OK;
+}
+
+static int json_end(pserde_t *s, int kind) {
+    struct json_state *j = s->format_data;
+    int rc;
+
+    j->depth--;
+
+    if (!j->first && (rc = json_newline(j, s->stream, j->depth)))
+        return rc;
+
+    j->first = PSTRING_FALSE;
+    return pf_stream_putc(s->stream, kind == PSTROBJ_DICT ? '}' : ']');
+}
+
+static int json_key(pserde_t *s, const pstring_t *key) {
+    struct json_state *j = s->format_data;
+    int rc;
+
+    if ((!j->first && (rc = pf_stream_putc(s->stream, ',')))
+        || (rc = json_newline(j, s->stream, j->depth))
+        || (rc = json_write_string(s->stream, key))
+        || (rc = pf_stream_putc(s->stream, ':'))
+        || (j->indent > 0 && (rc = pf_stream_putc(s->stream, ' '))))
+        return rc;
+
+    j->first = PSTRING_FALSE;
+    j->afterKey = PSTRING_TRUE;
+    return PSTRING_OK;
+}
+
+static int json_scalar_write(pserde_t *s, const pstrobj_t *o) {
+    struct json_state *j = s->format_data;
+    pf_stream_t *st = s->stream;
+    char buf[32];
+    int len = 0, rc;
+
+    if (o->type == PSTROBJ_DOUBLE
+        && (len = pstr__format_double(buf, sizeof(buf), o->as.double_)) < 0)
+        return len;
+    if (o->type == PSTROBJ_POINTER || o->type < PSTROBJ_NULL
+        || o->type > PSTROBJ_POINTER)
+        return PSTRING_EINVAL;
+
+    if ((rc = json_before_value(j, st)))
+        return rc;
 
     switch (o->type) {
     case PSTROBJ_NULL:
-        return pf_stream_puts(s, "null");
+        return pf_stream_puts(st, "null");
     case PSTROBJ_BOOL:
-        return pf_stream_puts(s, o->as.bool_ ? "true" : "false");
+        return pf_stream_puts(st, o->as.bool_ ? "true" : "false");
     case PSTROBJ_LONG:
-        return pstr__stream_printf(s, "%lld", (long long)o->as.long_);
+        return pstr__stream_printf(st, "%lld", (long long)o->as.long_);
     case PSTROBJ_DOUBLE:
-        if ((rc = pstr__format_double(buf, sizeof(buf), o->as.double_)) < 0)
-            return rc;
-        return pf_stream_write_all(s, buf, (size_t)rc);
+        return pf_stream_write_all(st, buf, (size_t)len);
     case PSTROBJ_STRING:
-        return json_write_string(s, o->as.string);
-    case PSTROBJ_LIST:
-    case PSTROBJ_DICT:
-        break;
+        return json_write_string(st, o->as.string);
     default:
         return PSTRING_EINVAL;
     }
+}
 
-    if (depth >= PSTROBJ_MAX_DEPTH)
-        return PSTRING_ERANGE;
+static int json_read(pserde_t *s, pserde_scan_t *t) {
+    struct json_state *j = s->format_data;
+    int rc = json_scan(j, t);
 
-    int isDict = o->type == PSTROBJ_DICT;
+    if (rc == PSTRING_EOBJECT)
+        pserde_fail(s, rc, "syntax error at line %zu", j->rd.line + 1);
+    return rc;
+}
 
-    if ((rc = pf_stream_putc(s, isDict ? '{' : '[')))
-        return rc;
+const pserde_format_t pserde__json = {
+    .name = "json",
+    .open = json_open,
+    .close = json_close,
+    .begin = json_begin,
+    .end = json_end,
+    .key = json_key,
+    .scalar = json_scalar_write,
+    .read = json_read,
+};
 
-    for (const pstrobj_t *child = o->child; child; child = child->next) {
-        if (child != o->child && (rc = pf_stream_putc(s, ',')))
-            return rc;
-        if ((rc = json_newline(w, depth + 1)))
-            return rc;
+/* ==================================================================
+   pstrobj
+   ================================================================== */
 
-        if (isDict) {
-            if ((rc = json_write_string(s, child->key))
-                || (rc = pf_stream_putc(s, ':'))
-                || (w->indent > 0 && (rc = pf_stream_putc(s, ' '))))
-                return rc;
-        }
+pstrobj_t *pstrobj_load_json(pf_stream_t *stream, allocator_t *allocator) {
+    if (!stream)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
 
-        if ((rc = json_write(w, child, depth + 1)))
-            return rc;
-    }
+    int rc = PSTRING_OK;
+    pstrobj_t *obj = pserde__load_tree(&pserde__json, stream, allocator, &rc);
 
-    if (o->child && (rc = json_newline(w, depth)))
-        return rc;
+    if (!obj)
+        return PSTRTHROW_NULL(rc == PSTRING_ENOMEM ? rc : PSTRING_EOBJECT);
 
-    return pf_stream_putc(s, isDict ? '}' : ']');
+    return obj;
 }
 
 int pstrobj_save_json_pretty(pstrobj_t *obj, pf_stream_t *stream, int indent) {
     if (!obj || !stream || indent < 0)
         return PSTRTHROW_EINVAL;
 
-    struct json_writer w = { stream, indent };
-    int rc = json_write(&w, obj, 0);
+    int rc = pserde__save_tree(obj, &pserde__json, stream, indent);
     return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
 }
 

@@ -455,6 +455,10 @@ void pstrobj__clear_key(pstrobj_t *obj);
 /* Allocates an object without throwing on failure. */
 pstrobj_t *pstrobj__new(allocator_t *allocator);
 
+/* Replaces the value of `obj` with a copy of the value of `src`.
+   Errors: ENOMEM, ERANGE. */
+int pstrobj__assign(pstrobj_t *dst, const pstrobj_t *src);
+
 /* Appends the detached `item` to a list or dict.
    Errors: EINVAL (no key for a dict), EEXIST, EOBJECT. */
 int pstrobj__append(pstrobj_t *container, pstrobj_t *item);

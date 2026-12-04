@@ -12,10 +12,10 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 
 | Path | Contents |
 | ---- | -------- |
-| `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `format`, `encoding`, `io`, `object`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all. |
+| `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `format`, `encoding`, `io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all. |
 | `include/pstring/pattern/*.h` | Header-only regex adapters (`posix`, `pcre2`, `onig`). The library never links these engines. |
 | `src/*.c` | One file per module, plus `global.c` (exceptions) and `simd.c` (SSE2/AVX2 paths). |
-| `src/encoding/`, `src/format/` | Encoders and decoders, and the JSON/XML serializers. |
+| `src/encoding/`, `src/format/` | Encoders and decoders, and the JSON/XML formats (`backend.h` declares them for `serde.c` and `object.c`). |
 | `src/array.h`, `src/stream.h` | Private helpers, never installed (see "cpolyfill" below). |
 | `test/*.c` | One test file per module; `test/main.c` registers the suites. |
 | `docs/reference/*.md`, `docs/manual/*.3` | Generated from the header doc comments by `nanodoc`. |
@@ -61,8 +61,8 @@ A change is done when the default build compiles without new warnings and
   - A suffix names the argument kind: `s` C string plus length (0 =
     `strlen`), `c` one char, `b` buffer, `p` pattern. Examples: `pstrcat`,
     `pstrcats`, `pstrcatc`, `pstrcatb`, `pstrsplitp`.
-  - Module prefixes are `pstrenc_`/`pstrdec_`, `pstrobj_`, `pstrexpr_` and
-    `pstrglob_`.
+  - Module prefixes are `pstrenc_`/`pstrdec_`, `pstrobj_`, `pserde_`,
+    `pstrexpr_` and `pstrglob_`.
   - Internal symbols use a double underscore (`pstr__setlen`,
     `PSTR__ARRAY_*`). File-local helpers are `static`.
 - **Declarations** in public headers use `PSTR_API`, or `PSTR_INLINE` for
@@ -141,5 +141,6 @@ pstring depends on cpolyfill 2.x, a compiled library (not header-only):
   `chore: ...`. Mark breaking changes with `!` (`feat(dictionary)!: ...`).
 - The version lives in the root `meson.build` (`project(... version: ...)`).
   It is bumped in its own `chore: bump version to X.Y[.Z]` commit.
+- Exclude message bodies and co-author tags.
 - Commit only when asked. Do not commit build directories, `subprojects/*/`
   or `compile_commands.json` (see `.gitignore`).

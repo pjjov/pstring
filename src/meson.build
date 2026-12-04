@@ -38,6 +38,7 @@ src = encoding_src + format_src + files(
     'object.c',
     'pattern.c',
     'search.c',
+    'serde.c',
     'simd.c',
     'transform.c',
     'wordexp.c',

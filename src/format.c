@@ -9,9 +9,11 @@
 #include <pstring/encoding.h>
 #include <pstring/format.h>
 #include <pstring/io.h>
+#include <pstring/serde.h>
 
-#include <cpolyfill/io.h>
+#include "format/backend.h"
 #include "stream.h"
+#include <cpolyfill/io.h>
 #include <wchar.h>
 
 #include <limits.h>
@@ -255,12 +257,10 @@ static int format_next(pf_stream_t *dst, const char **esc, va_list args) {
         return pf_stream_write_all(dst, pstrbuf(arg), pstrlen(arg));
     }
 
-    case '?': {
-        /* todo: use new serialization */
-        return PSTRING_ENOSYS;
-        // int typeid = va_arg(args, int);
-        // void *arg = va_arg(args, void *);
-        // return pstream_serialize(dst, typeid, arg);
+    case 'J': {
+        pserde_fn fn = va_arg(args, pserde_fn);
+        void *value = va_arg(args, void *);
+        return pserde__save("json", dst, fn, value);
     }
 
     case '!': {

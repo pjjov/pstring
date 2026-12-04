@@ -22,6 +22,7 @@
 #include <pstring/io.h>
 #include <pstring/object.h>
 #include <pstring/search.h>
+#include <pstring/serde.h>
 #include <pstring/transform.h>
 
 #include <allocator.h>
@@ -33,6 +34,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "format/backend.h"
 
 #define PSTROBJ_BUFFER(x, NAME)                            \
     (&PF_CONTAINER_OF((x), struct pstrobj_str, obj)->NAME)
@@ -434,48 +437,32 @@ int pstrobj_to_buffer(pstrobj_t *obj, const char *format, pstring_t *source) {
     return res;
 }
 
-static struct {
-    const char *name;
-    pstrobj_load_fn *load;
-    pstrobj_save_fn *save;
-} formats[] = {
-    { "json", pstrobj_load_json, pstrobj_save_json },
-    { "xml", pstrobj_load_xml, pstrobj_save_xml },
-    { 0 },
-};
-
-static int find_format(const char *name) {
-    for (int i = 0; formats[i].name; i++)
-        if (0 == strcmp(name, formats[i].name))
-            return i;
-    return -1;
-}
-
 pstrobj_t *pstrobj_from_stream(
     const char *format, pf_stream_t *stream, allocator_t *allocator
 ) {
     if (!format || !stream)
         return PSTRTHROW_NULL(PSTRING_EINVAL);
 
-    int i = find_format(format);
+    const pserde_format_t *f = pserde_find_format(format);
 
-    if (i == -1)
+    if (!f)
         return PSTRTHROW_NULL(PSTRING_ENOSYS);
 
-    pstrobj_t *result = formats[i].load(stream, allocator);
-    return result ? result : PSTRTHROW_NULL(PSTRING_EOBJECT);
+    int rc = PSTRING_OK;
+    pstrobj_t *result = pserde__load_tree(f, stream, allocator, &rc);
+    return result ? result : PSTRTHROW_NULL(rc);
 }
 
 int pstrobj_to_stream(pstrobj_t *obj, const char *format, pf_stream_t *stream) {
     if (!format || !obj || !stream)
         return PSTRTHROW_EINVAL;
 
-    int i = find_format(format);
+    const pserde_format_t *f = pserde_find_format(format);
 
-    if (i == -1)
+    if (!f)
         return PSTRTHROW_ENOSYS;
 
-    int rc = formats[i].save(obj, stream);
+    int rc = pserde__save_tree(obj, f, stream, 0);
     return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
 }
 
@@ -1317,6 +1304,11 @@ static int copy_value(pstrobj_t *dst, const pstrobj_t *src, int depth) {
 
     dst->type = src->type;
     return PSTRING_OK;
+}
+
+int pstrobj__assign(pstrobj_t *dst, const pstrobj_t *src) {
+    reset_value(dst);
+    return copy_value(dst, src, 0);
 }
 
 pstrobj_t *pstrobj_clone(const pstrobj_t *obj, allocator_t *allocator) {

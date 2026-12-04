@@ -9,10 +9,12 @@
 #include <pstring/io.h>
 #include <pstring/object.h>
 #include <pstring/pstring.h>
+#include <pstring/serde.h>
 
 #include <cpolyfill/io.h>
 
 #include "../stream.h"
+#include "backend.h"
 #include "number.h"
 
 #include <string.h>
@@ -225,10 +227,7 @@ static int xml_write_element(
         : PSTRING_OK;
 }
 
-int pstrobj_save_xml_pretty(pstrobj_t *obj, pf_stream_t *stream, int indent) {
-    if (!obj || !stream || indent < 0)
-        return PSTRTHROW_EINVAL;
-
+static int xml_save(const pstrobj_t *obj, pf_stream_t *stream, int indent) {
     struct xml_writer w = { stream, indent };
     int rc = pf_stream_puts(
         stream, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
@@ -241,6 +240,14 @@ int pstrobj_save_xml_pretty(pstrobj_t *obj, pf_stream_t *stream, int indent) {
     if (!rc && indent > 0)
         rc = pf_stream_putc(stream, '\n');
 
+    return rc;
+}
+
+int pstrobj_save_xml_pretty(pstrobj_t *obj, pf_stream_t *stream, int indent) {
+    if (!obj || !stream || indent < 0)
+        return PSTRTHROW_EINVAL;
+
+    int rc = xml_save(obj, stream, indent);
     return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
 }
 
@@ -733,18 +740,19 @@ static pstrobj_t *xml_parse_element(
     return result;
 }
 
-pstrobj_t *pstrobj_load_xml(pf_stream_t *stream, allocator_t *allocator) {
-    if (!stream)
-        return PSTRTHROW_NULL(PSTRING_EINVAL);
-
+static int xml_load(
+    pf_stream_t *stream, allocator_t *allocator, pstrobj_t **out
+) {
     pstring_t buffer = { 0 };
     char chunk[4096];
     pf_ssize_t n;
 
+    *out = NULL;
+
     while ((n = pf_stream_read(stream, chunk, sizeof(chunk))) > 0) {
         if (pstrcats(&buffer, chunk, (size_t)n)) {
             pstrfree(&buffer);
-            return PSTRTHROW_NULL(PSTRING_ENOMEM);
+            return PSTRING_ENOMEM;
         }
     }
 
@@ -774,11 +782,27 @@ pstrobj_t *pstrobj_load_xml(pf_stream_t *stream, allocator_t *allocator) {
 
     if (x.error) {
         pstrobj_free(result);
-        return PSTRTHROW_NULL(
-            x.error == PSTRING_ENOMEM ? x.error : PSTRING_EOBJECT
-        );
+        return x.error == PSTRING_ENOMEM ? x.error : PSTRING_EOBJECT;
     }
 
     pstrobj__clear_key(result);
-    return result;
+    *out = result;
+    return PSTRING_OK;
 }
+
+pstrobj_t *pstrobj_load_xml(pf_stream_t *stream, allocator_t *allocator) {
+    if (!stream)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
+
+    pstrobj_t *result;
+    int rc = xml_load(stream, allocator, &result);
+
+    return rc ? PSTRTHROW_NULL(rc) : result;
+}
+
+const pserde_format_t pserde__xml = {
+    .name = "xml",
+    .flags = PSERDE_FORMAT_TEXT,
+    .load = xml_load,
+    .save = xml_save,
+};
