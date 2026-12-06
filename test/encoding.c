@@ -188,6 +188,30 @@ int test_encoding_utf8(int seed, int rep) {
     TEST_DEC_UTF8("\U0010FFFF", 0x0010FFFF);
     TEST_DEC_UTF8("\U00010345", 0x00010345);
 
+    /* surrogates and values above U+10FFFF are not valid */
+    TEST_ENC_UTF8(0xD7FF, "\xED\x9F\xBF");
+    TEST_ENC_UTF8(0xD800, "\xEF\xBF\xBD");
+    TEST_ENC_UTF8(0xDFFF, "\xEF\xBF\xBD");
+    TEST_ENC_UTF8(0xE000, "\xEE\x80\x80");
+    TEST_ENC_UTF8(0x110000, "\xEF\xBF\xBD");
+    TEST_ENC_UTF8(0xFFFFFFFF, "\xEF\xBF\xBD");
+    TEST_DEC_UTF8("\xED\x9F\xBF", 0xD7FF);
+    TEST_DEC_UTF8("\xED\xA0\x80", 0xFFFD);
+    TEST_DEC_UTF8("\xED\xBF\xBF", 0xFFFD);
+    TEST_DEC_UTF8("\xEE\x80\x80", 0xE000);
+    TEST_DEC_UTF8("\xF4\x90\x80\x80", 0xFFFD);
+
+    /* an invalid codepoint doesn't affect the ones around it */
+    uint32_t mixed[3] = { 'a', 0x110000, 'b' };
+    pstr__setlen(&dst, 0);
+    PF_ASSERT_ALWAYS_EQ(pstrenc_utf8(&dst, mixed, 3), 0);
+    PF_ASSERT_ALWAYS(pstrequals(
+        &dst,
+        "a\xEF\xBF\xBD"
+        "b",
+        0
+    ));
+
     pstrfree(&dst);
     return 0;
 }

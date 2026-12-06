@@ -30,6 +30,10 @@ char *pstr_write_utf8(char *out, uint32_t c) {
     return out;
 }
 
+static int utf8_valid(uint32_t c) {
+    return c <= 0x10FFFF && !(c >= 0xD800 && c <= 0xDFFF);
+}
+
 int pstrenc_utf8(pstring_t *dst, const uint32_t *src, size_t length) {
     if (!dst || !src)
         return PSTRTHROW_EINVAL;
@@ -39,7 +43,7 @@ int pstrenc_utf8(pstring_t *dst, const uint32_t *src, size_t length) {
 
     char *out = pstrend(dst);
     for (size_t i = 0; i < length; i++)
-        out = pstr_write_utf8(out, src[i]);
+        out = pstr_write_utf8(out, utf8_valid(src[i]) ? src[i] : 0xFFFD);
 
     pstr__setlen(dst, out - pstrbuf(dst));
     return PSTRING_OK;
@@ -91,8 +95,8 @@ const char *pstr_read_utf8(const char *chr, const char *end, uint32_t *out) {
         left--;
     }
 
-    /* overlong encoding */
-    if (code < min || left > 0)
+    /* overlong, truncated, or not a Unicode scalar value */
+    if (code < min || left > 0 || !utf8_valid(code))
         code = 0xFFFD;
 
     if (out)

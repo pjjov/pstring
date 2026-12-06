@@ -131,6 +131,10 @@ PSTR_API int pstrdec_cstring(pstring_t *dst, const pstring_t *src);
     of the buffer `dst`, which will be changed by the function to the number of
     codepoints decoded.
 
+    Invalid input is replaced with the replacement character `U+FFFD`: when
+    encoding, codepoints in the surrogate range (`0xD800`-`0xDFFF`) or above
+    `0x10FFFF`, and when decoding, byte sequences that are not valid UTF-8.
+
     Errors: EINVAL, ENOMEM, EENCODE, EDECODE.
 */
 PSTR_API int pstrenc_utf8(pstring_t *dst, const uint32_t *src, size_t length);
@@ -184,6 +188,7 @@ PSTR_INLINE int pstrdec_html(pstring_t *dst, const pstring_t *src) {
 
 /** Reads a UTF-8 character and stores it in `out` if it's not `NULL`.
     Returns a pointer to the first byte after the read character.
+    A sequence that is not valid UTF-8 is read as `U+FFFD`.
 */
 PSTR_API const char *pstr_read_utf8(
     const char *chr, const char *end, uint32_t *out
@@ -191,7 +196,8 @@ PSTR_API const char *pstr_read_utf8(
 
 /** Writes a UTF-8 character and stores it in `out`, returning the
     end of the written byte sequence. The output buffer should
-    be big enough to store at least 4 bytes.
+    be big enough to store at least 4 bytes. Returns `NULL` without
+    writing anything if `c` is above `0x10FFFF`.
 */
 PSTR_API char *pstr_write_utf8(char *out, uint32_t c);
 
