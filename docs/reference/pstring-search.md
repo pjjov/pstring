@@ -1,5 +1,11 @@
 # Search functions for pstrings.
 
+Functions in this module operate on bytes. Searching for UTF-8 substrings
+works as expected, but a character outside of ASCII consists of multiple
+bytes, so it can't be searched for as a single character and it is treated
+as separate bytes inside of character sets. To go through the characters
+of a UTF-8 string, see `pstrnextcode`.
+
 - [`pstrchr`](#pstrchr) — Searches for character `ch` from the start of `str`, returning it's address if found and `NULL` otherwise.
 - [`pstrpbrk`](#pstrpbrk) — Searches for a character in `str` that is also found in `set`, returning it's address if found and `NULL` otherwise.
 - [`pstrspn`](#pstrspn) — Returns the number of consecutive characters that appear at the start of `str` that are included in the `set`.
@@ -21,6 +27,8 @@ returning it's address if found and `NULL` otherwise.
 
 The `pstrrchr` variant searches from the end instead.
 
+`ch` is a single byte. Use `pstrstr` to search for UTF-8 characters.
+
 <a id="pstrpbrk"></a>
 
 ## `pstrpbrk`
@@ -40,6 +48,9 @@ The `pstrrpbrk` and `pstrrcpbrk` variants search from the end instead.
 `pstrcpbrk` and `pstrrcpbrk` variants search for a character that is not
 found in `set` returning it's address if found and `NULL` otherwise.
 
+`set` is a set of bytes and should only contain ASCII characters.
+Otherwise, a part of a UTF-8 character can be found.
+
 <a id="pstrspn"></a>
 
 ## `pstrspn`
@@ -58,6 +69,9 @@ The `pstrrspn` and `pstrrcspn` variants count from the end instead.
 
 `pstrcspn` and `pstrrcspn` variants count the number of consecutive
 characters that aren't included in `set`, from start and end respectively.
+
+`set` is a set of bytes and should only contain ASCII characters.
+Otherwise, the result can end in the middle of a UTF-8 character.
 
 <a id="pstrstr"></a>
 
@@ -86,6 +100,9 @@ call this function with `NULL` passed for `set`.
 
 The next token is started at the first character not found in `set` and
 ends in the first character that is found in `set`, or the end of `src`.
+
+`set` is a set of bytes and should only contain ASCII characters, or tokens
+can split UTF-8 characters. Use `pstrsplit` for other separators.
 
 **Errors**
 

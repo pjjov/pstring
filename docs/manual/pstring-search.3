@@ -1,6 +1,6 @@
 .TH "SEARCH FUNCTIONS FOR PSTRINGS." "3" "" "pstring 1.5" "pstring manual"
 .SH NAME
-Search functions for pstrings. \- API reference
+Search functions for pstrings. \- Functions in this module operate on bytes.
 .SH SYNOPSIS
 .nf
 \fB#include <search.h>\fR
@@ -41,6 +41,13 @@ int pstrsplits(
     pstring_t *dst, const pstring_t *src, const char *sep, size_t length
 );\fR
 .fi
+.SH DESCRIPTION
+.PP
+Functions in this module operate on bytes. Searching for UTF\-8 substrings
+works as expected, but a character outside of ASCII consists of multiple
+bytes, so it can't be searched for as a single character and it is treated
+as separate bytes inside of character sets. To go through the characters
+of a UTF\-8 string, see \fBpstrnextcode\fR.
 .SH REFERENCE
 .SS pstrchr
 .PP
@@ -48,6 +55,8 @@ Searches for character \fBch\fR from the start of \fBstr\fR,
 returning it's address if found and \fBNULL\fR otherwise.
 .PP
 The \fBpstrrchr\fR variant searches from the end instead.
+.PP
+\fBch\fR is a single byte. Use \fBpstrstr\fR to search for UTF\-8 characters.
 .SS pstrpbrk
 .PP
 Searches for a character in \fBstr\fR that is also found in \fBset\fR,
@@ -57,6 +66,9 @@ The \fBpstrrpbrk\fR and \fBpstrrcpbrk\fR variants search from the end instead.
 .PP
 \fBpstrcpbrk\fR and \fBpstrrcpbrk\fR variants search for a character that is not
 found in \fBset\fR returning it's address if found and \fBNULL\fR otherwise.
+.PP
+\fBset\fR is a set of bytes and should only contain ASCII characters.
+Otherwise, a part of a UTF\-8 character can be found.
 .SS pstrspn
 .PP
 Returns the number of consecutive characters that appear
@@ -66,6 +78,9 @@ The \fBpstrrspn\fR and \fBpstrrcspn\fR variants count from the end instead.
 .PP
 \fBpstrcspn\fR and \fBpstrrcspn\fR variants count the number of consecutive
 characters that aren't included in \fBset\fR, from start and end respectively.
+.PP
+\fBset\fR is a set of bytes and should only contain ASCII characters.
+Otherwise, the result can end in the middle of a UTF\-8 character.
 .SS pstrstr
 .PP
 Searches for \fBsub\fR inside \fBstr\fR, returning the address of the
@@ -80,6 +95,9 @@ call this function with \fBNULL\fR passed for \fBset\fR.
 .PP
 The next token is started at the first character not found in \fBset\fR and
 ends in the first character that is found in \fBset\fR, or the end of \fBsrc\fR.
+.PP
+\fBset\fR is a set of bytes and should only contain ASCII characters, or tokens
+can split UTF\-8 characters. Use \fBpstrsplit\fR for other separators.
 .PP
 \fBErrors\fR
 .PP

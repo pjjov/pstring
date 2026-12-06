@@ -91,6 +91,10 @@ PSTR_API int pstrreplc(pstring_t *str, char src, char dst, size_t max);
     The `pstrlstrip` variant only removes leading, while `pstrrstrip` only
     removes trailing characters from `str` that are specified in `chars`.
 
+    `chars` is a set of bytes and should only contain ASCII characters.
+    Otherwise, parts of UTF-8 characters that share a byte with the ones in
+    `chars` can be removed, leaving `str` with invalid UTF-8.
+
     Errors: EINVAL.
 */
 PSTR_API int pstrstrip(pstring_t *str, const char *chars);

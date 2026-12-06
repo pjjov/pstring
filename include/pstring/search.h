@@ -8,7 +8,14 @@
 #ifndef PSTRING_SEARCH_H
 #define PSTRING_SEARCH_H
 
-/** Module: Search functions for pstrings. */
+/** Module: Search functions for pstrings.
+
+    Functions in this module operate on bytes. Searching for UTF-8 substrings
+    works as expected, but a character outside of ASCII consists of multiple
+    bytes, so it can't be searched for as a single character and it is treated
+    as separate bytes inside of character sets. To go through the characters
+    of a UTF-8 string, see `pstrnextcode`.
+*/
 
 #ifndef PSTR_API
     #define PSTR_API
@@ -27,6 +34,8 @@ typedef struct pstring_t pstring_t;
     returning it's address if found and `NULL` otherwise.
 
     The `pstrrchr` variant searches from the end instead.
+
+    `ch` is a single byte. Use `pstrstr` to search for UTF-8 characters.
 */
 PSTR_API char *pstrchr(const pstring_t *str, int ch);
 PSTR_API char *pstrrchr(const pstring_t *str, int ch);
@@ -38,6 +47,9 @@ PSTR_API char *pstrrchr(const pstring_t *str, int ch);
 
     `pstrcpbrk` and `pstrrcpbrk` variants search for a character that is not
     found in `set` returning it's address if found and `NULL` otherwise.
+
+    `set` is a set of bytes and should only contain ASCII characters.
+    Otherwise, a part of a UTF-8 character can be found.
 */
 PSTR_API char *pstrpbrk(const pstring_t *str, const char *set);
 PSTR_API char *pstrcpbrk(const pstring_t *str, const char *set);
@@ -51,6 +63,9 @@ PSTR_API char *pstrrcpbrk(const pstring_t *str, const char *set);
 
     `pstrcspn` and `pstrrcspn` variants count the number of consecutive
     characters that aren't included in `set`, from start and end respectively.
+
+    `set` is a set of bytes and should only contain ASCII characters.
+    Otherwise, the result can end in the middle of a UTF-8 character.
 */
 PSTR_API size_t pstrspn(const pstring_t *str, const char *set);
 PSTR_API size_t pstrcspn(const pstring_t *str, const char *set);
@@ -70,6 +85,9 @@ PSTR_API char *pstrstr(const pstring_t *str, const pstring_t *sub);
 
     The next token is started at the first character not found in `set` and
     ends in the first character that is found in `set`, or the end of `src`.
+
+    `set` is a set of bytes and should only contain ASCII characters, or tokens
+    can split UTF-8 characters. Use `pstrsplit` for other separators.
 
     Errors: EINVAL, ENOENT.
 */

@@ -124,6 +124,10 @@ Removes leading and trailing characters from \fBstr\fR that are specified in
 The \fBpstrlstrip\fR variant only removes leading, while \fBpstrrstrip\fR only
 removes trailing characters from \fBstr\fR that are specified in \fBchars\fR.
 .PP
+\fBchars\fR is a set of bytes and should only contain ASCII characters.
+Otherwise, parts of UTF\-8 characters that share a byte with the ones in
+\fBchars\fR can be removed, leaving \fBstr\fR with invalid UTF\-8.
+.PP
 \fBErrors\fR
 .PP
 EINVAL.

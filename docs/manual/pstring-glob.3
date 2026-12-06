@@ -54,6 +54,10 @@ Tests whether \fBname\fR matches the shell\-style wildcard \fBpattern\fR:
 .IP \(bu 2
 \fB\e\ex\fR matches the literal character \fBx\fR (unless \fBPSTRGLOB_NOESCAPE\fR).
 .PP
+Characters are single bytes here: \fB?\fR and sets don't match a whole UTF\-8
+character outside of ASCII. Use \fB*\fR or write such characters literally,
+for example as \fB{ž,š}\fR with \fBpstrbrace\fR instead of \fB[žš]\fR.
+.PP
 Unlike \fBpstrglob\fR, this function never touches the filesystem, so it
 is safe to use as a general\-purpose wildcard matcher (e.g. for the
 \fBcase\fR patterns during word expansion).
@@ -68,6 +72,7 @@ appending results to \fBdst\fR (which follows the same ownership rules as
 \fBpstrarray_t\fR elsewhere in pstring: initialize with \fB{0}\fR and free with
 \fBpstrarray_free\fR). Path components are separated by \fB/\fR on every
 platform; \fB\e\e\fR is additionally accepted as a separator on Windows.
+Wildcards match bytes, as described in \fBpstrglob_match\fR.
 .PP
 If no matches are found, returns \fBPSTRING_ENOENT\fR unless
 \fBPSTRGLOB_NOCHECK\fR is set, in which case \fBpattern\fR itself is appended

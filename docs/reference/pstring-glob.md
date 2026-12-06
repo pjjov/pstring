@@ -35,6 +35,10 @@ Tests whether `name` matches the shell-style wildcard `pattern`:
 - `[!...]` or `[^...]` matches any character NOT in the set,
 - `\\x` matches the literal character `x` (unless `PSTRGLOB_NOESCAPE`).
 
+Characters are single bytes here: `?` and sets don't match a whole UTF-8
+character outside of ASCII. Use `*` or write such characters literally,
+for example as `{ž,š}` with `pstrbrace` instead of `[žš]`.
+
 Unlike `pstrglob`, this function never touches the filesystem, so it
 is safe to use as a general-purpose wildcard matcher (e.g. for the
 `case` patterns during word expansion).
@@ -58,6 +62,7 @@ appending results to `dst` (which follows the same ownership rules as
 `pstrarray_t` elsewhere in pstring: initialize with `{0}` and free with
 `pstrarray_free`). Path components are separated by `/` on every
 platform; `\\` is additionally accepted as a separator on Windows.
+Wildcards match bytes, as described in `pstrglob_match`.
 
 If no matches are found, returns `PSTRING_ENOENT` unless
 `PSTRGLOB_NOCHECK` is set, in which case `pattern` itself is appended

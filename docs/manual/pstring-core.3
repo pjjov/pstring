@@ -523,6 +523,8 @@ EINVAL, ENOMEM.
 .SS pstrdistance
 .PP
 Returns Damerau–Levenshtein distance between \fBleft\fR and \fBright\fR.
+The distance is measured in bytes, so replacing a single UTF\-8 character
+outside of ASCII can count as multiple changes.
 .PP
 \fBErrors\fR
 .PP

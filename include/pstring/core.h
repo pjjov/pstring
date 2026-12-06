@@ -394,6 +394,8 @@ PSTR_API int pstrcpy(pstring_t *dst, const pstring_t *src);
 PSTR_API size_t pstrhash(const pstring_t *str);
 
 /** Returns Damerau–Levenshtein distance between `left` and `right`.
+    The distance is measured in bytes, so replacing a single UTF-8 character
+    outside of ASCII can count as multiple changes.
     Errors: EINVAL, ENOMEM.
 */
 PSTR_API int pstrdistance(const pstring_t *left, const pstring_t *right);
