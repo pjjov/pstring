@@ -11,6 +11,7 @@ project(
 subdir('src')
 
 install_headers(
+    'include/pstring/casing.h',
     'include/pstring/core.h',
     'include/pstring/encoding.h',
     'include/pstring/eval.h',
@@ -35,6 +36,7 @@ install_headers(
 )
 
 install_man(
+    'docs/manual/pstring-casing.3',
     'docs/manual/pstring-core.3',
     'docs/manual/pstring-encoding.3',
     'docs/manual/pstring-eval.3',

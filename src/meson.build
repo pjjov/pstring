@@ -28,6 +28,7 @@ subdir('encoding')
 subdir('format')
 
 src = encoding_src + format_src + files(
+    'casing.c',
     'core.c',
     'encoding.c',
     'eval.c',

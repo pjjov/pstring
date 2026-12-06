@@ -8,6 +8,7 @@
 #ifndef PSTRING_H
 #define PSTRING_H
 
+#include <pstring/casing.h>
 #include <pstring/core.h>
 #include <pstring/encoding.h>
 #include <pstring/eval.h>

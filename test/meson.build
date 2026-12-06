@@ -36,6 +36,7 @@ endif
 tests = executable(
     'pstring-test',
     sources: files(
+        'casing.c',
         'encoding.c',
         'eval.c',
         'glob.c',

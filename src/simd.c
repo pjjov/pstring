@@ -27,6 +27,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "simd.h"
+
 #if !defined(PSTRING_NO_AVX) && defined(__AVX2__)
     #include <immintrin.h>
     #define PSTRING_AVX
@@ -98,6 +100,25 @@ static uint32_t pstr__compare_avx(const char *left, const char *right) {
     return (uint32_t)_mm256_movemask_epi8(_mm256_cmpeq_epi8(leftVec, rightVec));
 }
 
+static uint32_t pstr__match_high_avx(const char *buffer) {
+    return (uint32_t)_mm256_movemask_epi8(
+        _mm256_loadu_si256((const __m256i *)buffer)
+    );
+}
+
+static void pstr__flip_avx(char *dst, const char *src, char first) {
+    __m256i vec = _mm256_loadu_si256((const __m256i *)src);
+    /* ASCII bytes are never negative, so signed comparisons are fine */
+    __m256i above = _mm256_cmpgt_epi8(vec, _mm256_set1_epi8((char)(first - 1)));
+    __m256i below = _mm256_cmpgt_epi8(
+        _mm256_set1_epi8((char)(first + 26)), vec
+    );
+    __m256i bit = _mm256_and_si256(
+        _mm256_and_si256(above, below), _mm256_set1_epi8(0x20)
+    );
+    _mm256_storeu_si256((__m256i *)dst, _mm256_xor_si256(vec, bit));
+}
+
 static uint32_t pstr__match_set_avx(const char *buffer, const pstr_set_t *s) {
     __m128i half = _mm_loadu_si128((const __m128i *)s->nib);
     __m256i table = _mm256_broadcastsi128_si256(half);
@@ -136,6 +157,23 @@ static uint32_t pstr__compare_sse(const char *left, const char *right) {
     __m128i rightVec = _mm_loadu_si128((const __m128i *)right);
     return (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(leftVec, rightVec));
 }
+
+static uint32_t pstr__match_high_sse(const char *buffer) {
+    return (uint32_t)_mm_movemask_epi8(
+        _mm_loadu_si128((const __m128i *)buffer)
+    );
+}
+
+static void pstr__flip_sse(char *dst, const char *src, char first) {
+    __m128i vec = _mm_loadu_si128((const __m128i *)src);
+    /* ASCII bytes are never negative, so signed comparisons are fine */
+    __m128i above = _mm_cmpgt_epi8(vec, _mm_set1_epi8((char)(first - 1)));
+    __m128i below = _mm_cmpgt_epi8(_mm_set1_epi8((char)(first + 26)), vec);
+    __m128i bit = _mm_and_si128(
+        _mm_and_si128(above, below), _mm_set1_epi8(0x20)
+    );
+    _mm_storeu_si128((__m128i *)dst, _mm_xor_si128(vec, bit));
+}
 #endif
 
 #ifdef PSTRING_SSSE3
@@ -163,12 +201,16 @@ static struct {
     uint32_t (*match_set)(const char *buffer, const pstr_set_t *set);
     uint32_t (*match_chr)(const char *buffer, int ch);
     uint32_t (*compare)(const char *left, const char *right);
+    uint32_t (*match_high)(const char *buffer);
+    void (*flip)(char *dst, const char *src, char first);
 } g_impl = {
 #if !defined(PSTRING_DETECT) && defined(PSTRING_AVX)
     .size = 32,
     .match_set = &pstr__match_set_avx,
     .match_chr = &pstr__match_chr_avx,
     .compare = &pstr__compare_avx,
+    .match_high = &pstr__match_high_avx,
+    .flip = &pstr__flip_avx,
 #elif !defined(PSTRING_DETECT) && defined(PSTRING_SSE)
     .size = 16,
     #ifdef PSTRING_SSSE3
@@ -178,6 +220,8 @@ static struct {
     #endif
     .match_chr = &pstr__match_chr_sse,
     .compare = &pstr__compare_sse,
+    .match_high = &pstr__match_high_sse,
+    .flip = &pstr__flip_sse,
 #else
     0
 #endif
@@ -194,6 +238,8 @@ void pstrdetect(void) {
         g_impl.size = 16;
         g_impl.match_chr = &pstr__match_chr_sse;
         g_impl.compare = &pstr__compare_sse;
+        g_impl.match_high = &pstr__match_high_sse;
+        g_impl.flip = &pstr__flip_sse;
         #ifdef PSTRING_SSSE3
         g_impl.match_set = &pstr__match_set_sse;
         #endif
@@ -205,6 +251,8 @@ void pstrdetect(void) {
         g_impl.match_set = &pstr__match_set_avx;
         g_impl.match_chr = &pstr__match_chr_avx;
         g_impl.compare = &pstr__compare_avx;
+        g_impl.match_high = &pstr__match_high_avx;
+        g_impl.flip = &pstr__flip_avx;
     }
     #endif
 #endif
@@ -240,6 +288,35 @@ static inline int pstr__last_bit(uint32_t x) {
         n++;
     return n;
 #endif
+}
+
+size_t pstr__ascii_span(const char *str, size_t length) {
+    size_t i = 0;
+
+    if (g_impl.size > 0) {
+        for (; length - i >= g_impl.size; i += g_impl.size) {
+            uint32_t result = g_impl.match_high(&str[i]);
+            if (result)
+                return i + pf_ctz32(result);
+        }
+    }
+
+    while (i < length && !(str[i] & 0x80))
+        i++;
+
+    return i;
+}
+
+void pstr__ascii_flip(char *dst, const char *src, size_t length, char first) {
+    size_t i = 0;
+
+    if (g_impl.size > 0)
+        for (; length - i >= g_impl.size; i += g_impl.size)
+            g_impl.flip(&dst[i], &src[i], first);
+
+    for (; i < length; i++)
+        dst[i] = src[i] >= first && src[i] < first + 26 ? src[i] ^ 0x20
+                                                        : src[i];
 }
 
 int pstrequal(const pstring_t *left, const pstring_t *right) {

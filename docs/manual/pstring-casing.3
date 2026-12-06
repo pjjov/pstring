@@ -1,0 +1,155 @@
+.TH "UNICODE LETTER CASING" "3" "" "pstring 1.5" "pstring manual"
+.SH NAME
+Unicode letter casing \- This module converts, checks and ignores the letter case of UTF\-8 strings, using the case mappings of the Unicode standard: c pstring_t str = { 0 }; pstrcats(&str, "Straße", 0); pstrtoupper(&str); // STRASSE pstrcaseequals(&str, "straße", 0); // PSTRING_TRUE pstrfree(&str);  Results never depend on the current locale.
+.SH SYNOPSIS
+.nf
+\fB#include <casing.h>\fR
+.fi
+.PP
+.nf
+\fBint pstrtolower(pstring_t *str);
+int pstrtoupper(pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBint pstrcapitalize(pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBint pstrcasefold(pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBint pstrislower(const pstring_t *str);
+int pstrisupper(const pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBint pstrcaseequal(const pstring_t *left, const pstring_t *right);
+int pstrcaseequals(
+    const pstring_t *left, const char *right, size_t length
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrcasecmp(const pstring_t *left, const pstring_t *right);
+int pstrcasecmps(
+    const pstring_t *left, const char *right, size_t length
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrcasestr(
+    pstring_t *out, const pstring_t *str, const pstring_t *sub
+);\fR
+.fi
+.PP
+.nf
+\fBuint32_t pstrcode_tolower(uint32_t code);
+uint32_t pstrcode_toupper(uint32_t code);
+uint32_t pstrcode_totitle(uint32_t code);
+uint32_t pstrcode_casefold(uint32_t code);\fR
+.fi
+.PP
+.nf
+\fBint pstrcode_islower(uint32_t code);
+int pstrcode_isupper(uint32_t code);
+int pstrcode_istitle(uint32_t code);\fR
+.fi
+.SH DESCRIPTION
+.PP
+This module converts, checks and ignores the letter case of UTF\-8 strings,
+using the case mappings of the Unicode standard:
+.PP
+.RS 4
+.nf
+pstring_t str = { 0 };
+pstrcats(&str, "Straße", 0);
+pstrtoupper(&str); // STRASSE
+pstrcaseequals(&str, "straße", 0); // PSTRING_TRUE
+pstrfree(&str);
+.fi
+.RE
+.PP
+Results never depend on the current locale. Rules specific to Turkish,
+Azeri and Lithuanian are not applied, so \fBI\fR and \fBi\fR always form a pair.
+.PP
+Strings are not normalized: a letter with a combining accent and the
+equivalent precomposed letter are different, even when ignoring case.
+.PP
+Bytes that are not valid UTF\-8 have no case. They are left unchanged by
+conversions and only match the same bytes in comparisons.
+.SH REFERENCE
+.SS pstrtolower
+.PP
+Converts \fBstr\fR to lowercase or uppercase in place.
+.PP
+The length of \fBstr\fR can change, since some characters map to longer or
+shorter ones: \fBß\fR becomes \fBSS\fR in uppercase. A Greek capital sigma at the
+end of a word becomes \fBς\fR in lowercase and \fBσ\fR elsewhere.
+.PP
+If \fBstr\fR is a slice, the memory it points to is modified, so it can't be
+a string literal. \fBENOMEM\fR is returned if the result doesn't fit in the
+capacity of the slice. On error, \fBstr\fR is left unchanged.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM.
+.SS pstrcapitalize
+.PP
+Converts the first character of \fBstr\fR to titlecase and the rest to
+lowercase, in place. Slices are handled like in \fBpstrtolower\fR.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM.
+.SS pstrcasefold
+.PP
+Converts \fBstr\fR to its case folded form, in place. Strings that differ only
+in case have the same folded form, which makes it suitable for dictionary
+keys, but not for displaying. Slices are handled like in \fBpstrtolower\fR.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM.
+.SS pstrislower
+.PP
+Checks if \fBstr\fR contains at least one cased character and all of its cased
+characters are lowercase (\fBpstrislower\fR) or uppercase (\fBpstrisupper\fR).
+Other characters, such as digits and punctuation, are ignored.
+.SS pstrcaseequal
+.PP
+Checks if \fBleft\fR and \fBright\fR are equal when ignoring case.
+This function compares case folded forms without allocating memory.
+If \fBlength\fR is \fB0\fR, \fBstrlen\fR is used to calculate it.
+.SS pstrcasecmp
+.PP
+Compares the case folded forms of \fBleft\fR and \fBright\fR by codepoint. Returns
+zero if they are equal, a negative value if \fBleft\fR comes before \fBright\fR
+and a positive value otherwise. Invalid bytes come after all characters.
+If \fBlength\fR is \fB0\fR, \fBstrlen\fR is used to calculate it.
+.SS pstrcasestr
+.PP
+Searches for the first occurrence of \fBsub\fR inside \fBstr\fR, ignoring case, and
+stores it in \fBout\fR as a slice of \fBstr\fR. If not found, \fBPSTRING_ENOENT\fR is
+returned and \fBout\fR is left unchanged.
+.PP
+The length of \fBout\fR can differ from the length of \fBsub\fR, since \fBSTRASSE\fR
+matches \fBstraße\fR. Only whole characters of \fBstr\fR are matched, so a single
+\fBs\fR is not found inside of \fBß\fR.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOENT.
+.SS pstrcode_tolower
+.PP
+Returns the lowercase, uppercase, titlecase or case folded form of the
+codepoint \fBcode\fR, or \fBcode\fR itself if it doesn't have one.
+.PP
+These functions only use mappings to a single codepoint. Use the string
+functions for correct results with characters such as \fBß\fR.
+.SS pstrcode_islower
+.PP
+Checks if the codepoint \fBcode\fR is lowercase, uppercase or titlecase.
+Titlecase characters are digraphs like \fBǅ\fR (\fBU+01C5\fR), which are
+neither lowercase nor uppercase.

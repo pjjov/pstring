@@ -26,8 +26,8 @@ cc main.c $(pkg-config --cflags --libs pstring)
 ```
 
 `#include <pstring/pstring.h>` brings in every module, or include only what
-you use: `core`, `search`, `transform`, `format`, `encoding`, `io`,
-`object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`.
+you use: `core`, `search`, `transform`, `casing`, `format`, `encoding`,
+`io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`.
 
 ## The string model
 
@@ -123,6 +123,12 @@ pstrfree(&s);
   Tokens are slices.
 - **Edit:** `pstrinsert`, `pstrremove`, `pstrjoin`, `pstrstrip`,
   `pstrindent`, `pstrdedent`.
+- **Letter case** (UTF-8, locale independent):
+  - `pstrtolower`, `pstrtoupper`, `pstrcapitalize` and `pstrcasefold` convert
+    in place. The length can change, and slices write to the memory they
+    point to, so never pass `PSTR("literal")`.
+  - `pstrcaseequal(s)`, `pstrcasecmp(s)` and `pstrcasestr` ignore case without
+    allocating. `pstrcasestr` returns the match as a slice in `out`.
 - **Format** (appends):
   - `pstrfmt(dst, fmt, ...)` takes printf formats plus:
     - `%P` a `pstring_t *`
