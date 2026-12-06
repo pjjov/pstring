@@ -46,6 +46,10 @@ meson test -C build                       # all suites, TAP
   touch code guarded by `NDEBUG`.
 - `-Dtest_onig=enabled` tests the Oniguruma adapter. It replaces the POSIX
   adapter test, because Oniguruma exports its own `regcomp`/`regexec`.
+- `-Dunicode_tables=false` leaves out `casing.c` and `unicode_text.c`, and
+  defines `PSTRING_NO_UNICODE_TABLES` for the library and its users. Check
+  this build too when you touch either module. Other modules must not depend
+  on their functions.
 - Optional dependencies (`libpcre2-8`, `xxhash`) are detected
   automatically. Their code paths compile only when they are found.
 

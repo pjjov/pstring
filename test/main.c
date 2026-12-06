@@ -25,12 +25,20 @@ extern const pf_test_t suite_wordexp[];
 
 int main(int argc, char *argv[]) {
     static const pf_suite_t suites[] = {
-        { "core", 1, suite_pstring },    { "encoding", 1, suite_encoding },
-        { "io", 1, suite_io },           { "eval", 1, suite_eval },
-        { "glob", 1, suite_glob },       { "object", 1, suite_object },
-        { "wordexp", 1, suite_wordexp }, { "pattern", 1, suite_pattern },
-        { "serde", 1, suite_serde },     { "casing", 1, suite_casing },
-        { "unicode", 1, suite_unicode }, { 0 },
+        { "core", 1, suite_pstring },
+        { "encoding", 1, suite_encoding },
+        { "io", 1, suite_io },
+        { "eval", 1, suite_eval },
+        { "glob", 1, suite_glob },
+        { "object", 1, suite_object },
+        { "wordexp", 1, suite_wordexp },
+        { "pattern", 1, suite_pattern },
+        { "serde", 1, suite_serde },
+        { "unicode", 1, suite_unicode },
+#ifndef PSTRING_NO_UNICODE_TABLES
+        { "casing", 1, suite_casing },
+#endif
+        { 0 },
     };
 
     return pf_test_main(argc, argv, suites);

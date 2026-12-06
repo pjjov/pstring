@@ -28,7 +28,6 @@ subdir('encoding')
 subdir('format')
 
 src = encoding_src + format_src + files(
-    'casing.c',
     'core.c',
     'encoding.c',
     'eval.c',
@@ -43,14 +42,25 @@ src = encoding_src + format_src + files(
     'simd.c',
     'transform.c',
     'unicode.c',
-    'unicode_text.c',
     'wordexp.c',
 )
+
+# Users need the same definition, to hide the functions that aren't built.
+public_args = []
+
+if get_option('unicode_tables')
+    src += files(
+        'casing.c',
+        'unicode_text.c',
+    )
+else
+    public_args += '-DPSTRING_NO_UNICODE_TABLES'
+endif
 
 lib = library(
     'pstring',
     sources: src,
-    c_args: args,
+    c_args: args + public_args,
     dependencies: [
         allocator_dep,
         cpolyfill_dep,
@@ -62,6 +72,7 @@ lib = library(
 
 pstring_dep = declare_dependency(
     link_with: lib,
+    compile_args: public_args,
     dependencies: [cpolyfill_dep],
     include_directories: inc,
 )
@@ -79,5 +90,5 @@ pkg.generate(
         'allocator_t',
         'cpolyfill',
     ],
-    extra_cflags: '-I${includedir}',
+    extra_cflags: ['-I${includedir}'] + public_args,
 )

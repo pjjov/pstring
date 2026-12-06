@@ -9,11 +9,14 @@
 
 #include <pstring/pstring.h>
 
-#include <ctype.h>
 #include <stdint.h>
 #include <string.h>
 
-#include "unicode_data.h"
+#ifndef PSTRING_NO_UNICODE_TABLES
+    #include <ctype.h>
+
+    #include "unicode_data.h"
+#endif
 
 #define FFFD "\xEF\xBF\xBD"
 
@@ -164,6 +167,8 @@ int test_unicode_codes(int seed, int rep) {
     PF_ASSERT_ALWAYS_EQ(pstrnextcode(&chr, NULL, &code), PSTRING_EINVAL);
     return 0;
 }
+
+#ifndef PSTRING_NO_UNICODE_TABLES
 
 /* Joins the clusters of `str`, adding a '|' after each one. */
 static void split_clusters(pstring_t *out, const pstring_t *str) {
@@ -341,14 +346,18 @@ int test_unicode_classes(int seed, int rep) {
     return 0;
 }
 
+#endif /* PSTRING_NO_UNICODE_TABLES */
+
 const pf_test_t suite_unicode[] = {
     { test_unicode_validate, "/pstring/unicode/validate" },
     { test_unicode_count, "/pstring/unicode/count" },
     { test_unicode_truncate, "/pstring/unicode/truncate" },
     { test_unicode_codes, "/pstring/unicode/codes" },
+#ifndef PSTRING_NO_UNICODE_TABLES
     { test_unicode_graphemes, "/pstring/unicode/graphemes" },
     { test_unicode_width, "/pstring/unicode/width" },
     { test_unicode_pad, "/pstring/unicode/pad" },
     { test_unicode_classes, "/pstring/unicode/classes" },
+#endif
     { 0 },
 };

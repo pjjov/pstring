@@ -19,6 +19,11 @@ Bytes that are not valid UTF-8 never cause an error. Each of the longest
 sequences that could have started a character is treated as one `U+FFFD`
 codepoint, as recommended by the Unicode standard.
 
+Grapheme clusters, columns and character classes require tables that can be
+excluded from the library with the `unicode_tables` build option. In that
+case, `PSTRING_NO_UNICODE_TABLES` is defined and only the functions up to
+and including `pstrnextcode` are available.
+
 For letter case, see `<pstring/casing.h>`.
 
 - [`pstrisutf8`](#pstrisutf8) — Checks if `str` is valid UTF-8.

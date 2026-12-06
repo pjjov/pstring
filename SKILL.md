@@ -257,3 +257,8 @@ Define these when building pstring itself, not in your own code:
 - `PSTRING_SSO_EXTEND` enlarges the inline (SSO) buffer.
 - `PSTREXPR_SINGLE_THREADED` drops the locks in the pattern module.
 - `PSTRING_SKIP_NULL_CHECKS` removes the NULL checks in inline accessors.
+
+The Meson option `-Dunicode_tables=false` makes the library about 70 KB
+smaller by leaving out `<pstring/casing.h>`, graphemes, width, padding and
+character classes. Those functions are then not declared, and
+`PSTRING_NO_UNICODE_TABLES` is defined through pkg-config and Meson.

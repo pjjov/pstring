@@ -28,6 +28,11 @@
     sequences that could have started a character is treated as one `U+FFFD`
     codepoint, as recommended by the Unicode standard.
 
+    Grapheme clusters, columns and character classes require tables that can be
+    excluded from the library with the `unicode_tables` build option. In that
+    case, `PSTRING_NO_UNICODE_TABLES` is defined and only the functions up to
+    and including `pstrnextcode` are available.
+
     For letter case, see `<pstring/casing.h>`.
 */
 
@@ -92,6 +97,8 @@ PSTR_API int pstrtruncate(pstring_t *str, size_t max);
 */
 PSTR_API int pstrnextcode(pstring_t *out, const pstring_t *str, uint32_t *code);
 
+#ifndef PSTRING_NO_UNICODE_TABLES
+
 /** Changes `out` to a slice of the grapheme cluster that comes after it in
     `str`. It is used in the same way as `pstrnextcode`. If `out` is a slice of
     `str`, it should end between two clusters.
@@ -154,6 +161,8 @@ PSTR_API int pstrcode_isdigit(uint32_t code);
 PSTR_API int pstrcode_isalnum(uint32_t code);
 PSTR_API int pstrcode_isspace(uint32_t code);
 PSTR_API int pstrcode_ispunct(uint32_t code);
+
+#endif /* PSTRING_NO_UNICODE_TABLES */
 
 #ifdef __cplusplus
 }

@@ -20,6 +20,10 @@ equivalent precomposed letter are different, even when ignoring case.
 Bytes that are not valid UTF-8 have no case. They are left unchanged by
 conversions and only match the same bytes in comparisons.
 
+This module requires tables that can be excluded from the library with the
+`unicode_tables` build option. In that case, `PSTRING_NO_UNICODE_TABLES` is
+defined and none of the functions below are available.
+
 - [`pstrtolower`](#pstrtolower) — Converts `str` to lowercase or uppercase in place.
 - [`pstrcapitalize`](#pstrcapitalize) — Converts the first character of `str` to titlecase and the rest to lowercase, in place.
 - [`pstrcasefold`](#pstrcasefold) — Converts `str` to its case folded form, in place.

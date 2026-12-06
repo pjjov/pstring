@@ -28,6 +28,10 @@
 
     Bytes that are not valid UTF-8 have no case. They are left unchanged by
     conversions and only match the same bytes in comparisons.
+
+    This module requires tables that can be excluded from the library with the
+    `unicode_tables` build option. In that case, `PSTRING_NO_UNICODE_TABLES` is
+    defined and none of the functions below are available.
 */
 
 #ifndef PSTR_INLINE
@@ -47,6 +51,8 @@ extern "C" {
 
 /* Forward declarations */
 typedef struct pstring_t pstring_t;
+
+#ifndef PSTRING_NO_UNICODE_TABLES
 
 /** Converts `str` to lowercase or uppercase in place.
 
@@ -134,6 +140,8 @@ PSTR_API uint32_t pstrcode_casefold(uint32_t code);
 PSTR_API int pstrcode_islower(uint32_t code);
 PSTR_API int pstrcode_isupper(uint32_t code);
 PSTR_API int pstrcode_istitle(uint32_t code);
+
+#endif /* PSTRING_NO_UNICODE_TABLES */
 
 #ifdef __cplusplus
 }

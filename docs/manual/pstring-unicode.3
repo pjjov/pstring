@@ -76,6 +76,11 @@ Bytes that are not valid UTF\-8 never cause an error. Each of the longest
 sequences that could have started a character is treated as one \fBU+FFFD\fR
 codepoint, as recommended by the Unicode standard.
 .PP
+Grapheme clusters, columns and character classes require tables that can be
+excluded from the library with the \fBunicode_tables\fR build option. In that
+case, \fBPSTRING_NO_UNICODE_TABLES\fR is defined and only the functions up to
+and including \fBpstrnextcode\fR are available.
+.PP
 For letter case, see \fB<pstring/casing.h>\fR.
 .SH REFERENCE
 .SS pstrisutf8

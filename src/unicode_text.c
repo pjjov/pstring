@@ -4,7 +4,8 @@
     SPDX-License-Identifier: Apache-2.0
 */
 
-/* The part of the unicode module that needs the Unicode tables. */
+/* The part of the unicode module that needs the Unicode tables. It's not built
+   if the `unicode_tables` option is disabled. */
 
 #include <pstring/core.h>
 #include <pstring/unicode.h>

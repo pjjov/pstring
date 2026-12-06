@@ -84,6 +84,9 @@ meson setup build && cd build
 meson install
 ```
 
+To make the library smaller, letter casing and other functions that need
+Unicode tables can be excluded with `-Dunicode_tables=false`.
+
 ## License
 
 See [LICENSE](./LICENSE) file for more information.

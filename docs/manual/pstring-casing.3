@@ -79,6 +79,10 @@ equivalent precomposed letter are different, even when ignoring case.
 .PP
 Bytes that are not valid UTF\-8 have no case. They are left unchanged by
 conversions and only match the same bytes in comparisons.
+.PP
+This module requires tables that can be excluded from the library with the
+\fBunicode_tables\fR build option. In that case, \fBPSTRING_NO_UNICODE_TABLES\fR is
+defined and none of the functions below are available.
 .SH REFERENCE
 .SS pstrtolower
 .PP

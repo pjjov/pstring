@@ -11,3 +11,12 @@ option(
     value: 'disabled',
     description: 'Test the Oniguruma adapter (replaces the posix adapter test)'
 )
+
+# The functions are left out, instead of returning an error, because many of
+# them are predicates and comparisons that have no way of reporting one.
+option(
+    'unicode_tables',
+    type: 'boolean',
+    value: true,
+    description: 'Build the functions that need Unicode tables (about 70 KB in total): letter casing, graphemes, width and character classes'
+)

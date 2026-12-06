@@ -33,22 +33,27 @@ if onig_dep.found()
     test_deps += onig_dep
 endif
 
+test_src = files(
+    'encoding.c',
+    'eval.c',
+    'glob.c',
+    'io.c',
+    'main.c',
+    'object.c',
+    'pattern.c',
+    'pstring.c',
+    'serde.c',
+    'unicode.c',
+    'wordexp.c',
+)
+
+if get_option('unicode_tables')
+    test_src += files('casing.c')
+endif
+
 tests = executable(
     'pstring-test',
-    sources: files(
-        'casing.c',
-        'encoding.c',
-        'eval.c',
-        'glob.c',
-        'io.c',
-        'main.c',
-        'object.c',
-        'pattern.c',
-        'pstring.c',
-        'serde.c',
-        'unicode.c',
-        'wordexp.c',
-    ),
+    sources: test_src,
     c_args: test_args,
     dependencies: test_deps,
     install: false,
