@@ -46,6 +46,7 @@ tests = executable(
         'pattern.c',
         'pstring.c',
         'serde.c',
+        'unicode.c',
         'wordexp.c',
     ),
     c_args: test_args,

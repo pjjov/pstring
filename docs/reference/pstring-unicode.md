@@ -1,0 +1,213 @@
+# Unicode text processing
+
+The length and indices of a pstring are always in bytes. This module
+provides the other units of UTF-8 text:
+
+- codepoints, the numbers assigned to characters by Unicode,
+- grapheme clusters, what a reader sees as one character, which can consist
+  of many codepoints: a letter with its accents, a flag or an emoji family,
+- columns, the space that text takes up in a terminal.
+
+```c
+pstring_t str = PSTRWRAP("né 👨‍👩‍👧");
+pstring_t chr = { 0 };
+while (pstrnextgrapheme(&chr, &str) == PSTRING_OK)
+    pstrprintf("%P\n", &chr);
+```
+
+Bytes that are not valid UTF-8 never cause an error. Each of the longest
+sequences that could have started a character is treated as one `U+FFFD`
+codepoint, as recommended by the Unicode standard.
+
+For letter case, see `<pstring/casing.h>`.
+
+- [`pstrisutf8`](#pstrisutf8) — Checks if `str` is valid UTF-8.
+- [`pstrfixutf8`](#pstrfixutf8) — Replaces everything in `str` that is not valid UTF-8 with `U+FFFD`.
+- [`pstrcount`](#pstrcount) — Returns the number of codepoints in `str`.
+- [`pstrtruncate`](#pstrtruncate) — Shortens `str` to at most `max` bytes without splitting a codepoint, so the result can be up to three bytes shorter than `max`.
+- [`pstrnextcode`](#pstrnextcode) — Stores the codepoint of `str` that comes after `out` in `code`, if it's not `NULL`, and changes `out` to a slice of its bytes.
+- [`pstrnextgrapheme`](#pstrnextgrapheme) — Changes `out` to a slice of the grapheme cluster that comes after it in `str`.
+- [`pstrwidth`](#pstrwidth) — Returns the number of columns `str` takes up in a terminal.
+- [`pstrpad`](#pstrpad) — Inserts `chr` around `str` until it is at least `width` columns wide.
+- [`pstrcode_width`](#pstrcode_width) — Returns the number of columns the codepoint `code` takes up in a terminal: two for East Asian wide characters and most emoji, zero for control characters, combining marks and other invisible characters and one for everything else.
+- [`pstrcode_isalpha`](#pstrcode_isalpha) — Checks if the codepoint `code` belongs to a class of characters:
+
+<a id="pstrisutf8"></a>
+
+## `pstrisutf8`
+
+```c
+int pstrisutf8(const pstring_t *str);
+```
+
+Checks if `str` is valid UTF-8. An empty string is valid.
+
+<a id="pstrfixutf8"></a>
+
+## `pstrfixutf8`
+
+```c
+int pstrfixutf8(pstring_t *str);
+```
+
+Replaces everything in `str` that is not valid UTF-8 with `U+FFFD`.
+
+Since `U+FFFD` is three bytes long, the length of `str` can increase. If
+`str` is a slice and the result doesn't fit in its capacity, `ENOMEM` is
+returned. On error, `str` is left unchanged.
+
+**Errors**
+
+EINVAL, ENOMEM.
+
+<a id="pstrcount"></a>
+
+## `pstrcount`
+
+```c
+size_t pstrcount(const pstring_t *str);
+```
+
+Returns the number of codepoints in `str`.
+
+<a id="pstrtruncate"></a>
+
+## `pstrtruncate`
+
+```c
+int pstrtruncate(pstring_t *str, size_t max);
+```
+
+Shortens `str` to at most `max` bytes without splitting a codepoint, so the
+result can be up to three bytes shorter than `max`. Grapheme clusters can
+be split. If `str` is a slice, the memory it points to is not modified.
+
+**Errors**
+
+EINVAL.
+
+<a id="pstrnextcode"></a>
+
+## `pstrnextcode`
+
+```c
+int pstrnextcode(pstring_t *out, const pstring_t *str, uint32_t *code);
+```
+
+Stores the codepoint of `str` that comes after `out` in `code`, if it's not
+`NULL`, and changes `out` to a slice of its bytes. After the last one,
+`PSTRING_ENOENT` is returned and `out` is left unchanged.
+
+To start from the first codepoint, initialize `out` with `{ 0 }`:
+
+```c
+uint32_t code;
+pstring_t chr = { 0 };
+while (pstrnextcode(&chr, &str, &code) == PSTRING_OK)
+    printf("U+%04X\n", (unsigned)code);
+```
+
+`out` can also be a slice of `str`, to start from its end. Invalid bytes
+are read as `U+FFFD`, but `out` still contains the original bytes.
+
+**Errors**
+
+EINVAL, ENOENT.
+
+<a id="pstrnextgrapheme"></a>
+
+## `pstrnextgrapheme`
+
+```c
+int pstrnextgrapheme(pstring_t *out, const pstring_t *str);
+```
+
+Changes `out` to a slice of the grapheme cluster that comes after it in
+`str`. It is used in the same way as `pstrnextcode`. If `out` is a slice of
+`str`, it should end between two clusters.
+
+Clusters are the extended grapheme clusters defined by Unicode Standard
+Annex #29. A line ending `\r\n` is a single cluster.
+
+**Errors**
+
+EINVAL, ENOENT.
+
+<a id="pstrwidth"></a>
+
+## `pstrwidth`
+
+```c
+size_t pstrwidth(const pstring_t *str);
+```
+
+Returns the number of columns `str` takes up in a terminal.
+
+This is the sum of `pstrcode_width` for all codepoints, except for emoji:
+sequences of joined emoji, emoji with a skin tone and characters followed
+by an emoji variation selector (`U+FE0F`) are two columns wide.
+
+Control characters, including tabs and newlines, have no width. Terminals
+can disagree on the width of emoji and some scripts.
+
+<a id="pstrpad"></a>
+
+## `pstrpad`
+
+```c
+int pstrpad(pstring_t *str, size_t width, char chr);
+int pstrlpad(pstring_t *str, size_t width, char chr);
+int pstrrpad(pstring_t *str, size_t width, char chr);
+```
+
+Inserts `chr` around `str` until it is at least `width` columns wide. Wider
+strings are left unchanged.
+
+`pstrpad` centers `str`, with the odd character at the end. The `pstrlpad`
+variant only inserts leading characters, aligning `str` to the right, while
+`pstrrpad` only inserts trailing characters, aligning it to the left.
+
+`chr` must be a printable ASCII character. If `str` is a slice and the
+result doesn't fit in its capacity, `ENOMEM` is returned.
+On error, `str` is left unchanged.
+
+**Errors**
+
+EINVAL, ENOMEM.
+
+<a id="pstrcode_width"></a>
+
+## `pstrcode_width`
+
+```c
+int pstrcode_width(uint32_t code);
+```
+
+Returns the number of columns the codepoint `code` takes up in a terminal:
+two for East Asian wide characters and most emoji, zero for control
+characters, combining marks and other invisible characters and one for
+everything else.
+
+<a id="pstrcode_isalpha"></a>
+
+## `pstrcode_isalpha`
+
+```c
+int pstrcode_isalpha(uint32_t code);
+int pstrcode_isdigit(uint32_t code);
+int pstrcode_isalnum(uint32_t code);
+int pstrcode_isspace(uint32_t code);
+int pstrcode_ispunct(uint32_t code);
+```
+
+Checks if the codepoint `code` belongs to a class of characters:
+
+- `pstrcode_isalpha` - letters and other alphabetic characters,
+- `pstrcode_isdigit` - decimal digits of any script,
+- `pstrcode_isalnum` - either of the above,
+- `pstrcode_isspace` - whitespace, including line separators,
+- `pstrcode_ispunct` - punctuation and symbols that are not alphabetic.
+
+For ASCII, the results are the same as those of the functions from
+`<ctype.h>` in the "C" locale. They never depend on the current locale.
+

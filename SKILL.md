@@ -26,8 +26,8 @@ cc main.c $(pkg-config --cflags --libs pstring)
 ```
 
 `#include <pstring/pstring.h>` brings in every module, or include only what
-you use: `core`, `search`, `transform`, `casing`, `format`, `encoding`,
-`io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`.
+you use: `core`, `search`, `transform`, `casing`, `unicode`, `format`,
+`encoding`, `io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`.
 
 ## The string model
 
@@ -129,6 +129,18 @@ pstrfree(&s);
     point to, so never pass `PSTR("literal")`.
   - `pstrcaseequal(s)`, `pstrcasecmp(s)` and `pstrcasestr` ignore case without
     allocating. `pstrcasestr` returns the match as a slice in `out`.
+- **Unicode:** lengths, indices, `pstrchr`, character sets (`pstrstrip`,
+  `pstrspn`, `pstrtok`), `pstrdistance` and glob wildcards work on bytes. Keep
+  sets ASCII, and use these for text:
+  - `pstrisutf8` checks and `pstrfixutf8` repairs input.
+  - `pstrnextcode(&chr, &s, &code)` and `pstrnextgrapheme(&chr, &s)` step
+    through `s`. Start with `pstring_t chr = { 0 }` and loop while they return
+    `PSTRING_OK`.
+  - `pstrcount` counts codepoints; `pstrtruncate` limits bytes without
+    splitting one.
+  - `pstrwidth` measures terminal columns. Align with `pstrlpad`, `pstrrpad`
+    and `pstrpad`, since `%10s` pads by bytes.
+  - `pstrcode_isalpha`, `pstrcode_isspace` and others classify codepoints.
 - **Format** (appends):
   - `pstrfmt(dst, fmt, ...)` takes printf formats plus:
     - `%P` a `pstring_t *`

@@ -61,6 +61,7 @@ Reference documentation for each module (manual pages are in `docs/manual`):
 - [Searching](./docs/reference/pstring-search.md)
 - [Transformations](./docs/reference/pstring-transform.md)
 - [Letter casing](./docs/reference/pstring-casing.md)
+- [Unicode text](./docs/reference/pstring-unicode.md)
 - [Formatting](./docs/reference/pstring-format.md)
 - [Encoding and decoding](./docs/reference/pstring-encoding.md)
 - [Streams and file I/O](./docs/reference/pstring-io.md)

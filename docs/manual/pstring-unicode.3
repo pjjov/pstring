@@ -1,0 +1,189 @@
+.TH "UNICODE TEXT PROCESSING" "3" "" "pstring 1.5" "pstring manual"
+.SH NAME
+Unicode text processing \- The length and indices of a pstring are always in bytes.
+.SH SYNOPSIS
+.nf
+\fB#include <unicode.h>\fR
+.fi
+.PP
+.nf
+\fBint pstrisutf8(const pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBint pstrfixutf8(pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBsize_t pstrcount(const pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBint pstrtruncate(pstring_t *str, size_t max);\fR
+.fi
+.PP
+.nf
+\fBint pstrnextcode(pstring_t *out, const pstring_t *str, uint32_t *code);\fR
+.fi
+.PP
+.nf
+\fBint pstrnextgrapheme(pstring_t *out, const pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBsize_t pstrwidth(const pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBint pstrpad(pstring_t *str, size_t width, char chr);
+int pstrlpad(pstring_t *str, size_t width, char chr);
+int pstrrpad(pstring_t *str, size_t width, char chr);\fR
+.fi
+.PP
+.nf
+\fBint pstrcode_width(uint32_t code);\fR
+.fi
+.PP
+.nf
+\fBint pstrcode_isalpha(uint32_t code);
+int pstrcode_isdigit(uint32_t code);
+int pstrcode_isalnum(uint32_t code);
+int pstrcode_isspace(uint32_t code);
+int pstrcode_ispunct(uint32_t code);\fR
+.fi
+.SH DESCRIPTION
+.PP
+The length and indices of a pstring are always in bytes. This module
+provides the other units of UTF\-8 text:
+.IP \(bu 2
+codepoints, the numbers assigned to characters by Unicode,
+.IP \(bu 2
+grapheme clusters, what a reader sees as one character, which can consist
+of many codepoints: a letter with its accents, a flag or an emoji family,
+.IP \(bu 2
+columns, the space that text takes up in a terminal.
+.PP
+.RS 4
+.nf
+pstring_t str = PSTRWRAP("né 👨‍👩‍👧");
+pstring_t chr = { 0 };
+while (pstrnextgrapheme(&chr, &str) == PSTRING_OK)
+    pstrprintf("%P\en", &chr);
+.fi
+.RE
+.PP
+Bytes that are not valid UTF\-8 never cause an error. Each of the longest
+sequences that could have started a character is treated as one \fBU+FFFD\fR
+codepoint, as recommended by the Unicode standard.
+.PP
+For letter case, see \fB<pstring/casing.h>\fR.
+.SH REFERENCE
+.SS pstrisutf8
+.PP
+Checks if \fBstr\fR is valid UTF\-8. An empty string is valid.
+.SS pstrfixutf8
+.PP
+Replaces everything in \fBstr\fR that is not valid UTF\-8 with \fBU+FFFD\fR.
+.PP
+Since \fBU+FFFD\fR is three bytes long, the length of \fBstr\fR can increase. If
+\fBstr\fR is a slice and the result doesn't fit in its capacity, \fBENOMEM\fR is
+returned. On error, \fBstr\fR is left unchanged.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM.
+.SS pstrcount
+.PP
+Returns the number of codepoints in \fBstr\fR.
+.SS pstrtruncate
+.PP
+Shortens \fBstr\fR to at most \fBmax\fR bytes without splitting a codepoint, so the
+result can be up to three bytes shorter than \fBmax\fR. Grapheme clusters can
+be split. If \fBstr\fR is a slice, the memory it points to is not modified.
+.PP
+\fBErrors\fR
+.PP
+EINVAL.
+.SS pstrnextcode
+.PP
+Stores the codepoint of \fBstr\fR that comes after \fBout\fR in \fBcode\fR, if it's not
+\fBNULL\fR, and changes \fBout\fR to a slice of its bytes. After the last one,
+\fBPSTRING_ENOENT\fR is returned and \fBout\fR is left unchanged.
+.PP
+To start from the first codepoint, initialize \fBout\fR with \fB{ 0 }\fR:
+.PP
+.RS 4
+.nf
+uint32_t code;
+pstring_t chr = { 0 };
+while (pstrnextcode(&chr, &str, &code) == PSTRING_OK)
+    printf("U+%04X\en", (unsigned)code);
+.fi
+.RE
+.PP
+\fBout\fR can also be a slice of \fBstr\fR, to start from its end. Invalid bytes
+are read as \fBU+FFFD\fR, but \fBout\fR still contains the original bytes.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOENT.
+.SS pstrnextgrapheme
+.PP
+Changes \fBout\fR to a slice of the grapheme cluster that comes after it in
+\fBstr\fR. It is used in the same way as \fBpstrnextcode\fR. If \fBout\fR is a slice of
+\fBstr\fR, it should end between two clusters.
+.PP
+Clusters are the extended grapheme clusters defined by Unicode Standard
+Annex #29. A line ending \fB\er\en\fR is a single cluster.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOENT.
+.SS pstrwidth
+.PP
+Returns the number of columns \fBstr\fR takes up in a terminal.
+.PP
+This is the sum of \fBpstrcode_width\fR for all codepoints, except for emoji:
+sequences of joined emoji, emoji with a skin tone and characters followed
+by an emoji variation selector (\fBU+FE0F\fR) are two columns wide.
+.PP
+Control characters, including tabs and newlines, have no width. Terminals
+can disagree on the width of emoji and some scripts.
+.SS pstrpad
+.PP
+Inserts \fBchr\fR around \fBstr\fR until it is at least \fBwidth\fR columns wide. Wider
+strings are left unchanged.
+.PP
+\fBpstrpad\fR centers \fBstr\fR, with the odd character at the end. The \fBpstrlpad\fR
+variant only inserts leading characters, aligning \fBstr\fR to the right, while
+\fBpstrrpad\fR only inserts trailing characters, aligning it to the left.
+.PP
+\fBchr\fR must be a printable ASCII character. If \fBstr\fR is a slice and the
+result doesn't fit in its capacity, \fBENOMEM\fR is returned.
+On error, \fBstr\fR is left unchanged.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM.
+.SS pstrcode_width
+.PP
+Returns the number of columns the codepoint \fBcode\fR takes up in a terminal:
+two for East Asian wide characters and most emoji, zero for control
+characters, combining marks and other invisible characters and one for
+everything else.
+.SS pstrcode_isalpha
+.PP
+Checks if the codepoint \fBcode\fR belongs to a class of characters:
+.IP \(bu 2
+\fBpstrcode_isalpha\fR \- letters and other alphabetic characters,
+.IP \(bu 2
+\fBpstrcode_isdigit\fR \- decimal digits of any script,
+.IP \(bu 2
+\fBpstrcode_isalnum\fR \- either of the above,
+.IP \(bu 2
+\fBpstrcode_isspace\fR \- whitespace, including line separators,
+.IP \(bu 2
+\fBpstrcode_ispunct\fR \- punctuation and symbols that are not alphabetic.
+.PP
+For ASCII, the results are the same as those of the functions from
+\fB<ctype.h>\fR in the "C" locale. They never depend on the current locale.

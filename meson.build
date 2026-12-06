@@ -24,6 +24,7 @@ install_headers(
     'include/pstring/search.h',
     'include/pstring/serde.h',
     'include/pstring/transform.h',
+    'include/pstring/unicode.h',
     'include/pstring/wordexp.h',
     subdir: 'pstring',
 )
@@ -51,6 +52,7 @@ install_man(
     'docs/manual/pstring-search.3',
     'docs/manual/pstring-serde.3',
     'docs/manual/pstring-transform.3',
+    'docs/manual/pstring-unicode.3',
     'docs/manual/pstring-wordexp.3',
 )
 

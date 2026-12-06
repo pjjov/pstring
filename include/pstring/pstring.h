@@ -20,6 +20,7 @@
 #include <pstring/search.h>
 #include <pstring/serde.h>
 #include <pstring/transform.h>
+#include <pstring/unicode.h>
 #include <pstring/wordexp.h>
 
 #endif /* PSTRING_H */

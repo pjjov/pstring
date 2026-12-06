@@ -1,0 +1,354 @@
+/*  pstring - fully-featured string library for C
+
+    SPDX-FileCopyrightText: 2026 Предраг Јовановић
+    SPDX-License-Identifier: Apache-2.0
+*/
+
+#include <cpolyfill/assert.h>
+#include <cpolyfill/test.h>
+
+#include <pstring/pstring.h>
+
+#include <ctype.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "unicode_data.h"
+
+#define FFFD "\xEF\xBF\xBD"
+
+/* Invalid UTF-8 and the number of codepoints it's replaced with. */
+static const struct {
+    const char *src;
+    const char *fixed;
+    size_t count;
+} g_invalid[] = {
+    { "\xFF", FFFD, 1 },
+    { "\x80\x80", FFFD FFFD, 2 },
+    { "a\xC3", "a" FFFD, 2 },
+    { "\xC3(", FFFD "(", 2 },
+    { "\xC0\xAF", FFFD FFFD, 2 },             /* overlong */
+    { "\xE0\x80\xAF", FFFD FFFD FFFD, 3 },    /* overlong */
+    { "\xED\xA0\x80", FFFD FFFD FFFD, 3 },    /* surrogate */
+    { "\xE2\x82", FFFD, 1 },                  /* truncated */
+    { "\xE2\x82z", FFFD "z", 2 },             /* truncated */
+    { "\xF0\x9F\x98", FFFD, 1 },              /* truncated */
+    { "\xF0\x9F\x98\xF0\x9F", FFFD FFFD, 2 }, /* truncated */
+    { "\xF4\x90\x80\x80", FFFD FFFD FFFD FFFD, 4 },
+    { "\xC5\xBE\xFF\xC5\xBE", "\xC5\xBE" FFFD "\xC5\xBE", 3 },
+};
+
+#define INVALID_COUNT (sizeof(g_invalid) / sizeof(g_invalid[0]))
+
+int test_unicode_validate(int seed, int rep) {
+    PF_ASSERT_ALWAYS(pstrisutf8(PSTR("")));
+    PF_ASSERT_ALWAYS(pstrisutf8(PSTR("abc ž € \U0001F600")));
+    PF_ASSERT_ALWAYS(pstrisutf8(PSTR("a\0b")));
+    PF_ASSERT_ALWAYS(!pstrisutf8(NULL));
+
+    for (size_t i = 0; i < INVALID_COUNT; i++) {
+        pstring_t str = { 0 };
+        PF_ASSERT_ALWAYS_EQ(pstrcats(&str, g_invalid[i].src, 0), 0);
+        PF_ASSERT_ALWAYS(!pstrisutf8(&str));
+        PF_ASSERT_ALWAYS(pstrcount(&str) == g_invalid[i].count);
+        PF_ASSERT_ALWAYS_EQ(pstrfixutf8(&str), PSTRING_OK);
+        PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&str), g_invalid[i].fixed);
+        PF_ASSERT_ALWAYS(pstrisutf8(&str));
+        PF_ASSERT_ALWAYS(pstrcount(&str) == g_invalid[i].count);
+        pstrfree(&str);
+    }
+
+    /* growing out of the SSO buffer */
+    pstring_t str = { 0 };
+    for (int i = 0; i < 20; i++)
+        PF_ASSERT_ALWAYS_EQ(pstrcatc(&str, '\xFF'), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrfixutf8(&str), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 60);
+    PF_ASSERT_ALWAYS(pstrsuffix(&str, FFFD, 0));
+    pstrfree(&str);
+
+    /* slices are limited to their capacity */
+    char buffer[8] = "\xFFz_____";
+    pstring_t slice;
+    PF_ASSERT_ALWAYS_EQ(pstrwrapb(&slice, buffer, 2, 3), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrfixutf8(&slice), PSTRING_ENOMEM);
+    PF_ASSERT_ALWAYS_STR_EQ(buffer, "\xFFz_____");
+    PF_ASSERT_ALWAYS_EQ(pstrwrapb(&slice, buffer, 2, 4), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrfixutf8(&slice), PSTRING_OK);
+    PF_ASSERT_ALWAYS_STR_EQ(buffer, FFFD "z___");
+    PF_ASSERT_ALWAYS(pstrlen(&slice) == 4);
+
+    PF_ASSERT_ALWAYS_EQ(pstrfixutf8(NULL), PSTRING_EINVAL);
+    return 0;
+}
+
+int test_unicode_count(int seed, int rep) {
+    PF_ASSERT_ALWAYS(pstrcount(PSTR("")) == 0);
+    PF_ASSERT_ALWAYS(pstrcount(NULL) == 0);
+    PF_ASSERT_ALWAYS(pstrcount(PSTR("a\0b")) == 3);
+    PF_ASSERT_ALWAYS(pstrcount(PSTR("ž€\U0001F600")) == 3);
+    PF_ASSERT_ALWAYS(
+        pstrcount(PSTR("ž0123456789012345678901234567890123456789ž0")) == 43
+    );
+    return 0;
+}
+
+int test_unicode_truncate(int seed, int rep) {
+    const char text[] = "až€\U0001F600"; /* 1 + 2 + 3 + 4 bytes */
+    const size_t expected[] = { 0, 1, 1, 3, 3, 3, 6, 6, 6, 6, 10, 10 };
+    pstring_t str;
+
+    for (size_t max = 0; max < 12; max++) {
+        PF_ASSERT_ALWAYS_EQ(pstrwrap(&str, (char *)text, 0, 0), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrtruncate(&str, max), PSTRING_OK);
+        PF_ASSERT_ALWAYS(pstrlen(&str) == expected[max]);
+    }
+
+    /* invalid bytes can be separated */
+    str = PSTRWRAP("\x80\x80\x80\x80\x80");
+    PF_ASSERT_ALWAYS_EQ(pstrtruncate(&str, 4), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 4);
+    str = PSTRWRAP("\xE2\x82");
+    PF_ASSERT_ALWAYS_EQ(pstrtruncate(&str, 1), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 1);
+
+    pstring_t owned = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&owned, text, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrtruncate(&owned, 5), PSTRING_OK);
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&owned), "až");
+    pstrfree(&owned);
+
+    PF_ASSERT_ALWAYS_EQ(pstrtruncate(NULL, 1), PSTRING_EINVAL);
+    return 0;
+}
+
+int test_unicode_codes(int seed, int rep) {
+    const uint32_t expected[] = { 'a', 0x17E, 0xFFFD, 0x1F600, 0 };
+    const size_t sizes[] = { 1, 2, 1, 4, 1 };
+    pstring_t str = PSTRWRAP("až\xFF\U0001F600\0");
+    pstring_t chr = { 0 };
+    uint32_t code;
+    size_t at = 0;
+
+    for (int i = 0; i < 5; i++) {
+        PF_ASSERT_ALWAYS_EQ(pstrnextcode(&chr, &str, &code), PSTRING_OK);
+        PF_ASSERT_ALWAYS(code == expected[i]);
+        PF_ASSERT_ALWAYS(pstrbuf(&chr) == pstrbuf(&str) + at);
+        PF_ASSERT_ALWAYS(pstrlen(&chr) == sizes[i]);
+        at += sizes[i];
+    }
+
+    /* the end is reported repeatedly */
+    PF_ASSERT_ALWAYS_EQ(pstrnextcode(&chr, &str, &code), PSTRING_ENOENT);
+    PF_ASSERT_ALWAYS_EQ(pstrnextcode(&chr, &str, &code), PSTRING_ENOENT);
+    PF_ASSERT_ALWAYS(pstrend(&chr) == pstrend(&str));
+
+    /* starting from a slice, without the codepoint */
+    PF_ASSERT_ALWAYS_EQ(pstrslice(&chr, &str, 0, 1), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrnextcode(&chr, &str, NULL), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrequals(&chr, "ž", 0));
+
+    /* a string inside of its own structure */
+    pstring_t sso = { 0 };
+    chr = (pstring_t) { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrnextcode(&chr, &sso, &code), PSTRING_ENOENT);
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&sso, "žа", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrnextcode(&chr, &sso, &code), PSTRING_OK);
+    PF_ASSERT_ALWAYS_EQ(pstrnextcode(&chr, &sso, &code), PSTRING_OK);
+    PF_ASSERT_ALWAYS(code == 0x430);
+    PF_ASSERT_ALWAYS_EQ(pstrnextcode(&chr, &sso, &code), PSTRING_ENOENT);
+
+    /* slices of other strings are rejected */
+    PF_ASSERT_ALWAYS_EQ(pstrnextcode(&chr, &str, &code), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrnextcode(NULL, &str, &code), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrnextcode(&chr, NULL, &code), PSTRING_EINVAL);
+    return 0;
+}
+
+/* Joins the clusters of `str`, adding a '|' after each one. */
+static void split_clusters(pstring_t *out, const pstring_t *str) {
+    pstring_t chr = { 0 };
+    int res;
+
+    pstrclear(out);
+    while ((res = pstrnextgrapheme(&chr, str)) == PSTRING_OK) {
+        PF_ASSERT_ALWAYS(pstrlen(&chr) > 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcat(out, &chr), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcatc(out, '|'), 0);
+    }
+    PF_ASSERT_ALWAYS_EQ(res, PSTRING_ENOENT);
+}
+
+int test_unicode_graphemes(int seed, int rep) {
+    pstring_t str = { 0 }, out = { 0 };
+
+    for (size_t i = 0; i < sizeof(g_clusters) / sizeof(g_clusters[0]); i++) {
+        pstrclear(&str);
+        for (const char *chr = g_clusters[i]; *chr; chr++)
+            if (*chr != '|')
+                PF_ASSERT_ALWAYS_EQ(pstrcatc(&str, *chr), 0);
+
+        split_clusters(&out, &str);
+        PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&out), g_clusters[i]);
+    }
+
+    split_clusters(&out, PSTR(""));
+    PF_ASSERT_ALWAYS(pstrlen(&out) == 0);
+    split_clusters(
+        &out,
+        PSTR(
+            "a\xFF\xFF\u0301"
+            "b"
+        )
+    );
+    PF_ASSERT_ALWAYS(pstrequals(&out, "a|\xFF|\xFF\u0301|b|", 0));
+
+    PF_ASSERT_ALWAYS_EQ(pstrnextgrapheme(NULL, &str), PSTRING_EINVAL);
+    pstrfree(&str);
+    pstrfree(&out);
+    return 0;
+}
+
+int test_unicode_width(int seed, int rep) {
+    static const struct {
+        const char *str;
+        size_t width;
+    } cases[] = {
+        { "", 0 },
+        { "abc", 3 },
+        { "a\tb\r\n\x7F", 2 },
+        { "0123456789012345678901234567890123456789\n", 40 },
+        { "žљ", 2 },
+        { "e\u0301", 1 },
+        { "日本", 4 },
+        { "\uFF76\uFF9E", 2 },       /* halfwidth katakana */
+        { "\u1112\u1161\u11AB", 2 }, /* decomposed Hangul */
+        { "กำ", 2 },                 /* Thai */
+        { "a\u200Bb", 2 },
+        { "a\u3164b", 2 }, /* Hangul filler */
+        { "\xFF", 1 },
+        /* emoji */
+        { "\U0001F600", 2 },
+        { "\U0001F44D\U0001F3FD", 2 }, /* with a skin tone */
+        { "☝", 1 },
+        { "☝\U0001F3FD", 2 },
+        { "❤", 1 },
+        { "❤\uFE0F", 2 },
+        { "❤\uFE0F\u200D\U0001F525", 2 },
+        { "❤\u200D\U0001F525", 2 },
+        { "\U0001F468\u200D\U0001F469\u200D\U0001F467", 2 },
+        { "\U0001F469\u200D❤\uFE0F\u200D\U0001F468", 2 },
+        { "\U0001F1F7\U0001F1F8", 2 }, /* flag */
+        { "1\uFE0F\u20E3", 2 },        /* keycap */
+        { "x1\uFE0F\u20E3y", 4 },
+        { "a\uFE0F", 1 },     /* not an emoji */
+        { "a\U0001F3FD", 3 }, /* a separate skin tone */
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        pstring_t str = { 0 };
+        PF_ASSERT_ALWAYS_EQ(pstrcats(&str, cases[i].str, 0), 0);
+        PF_ASSERT_ALWAYS_EQ((int)pstrwidth(&str), (int)cases[i].width);
+        pstrfree(&str);
+    }
+
+    PF_ASSERT_ALWAYS(pstrwidth(NULL) == 0);
+    return 0;
+}
+
+typedef int(pad_fn)(pstring_t *str, size_t width, char chr);
+
+static void check_pad(
+    pad_fn *fn, const char *src, size_t width, const char *expected
+) {
+    pstring_t str = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&str, src, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(fn(&str, width, '.'), PSTRING_OK);
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&str), expected);
+    pstrfree(&str);
+}
+
+int test_unicode_pad(int seed, int rep) {
+    check_pad(pstrlpad, "ž", 4, "...ž");
+    check_pad(pstrrpad, "ž", 4, "ž...");
+    check_pad(pstrpad, "ž", 4, ".ž..");
+    check_pad(pstrpad, "ž", 5, "..ž..");
+    check_pad(pstrrpad, "日本", 5, "日本.");
+    check_pad(pstrrpad, "日本", 4, "日本");
+    check_pad(pstrrpad, "日本", 1, "日本");
+    check_pad(pstrpad, "", 3, "...");
+    check_pad(
+        pstrlpad,
+        "a",
+        50,
+        "................................................."
+        "a"
+    );
+
+    char buffer[8] = "ab_____";
+    pstring_t slice;
+    PF_ASSERT_ALWAYS_EQ(pstrwrapb(&slice, buffer, 2, 4), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrpad(&slice, 5, ' '), PSTRING_ENOMEM);
+    PF_ASSERT_ALWAYS_EQ(pstrpad(&slice, SIZE_MAX, ' '), PSTRING_ENOMEM);
+    PF_ASSERT_ALWAYS_STR_EQ(buffer, "ab_____");
+    PF_ASSERT_ALWAYS_EQ(pstrpad(&slice, 4, ' '), PSTRING_OK);
+    PF_ASSERT_ALWAYS_STR_EQ(buffer, " ab ___");
+
+    pstring_t str = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrlpad(&str, SIZE_MAX, ' '), PSTRING_ENOMEM);
+    PF_ASSERT_ALWAYS_EQ(pstrlpad(&str, 3, '\n'), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrlpad(&str, 3, '\xC5'), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrlpad(NULL, 3, ' '), PSTRING_EINVAL);
+    return 0;
+}
+
+int test_unicode_classes(int seed, int rep) {
+    for (int c = 0; c < 128; c++) {
+        uint32_t code = (uint32_t)c;
+        PF_ASSERT_ALWAYS_EQ(pstrcode_isalpha(code), isalpha(c) != 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcode_isdigit(code), isdigit(c) != 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcode_isalnum(code), isalnum(c) != 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcode_isspace(code), isspace(c) != 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcode_ispunct(code), ispunct(c) != 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcode_width(code), isprint(c) != 0);
+    }
+
+    PF_ASSERT_ALWAYS(pstrcode_isalpha(0x459));   /* љ */
+    PF_ASSERT_ALWAYS(pstrcode_isalpha(0x65E5));  /* 日 */
+    PF_ASSERT_ALWAYS(pstrcode_isdigit(0x663));   /* Arabic three */
+    PF_ASSERT_ALWAYS(!pstrcode_isdigit(0xB2));   /* superscript two */
+    PF_ASSERT_ALWAYS(pstrcode_isspace(0xA0));    /* no-break space */
+    PF_ASSERT_ALWAYS(pstrcode_isspace(0x3000));  /* ideographic space */
+    PF_ASSERT_ALWAYS(!pstrcode_isspace(0x200B)); /* zero width space */
+    PF_ASSERT_ALWAYS(pstrcode_ispunct(0x201E));  /* „ */
+    PF_ASSERT_ALWAYS(pstrcode_ispunct(0x20AC));  /* € */
+
+    /* compared with a hash of the Unicode data, from tools/unicode.py */
+    uint64_t hash = 0xCBF29CE484222325ull;
+    for (uint32_t code = 0; code <= 0x10FFFF; code++) {
+        if (code >= 0xD800 && code <= 0xDFFF)
+            continue;
+
+        int value = pstrcode_width(code) | pstrcode_isalpha(code) << 2
+            | pstrcode_isdigit(code) << 3 | pstrcode_isspace(code) << 4
+            | pstrcode_ispunct(code) << 5;
+        hash = (hash ^ (uint64_t)value) * 0x100000001B3ull;
+    }
+    PF_ASSERT_ALWAYS(hash == UNICODE_HASH);
+
+    PF_ASSERT_ALWAYS(!pstrcode_isalnum(UINT32_MAX));
+    PF_ASSERT_ALWAYS(!pstrcode_ispunct(0x110000));
+    return 0;
+}
+
+const pf_test_t suite_unicode[] = {
+    { test_unicode_validate, "/pstring/unicode/validate" },
+    { test_unicode_count, "/pstring/unicode/count" },
+    { test_unicode_truncate, "/pstring/unicode/truncate" },
+    { test_unicode_codes, "/pstring/unicode/codes" },
+    { test_unicode_graphemes, "/pstring/unicode/graphemes" },
+    { test_unicode_width, "/pstring/unicode/width" },
+    { test_unicode_pad, "/pstring/unicode/pad" },
+    { test_unicode_classes, "/pstring/unicode/classes" },
+    { 0 },
+};

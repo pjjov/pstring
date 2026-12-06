@@ -12,12 +12,13 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 
 | Path | Contents |
 | ---- | -------- |
-| `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `casing`, `format`, `encoding`, `io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all. |
+| `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `casing`, `unicode`, `format`, `encoding`, `io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all. |
 | `include/pstring/pattern/*.h` | Header-only regex adapters (`posix`, `pcre2`, `onig`). The library never links these engines. |
 | `src/*.c` | One file per module, plus `global.c` (exceptions) and `simd.c` (SSE2/AVX2 paths). |
 | `src/encoding/`, `src/format/` | Encoders and decoders, and the JSON/XML formats (`backend.h` declares them for `serde.c` and `object.c`). |
 | `src/array.h`, `src/stream.h` | Private helpers, never installed (see "cpolyfill" below). |
 | `src/casing_table.h`, `test/casing_hash.h` | Generated from the Unicode Character Database by `tools/casing.py`. Do not edit. |
+| `src/unicode_table.h`, `test/unicode_data.h` | The same, by `tools/unicode.py`. Use one Unicode version for both. |
 | `test/*.c` | One test file per module; `test/main.c` registers the suites. |
 | `docs/reference/*.md`, `docs/manual/*.3` | Generated from the header doc comments by `nanodoc`. |
 | `subprojects/*.wrap` | Dependencies: `cpolyfill` (required), `allocator_t` (required), `xxhash` (optional). |
