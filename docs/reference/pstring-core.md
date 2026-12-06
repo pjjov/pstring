@@ -20,7 +20,7 @@ is not noticable most of the time, but can cause obscure bugs if misused.
 
 - [`pstring_error`](#pstring_error) — Error codes are negated versions of POSIX ones.
 - [`PSTRTHROW`](#pstrthrow) — These macros emit an exception with the given error code and message.
-- [`pstrthrow`](#pstrthrow-2) — Emits an exception with given message.
+- [`pstrthrow`](#pstrthrow) — Emits an exception with given message.
 - [`pstrthrowf`](#pstrthrowf) — Emits an exception with given formatting.
 - [`pstrvthrowf`](#pstrvthrowf) — Emits an exception with given formatting.
 - [`pstrrethrow`](#pstrrethrow) — Emits the exception `e` for the next catcher.
@@ -49,7 +49,7 @@ is not noticable most of the time, but can cause obscure bugs if misused.
 - [`pstrslice`](#pstrslice) — Initializes `out` as a slice of bytes from `str`, starting at `from` (inclusive) and ending at `to` (exclusive).
 - [`pstrcut`](#pstrcut) — Removes characters around the specified slice of bytes from `str`, starting at `from` (inclusive) and ending at `to` (exclusive).
 - [`pstrrange`](#pstrrange) — Initializes `out` as a range of bytes from `str`, starting at `from` (inclusive) and ending at `to` (exclusive).
-- [`PSTRWRAP`](#pstrwrap-2) — Initializes a `pstring_t` as a slice of `str`, which is assumed to be a null-terminated statically allocated string/array.
+- [`PSTRWRAP`](#pstrwrap) — Initializes a `pstring_t` as a slice of `str`, which is assumed to be a null-terminated statically allocated string/array.
 - [`PSTR`](#pstr) — Returns a reference to `pstring_t` that is initialized as a slice of `str`, which is assumed to be a null-terminated statically allocated string/array.
 - [`pstrreserve`](#pstrreserve) — Reserves space to fit additional `count` items in `str`
 - [`pstrgrow`](#pstrgrow) — Extends `str`'s buffer by at least `count` bytes.
@@ -131,7 +131,7 @@ its error code. To catch them:
     } PF_TRY_END;
 ```
 
-<a id="pstrthrow-2"></a>
+<a id="pstrthrow"></a>
 
 ## `pstrthrow`
 
@@ -505,7 +505,7 @@ If `to` is `NULL` or invalid, it's set to the end of the pstring.
 
 EINVAL.
 
-<a id="pstrwrap-2"></a>
+<a id="pstrwrap"></a>
 
 ## `PSTRWRAP`
 

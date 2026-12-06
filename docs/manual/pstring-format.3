@@ -41,7 +41,8 @@ additional encoding support:
 .IP \(bu 2
 \fB%D\fR \- prints calendar time using the passed format.
 .IP \(bu 2
-\fB%?\fR \- serializes a pointer to a type indicated by the passed \fBint\fR id.
+\fB%J\fR \- saves a value as compact JSON, taking a \fBpserde_fn\fR and a
+pointer to the value (see \fB<pstring/serde.h>\fR).
 .IP \(bu 2
 \fB%!\fR \- encodes the following format option using the specified encoding.
 .IP \(bu 2
@@ -64,8 +65,8 @@ additional encoding support:
     pstring_t *str, *other;
     pstrfmt(str, "%P", other);
 
-    int num;
-    pstrfmt(str, "%?", PF_TYPE_INT, &num);
+    struct config cfg;
+    pstrfmt(str, "%J", config_fields, &cfg);
 
     struct tm date = { .tm_mday = 30 };
     pstrfmt(str, "%D", "%A %c", &date);

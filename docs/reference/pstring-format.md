@@ -8,7 +8,8 @@ additional encoding support:
 
 - `%P` - prints the passed `pstring_t *` argument.
 - `%D` - prints calendar time using the passed format.
-- `%?` - serializes a pointer to a type indicated by the passed `int` id.
+- `%J` - saves a value as compact JSON, taking a `pserde_fn` and a
+  pointer to the value (see `<pstring/serde.h>`).
 - `%!` - encodes the following format option using the specified encoding.
 - `%Ib`, `%Ub` - prints `int8_t` and `uint8_t` respectively.
 - `%Iw`, `%Uw` - prints `int16_t` and `uint16_t` respectively.
@@ -22,8 +23,8 @@ additional encoding support:
     pstring_t *str, *other;
     pstrfmt(str, "%P", other);
 
-    int num;
-    pstrfmt(str, "%?", PF_TYPE_INT, &num);
+    struct config cfg;
+    pstrfmt(str, "%J", config_fields, &cfg);
 
     struct tm date = { .tm_mday = 30 };
     pstrfmt(str, "%D", "%A %c", &date);

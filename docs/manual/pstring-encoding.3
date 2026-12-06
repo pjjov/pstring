@@ -207,6 +207,10 @@ For decoding variant, parameter \fBlength\fR should point to the maximum length
 of the buffer \fBdst\fR, which will be changed by the function to the number of
 codepoints decoded.
 .PP
+Invalid input is replaced with the replacement character \fBU+FFFD\fR: when
+encoding, codepoints in the surrogate range (\fB0xD800\fR\-\fB0xDFFF\fR) or above
+\fB0x10FFFF\fR, and when decoding, byte sequences that are not valid UTF\-8.
+.PP
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM, EENCODE, EDECODE.
@@ -238,6 +242,9 @@ EINVAL, ENOMEM, EENCODE, EDECODE.
 .PP
 Encodes/decodes \fBsrc\fR as a JSON string into \fBdst\fR.
 .PP
+When decoding, a surrogate pair such as \fB\euD83D\euDE00\fR is decoded as a
+single character, and an unpaired surrogate is replaced with \fBU+FFFD\fR.
+.PP
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM, EENCODE, EDECODE.
@@ -259,11 +266,13 @@ EINVAL, ENOMEM, ENOENT, EENCODE, EDECODE.
 .PP
 Reads a UTF\-8 character and stores it in \fBout\fR if it's not \fBNULL\fR.
 Returns a pointer to the first byte after the read character.
+A sequence that is not valid UTF\-8 is read as \fBU+FFFD\fR.
 .SS pstr_write_utf8
 .PP
 Writes a UTF\-8 character and stores it in \fBout\fR, returning the
 end of the written byte sequence. The output buffer should
-be big enough to store at least 4 bytes.
+be big enough to store at least 4 bytes. Returns \fBNULL\fR without
+writing anything if \fBc\fR is above \fB0x10FFFF\fR.
 .SS pstr_read_utf16
 .PP
 Reads one UTF\-16 code unit sequence (one code unit, or a surrogate

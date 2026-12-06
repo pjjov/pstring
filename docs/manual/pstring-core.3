@@ -299,7 +299,7 @@ its error code. To catch them:
     PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
         ...
     } PF_CATCH(e) {
-        fprintf(stderr, "%s: %s\\n", e\->func, e\->msg);
+        fprintf(stderr, "%s: %s\en", e\->func, e\->msg);
     } PF_TRY_END;
 .fi
 .RE

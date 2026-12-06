@@ -49,6 +49,7 @@ install_man(
     'docs/manual/pstring-pattern-posix.3',
     'docs/manual/pstring-pattern.3',
     'docs/manual/pstring-search.3',
+    'docs/manual/pstring-serde.3',
     'docs/manual/pstring-transform.3',
     'docs/manual/pstring-wordexp.3',
 )

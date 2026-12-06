@@ -1,0 +1,629 @@
+.TH "SERIALIZATION OF C VALUES THROUGH CALLBACKS." "3" "" "pstring 1.5" "pstring manual"
+.SH NAME
+Serialization of C values through callbacks. \- A pserde_fn describes the fields of one C struct, and the same callback saves, loads and releases it: | Mode | The callback runs | A field function | Returns | | \-\-\-\- | \-\-\-\- | \-\-\-\- | \-\-\-\- | | save | once | writes its key and value | false | | load | once per key, then once more at the end | reads the value if the key is its name | true when it took the key | | release | once | frees what loading allocated | false | Because a field function returns true only when it takes the pending key, a callback can chain them with || or test each one with if.
+.SH SYNOPSIS
+.nf
+\fB#include <serde.h>\fR
+.fi
+.PP
+.nf
+\fBtypedef struct pstrenum_t {
+    const char *name;
+    int value;
+} pstrenum_t;\fR
+.fi
+.PP
+.nf
+\fBtypedef int (*pserde_fn)(pserde_t *s, void *value);\fR
+.fi
+.PP
+.nf
+\fBtypedef int (*pserde_item_fn)(pserde_t *s, size_t index, void *user);\fR
+.fi
+.PP
+.nf
+\fBtypedef void (*pserde_error_fn)(
+    pserde_t *s, int code, const char *path, const char *message, void *user
+);\fR
+.fi
+.PP
+.nf
+\fBstruct pserde_t {
+
+    allocator_t *allocator;
+    bool allow_unknown;
+    bool allow_null;
+    int indent;
+    int max_depth;
+    FILE *err;
+
+
+    bool failed;
+    int error;
+    pstring_t message;
+
+
+    pf_stream_t *stream;
+    void *format_data;
+
+
+    struct pserde__impl *impl;
+};\fR
+.fi
+.PP
+.nf
+\fBint pserde_save(
+    const char *format, pf_stream_t *stream, pserde_fn fn, const void *value
+);\fR
+.fi
+.PP
+.nf
+\fBint pserde_load(
+    const char *format, pf_stream_t *stream, pserde_fn fn, void *value
+);\fR
+.fi
+.PP
+.nf
+\fBint pserde_save_obj(pstrobj_t *out, pserde_fn fn, const void *value);
+int pserde_load_obj(const pstrobj_t *in, pserde_fn fn, void *value);\fR
+.fi
+.PP
+.nf
+\fBint pserde_release(pserde_fn fn, void *value, allocator_t *allocator);\fR
+.fi
+.PP
+.nf
+\fBconst char *pserde_last_error(void);\fR
+.fi
+.PP
+.nf
+\fBint pserde_init(
+    pserde_t *s, const char *format, int mode, pf_stream_t *stream
+);
+int pserde_init_obj(pserde_t *s, int mode, pstrobj_t *obj);
+int pserde_init_format(
+    pserde_t *s, const pserde_format_t *format, int mode, pf_stream_t *stream
+);\fR
+.fi
+.PP
+.nf
+\fBvoid pserde_free(pserde_t *s);\fR
+.fi
+.PP
+.nf
+\fBint pserde_run(pserde_t *s, pserde_fn fn, void *value);
+int pserde_run_value(pserde_t *s, pserde_fn fn, void *value);\fR
+.fi
+.PP
+.nf
+\fBvoid pserde_set_error_fn(pserde_t *s, pserde_error_fn fn, void *user);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_saving(const pserde_t *s);
+bool pserde_loading(const pserde_t *s);
+bool pserde_releasing(const pserde_t *s);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_end(const pserde_t *s);\fR
+.fi
+.PP
+.nf
+\fBconst pstring_t *pserde_key(const pserde_t *s);\fR
+.fi
+.PP
+.nf
+\fBint pserde_type(const pserde_t *s);\fR
+.fi
+.PP
+.nf
+\fBconst char *pserde_path(pserde_t *s);\fR
+.fi
+.PP
+.nf
+\fBvoid pserde_error(pserde_t *s, const char *fmt, ...);
+void pserde_verror(pserde_t *s, const char *fmt, va_list args);
+void pserde_fail(pserde_t *s, int code, const char *fmt, ...);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_seen(const pserde_t *s, const char *name);
+bool pserde_require(pserde_t *s, const char *name);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_bool(pserde_t *s, const char *name, bool *value);
+bool pserde_int(pserde_t *s, const char *name, int *value);
+bool pserde_int_range(
+    pserde_t *s, const char *name, int min, int max, int *value
+);
+bool pserde_long(pserde_t *s, const char *name, long *value);
+bool pserde_int64(pserde_t *s, const char *name, int64_t *value);
+bool pserde_int64_range(
+    pserde_t *s, const char *name, int64_t min, int64_t max, int64_t *value
+);
+bool pserde_size(pserde_t *s, const char *name, size_t *value);
+bool pserde_float(pserde_t *s, const char *name, float *value);
+bool pserde_double(pserde_t *s, const char *name, double *value);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_pstring(pserde_t *s, const char *name, pstring_t *value);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_buffer(
+    pserde_t *s, const char *name, char *buffer, size_t size
+);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_enum(
+    pserde_t *s, const char *name, const pstrenum_t *values, int *value
+);
+bool pserde_flags(
+    pserde_t *s, const char *name, const pstrenum_t *values, int *value
+);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_object(
+    pserde_t *s, const char *name, pserde_fn fn, void *value
+);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_value(
+    pserde_t *s, const char *name, pserde_fn fn, void *value
+);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_array(
+    pserde_t *s,
+    const char *name,
+    void **items,
+    size_t *count,
+    size_t size,
+    pserde_fn fn
+);
+bool pserde_fixed(
+    pserde_t *s,
+    const char *name,
+    void *items,
+    size_t *count,
+    size_t capacity,
+    size_t size,
+    pserde_fn fn
+);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_list(
+    pserde_t *s, const char *name, size_t *count, pserde_item_fn fn, void *user
+);\fR
+.fi
+.PP
+.nf
+\fBint pserde_item_bool(pserde_t *s, void *item);
+int pserde_item_int(pserde_t *s, void *item);
+int pserde_item_int64(pserde_t *s, void *item);
+int pserde_item_double(pserde_t *s, void *item);
+int pserde_item_pstring(pserde_t *s, void *item);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_any(pserde_t *s, const char *name, pstrobj_t **value);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_rest(pserde_t *s, pstrobj_t **rest);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_skip(pserde_t *s, const char *name);\fR
+.fi
+.PP
+.nf
+\fBbool pserde_null(pserde_t *s, const char *name);\fR
+.fi
+.PP
+.nf
+\fBenum pserde_token {
+    PSERDE_TOKEN_END,
+    PSERDE_TOKEN_BEGIN_DICT,
+    PSERDE_TOKEN_BEGIN_LIST,
+    PSERDE_TOKEN_CLOSE,
+    PSERDE_TOKEN_KEY,
+    PSERDE_TOKEN_SCALAR,
+};\fR
+.fi
+.PP
+.nf
+\fBenum pserde_format_flag {
+
+    PSERDE_FORMAT_TEXT = 1,
+};\fR
+.fi
+.PP
+.nf
+\fBtypedef struct pserde_scan_t {
+    int token;
+    pstring_t *key;
+    pstrobj_t *scalar;
+} pserde_scan_t;\fR
+.fi
+.PP
+.nf
+\fBstruct pserde_format_t {
+    const char *name;
+    int flags;
+
+
+    int (*open)(pserde_t *s);
+    void (*close)(pserde_t *s);
+
+
+    int (*begin)(pserde_t *s, int kind);
+    int (*end)(pserde_t *s, int kind);
+    int (*key)(pserde_t *s, const pstring_t *key);
+    int (*scalar)(pserde_t *s, const pstrobj_t *value);
+
+
+    int (*read)(pserde_t *s, pserde_scan_t *token);
+
+
+    int (*load)(pf_stream_t *stream, allocator_t *allocator, pstrobj_t **out);
+    int (*save)(const pstrobj_t *obj, pf_stream_t *stream, int indent);
+};\fR
+.fi
+.PP
+.nf
+\fBint pserde_register(const pserde_format_t *format);\fR
+.fi
+.PP
+.nf
+\fBconst pserde_format_t *pserde_find_format(const char *name);\fR
+.fi
+.SH DESCRIPTION
+.PP
+A \fBpserde_fn\fR describes the fields of one C struct, and the same callback
+saves, loads and releases it:
+.PP
+| Mode | The callback runs | A field function | Returns |
+| \-\-\-\- | \-\-\-\- | \-\-\-\- | \-\-\-\- |
+| save | once | writes its key and value | false |
+| load | once per key, then once more at the end | reads the value if the key is its name | true when it took the key |
+| release | once | frees what loading allocated | false |
+.PP
+Because a field function returns true only when it takes the pending key,
+a callback can chain them with \fB||\fR or test each one with \fBif\fR. While
+saving, every field returns false, so the whole chain runs and keys are
+written in the order of the callback.
+.PP
+Field functions never throw and never return error codes. Errors are
+recorded in the \fBpserde_t\fR, with the JSON Pointer of the value
+(\fB/server/port: expected an integer in 1..65535\fR), and a run returns the
+first one. Loading continues after an invalid value or unknown key, so a
+document reports all of its mistakes at once; syntax errors, running out
+of memory and every error while saving stop the run.
+.PP
+.RS 4
+.nf
+struct server { pstring_t host; int port; int mode; };
+struct config { struct server server; int *ports; size_t nports; };
+
+static const pstrenum_t modes[] = { { "http", 0 }, { "https", 1 }, { 0 } };
+
+static int server_fields(pserde_t *s, void *user) {
+    struct server *v = user;
+
+    if (pserde_end(s)) { // loading: every key has been seen
+        pserde_require(s, "host");
+        return 0;
+    }
+
+    return pserde_pstring(s, "host", &v\->host)
+        || pserde_int_range(s, "port", 1, 65535, &v\->port)
+        || pserde_enum(s, "mode", modes, &v\->mode);
+}
+
+static int config_fields(pserde_t *s, void *user) {
+    struct config *c = user;
+
+    return pserde_object(s, "server", server_fields, &c\->server)
+        || pserde_array(s, "ports", (void **)&c\->ports, &c\->nports,
+                        sizeof(int), pserde_item_int)
+        || pserde_skip(s, "legacy"); // accepted and ignored
+}
+
+struct config cfg = { .server = { PSTRWRAP("localhost"), 80, 0 } };
+
+if (pserde_load("json", stream, config_fields, &cfg))
+    fprintf(stderr, "%s\en", pserde_last_error());
+pserde_save("json", out, config_fields, &cfg);
+pserde_release(config_fields, &cfg, NULL);
+.fi
+.RE
+.PP
+Keys follow the naming of \fBpstrobj_load_xml\fR: in XML, \fB"@id"\fR is an
+attribute and \fB"#text"\fR the text of an element; in JSON both are plain
+keys. The \fB"obj"\fR backend (\fBpserde_save_obj\fR, \fBpserde_load_obj\fR) saves to
+and loads from a \fBpstrobj_t\fR tree, which allows overlays: load defaults,
+apply a patch with \fBpstrobj_merge\fR, then load the struct from the result.
+.PP
+JSON is read token by token, without building a tree. XML is loaded into
+a \fBpstrobj_t\fR first, and saved from one. XML is untyped, so with it a
+string field also takes a number or bool as its text, and null (an empty
+element) is an empty string, list or object.
+.SH REFERENCE
+.SS pstrenum_t
+.PP
+A name for an int value, for \fBpserde_enum\fR and \fBpserde_flags\fR. A table
+ends with a NULL name. The layout is the one of cpolyfill's
+\fBpf_option_enum_t\fR, so a table of either type can be cast to the other.
+.SS pserde_fn
+.PP
+Describes the fields of an object (a struct), or a single value for
+\fBpserde_value\fR, list items and \fBpserde_run_value\fR. An object callback
+runs once when saving and releasing, and once per key and then at the
+end when loading. The return value is ignored unless it is negative: an
+error code, which stops the run.
+.SS pserde_item_fn
+.PP
+Handles item \fBindex\fR of a list for \fBpserde_list\fR.
+.SS pserde_error_fn
+.PP
+Receives every error of a run: its code, the JSON Pointer of the value
+and the message without the path.
+.SS pserde_t
+.PP
+The state of one run. Initialize it with \fBpserde_init\fR, set the options,
+run it once and free it with \fBpserde_free\fR.
+.SS pserde_save
+.PP
+Saves \fBvalue\fR, described by \fBfn\fR, in \fBformat\fR ("json", "xml" or a
+registered format) to \fBstream\fR.
+NaN), ERANGE (too deep).
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOSYS (unknown format), ENOMEM, EIO, EDOM (infinity or
+.SS pserde_load
+.PP
+Loads \fBvalue\fR, described by \fBfn\fR, from a \fBformat\fR document in \fBstream\fR.
+Fields that don't appear keep their values, so set the defaults first.
+On failure, \fBvalue\fR may be partly loaded: \fBpserde_release\fR frees what was
+loaded.
+(syntax), ENOMEM, EIO.
+.PP
+\fBErrors\fR
+.PP
+EINVAL (invalid values or unknown keys), ENOSYS, EOBJECT
+.SS pserde_save_obj
+.PP
+Saves \fBvalue\fR into the object \fBout\fR, replacing its value but not its
+key, or loads it from the tree \fBin\fR.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, ERANGE (too deep).
+.SS pserde_release
+.PP
+Frees what loading allocated in \fBvalue\fR: owned strings, arrays and trees.
+Arrays must come from \fBallocator\fR. Pointers are set to NULL, counts to 0
+and owned strings to empty strings; slices are left alone.
+.PP
+\fBErrors\fR
+.PP
+EINVAL.
+.SS pserde_last_error
+.PP
+The message of the last failed run or init on this thread, or "".
+.SS pserde_init
+.PP
+Initializes \fBs\fR for one run in \fBmode\fR (\fBPSERDE_SAVE\fR, \fBPSERDE_LOAD\fR or
+\fBPSERDE_RELEASE\fR) with \fBformat\fR, or with a \fBpstrobj_t\fR tree for
+\fBpserde_init_obj\fR: saving replaces the value of \fBobj\fR, loading reads it.
+Releasing needs neither a format nor a stream. Set the options, run it
+and free it:
+.PP
+.RS 4
+.nf
+pserde_t s;
+pserde_init(&s, "json", PSERDE_SAVE, stream);
+s.indent = 2;
+rc = pserde_run(&s, config_fields, &cfg);
+pserde_free(&s);
+.fi
+.RE
+.PP
+ENOMEM.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOSYS (unknown format, or one that can't do \fBmode\fR),
+.SS pserde_free
+.PP
+Frees the state and message of \fBs\fR.
+.SS pserde_run
+.PP
+Runs \fBfn\fR on the root object. \fBpserde_run_value\fR runs a value callback
+instead, for a root that is not an object. A \fBpserde_t\fR runs once.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, the errors of \fBpserde_save\fR or \fBpserde_load\fR.
+.SS pserde_set_error_fn
+.PP
+Sets a function that receives every error of the run.
+.SS pserde_saving
+.PP
+The mode of the run.
+.SS pserde_end
+.PP
+Loading: whether this is the last call of an object callback, after all
+keys. Use it to check required keys, derive fields or validate
+combinations. Field functions do nothing in this call.
+.SS pserde_key
+.PP
+Loading: the key waiting to be taken, or NULL. Lets a callback handle
+keys it doesn't know in advance (a map): take it with any field
+function, naming it with this key.
+.PP
+.RS 4
+.nf
+static int env_fields(pserde_t *s, void *user) {
+    struct env *e = user;
+    if (pserde_saving(s)) {
+        for (size_t i = 0; i < e\->count; i++)
+            pserde_pstring(s, pstrbuf(&e\->names[i]), &e\->values[i]);
+        return 0;
+    }
+    const pstring_t *key = pserde_key(s);
+    return key && pserde_pstring(s, pstrbuf(key), env_add(e, key));
+}
+.fi
+.RE
+.SS pserde_type
+.PP
+Loading: the type of the pending value (\fBPSTROBJ_NULL\fR ...
+\fBPSTROBJ_DICT\fR), to accept several shapes for one key, or \-1 when no
+value is pending.
+.SS pserde_path
+.PP
+The JSON Pointer of the current value, as used in messages. Valid until
+the next call.
+.SS pserde_error
+.PP
+Records an error at the current path: EINVAL for \fBpserde_error\fR, \fBcode\fR
+for \fBpserde_fail\fR. The run fails. While loading, later field functions
+keep going after EINVAL; any other code, and any error while saving,
+stops the run and later field functions do nothing.
+.SS pserde_seen
+.PP
+Loading, inside \fBpserde_end\fR: whether \fBname\fR was taken in this object.
+\fBpserde_require\fR also reports \fBmissing key "name"\fR when it wasn't. Both
+return true in other modes.
+.SS pserde_bool
+.PP
+Scalars. Integers must fit the target type, and \fB_range\fR also checks
+bounds. A number is accepted for an integer only without a fraction.
+.PP
+Like every field function, these name their key with \fBname\fR, and \fBNULL\fR
+stands for the value itself, which is what a value callback (a list
+item or a root value) uses. While loading, each returns true when it
+took the pending key, even when the value was invalid: the error is
+recorded and the key counts as handled. While saving or releasing, each
+returns false.
+.SS pserde_pstring
+.PP
+A string. Loading reuses an owned string, and replaces anything else (a
+slice, such as a wrapped default) with a new string from the allocator.
+Releasing frees an owned string.
+.SS pserde_buffer
+.PP
+A string in a fixed array of \fBsize\fR bytes, always NUL\-terminated. A
+longer string is an error.
+.SS pserde_enum
+.PP
+An int stored as one of the names in \fBvalues\fR. \fBpserde_flags\fR stores
+OR\-ed values as a list of names, and every bit must have a name.
+.SS pserde_object
+.PP
+A nested object described by \fBfn\fR.
+.SS pserde_value
+.PP
+A value handled by \fBfn\fR, which uses unnamed field functions. This is how
+a type gets a custom encoding (a time as text, a struct as a list).
+.PP
+.RS 4
+.nf
+static int time_value(pserde_t *s, void *user) {
+    time_t *t = user;
+    char buf[32] = "";
+    if (pserde_saving(s))
+        strftime(buf, sizeof(buf), "%FT%TZ", gmtime(t));
+    if (pserde_buffer(s, NULL, buf, sizeof(buf)) && !parse_iso(buf, t))
+        pserde_error(s, "expected a time");
+    return 0;
+}
+\&... || pserde_value(s, "created", time_value, &v\->created) || ...
+.fi
+.RE
+.SS pserde_array
+.PP
+A list in a growable array: \fB*items\fR holds \fB*count\fR elements of \fBsize\fR
+bytes, each handled by the value callback \fBfn\fR. A loaded list replaces
+the array: the old items are released, and new items start zeroed.
+Loading reallocates \fB*items\fR with the allocator, so it must be NULL or
+come from it. Releasing frees the array.
+.PP
+\fBpserde_fixed\fR uses a caller array of \fBcapacity\fR elements, and more
+items are an error. Releasing releases the items and sets \fB*count\fR to 0.
+.SS pserde_list
+.PP
+A list in any container: \fBfn(s, index, user)\fR handles item \fBindex\fR
+with unnamed field functions. Saving and releasing call it for 0 to
+\fB*count \- 1\fR, and releasing then sets \fB*count\fR to 0. Loading calls it
+as the items arrive, with \fB*count\fR the number of items so far, and
+leaves the total in \fB*count\fR.
+.SS pserde_item_bool
+.PP
+Value callbacks for arrays of scalars, for \fBpserde_array\fR.
+.SS pserde_any
+.PP
+A subtree kept as a dynamic object. Loading sets \fB*value\fR to a new tree,
+freeing the old one. Saving writes \fB*value\fR, or null for NULL.
+Releasing frees it.
+.SS pserde_rest
+.PP
+Loading: takes any key, so call it last. It adds the key and value to
+the dict \fB*rest\fR, created on the first key. Saving writes the items of
+\fB*rest\fR as keys of the object, and releasing frees it. Unknown keys
+survive a load and a save.
+.SS pserde_skip
+.PP
+Loading: takes the key \fBname\fR and ignores its value (renamed or retired
+keys). Saving writes nothing.
+.SS pserde_null
+.PP
+Saving: writes null under \fBname\fR. Loading: takes \fBname\fR only if its
+value is null. Together with \fBpserde_type\fR, this handles optional
+values.
+.SS pserde_token
+.PP
+Tokens of the reader of a format.
+.SS pserde_format_flag
+.PP
+Format flags.
+.SS pserde_scan_t
+.PP
+One token from a reader. Before each \fBread\fR, \fBkey\fR and \fBscalar\fR point
+to storage of the serializer that the reader may fill; it may also
+point them to its own storage. Either stays valid until the next token.
+.SS pserde_format_t
+.PP
+A format: a writer of events and a reader of tokens, or \fBload\fR and
+\fBsave\fR for whole \fBpstrobj_t\fR trees. A format whose \fBread\fR is NULL is
+loaded into a tree with \fBload\fR and read from there; one whose \fBbegin\fR is
+NULL is saved by building a tree and calling \fBsave\fR.
+.PP
+Hooks return 0 or a negative error code, and must not throw. The
+streaming hooks find the stream, options and their own state in the
+\fBpserde_t\fR, and may report a detailed message with \fBpserde_fail\fR before
+returning its code.
+.SS pserde_register
+.PP
+Makes \fBformat\fR available by name to every function that takes one,
+\fBpstrobj_from_stream\fR and \fBpstrobj_to_stream\fR included. A registered
+name replaces a built\-in one. Register formats before other threads
+use them: the registry has no lock. \fBformat\fR must outlive its use.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM (too many formats).
+.SS pserde_find_format
+.PP
+Finds a format by name, or returns NULL.

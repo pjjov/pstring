@@ -25,7 +25,7 @@ supported and pstrings need to be converted to UTF-8 for them to work.
 - [`pstrenc_hex`](#pstrenc_hex) — Encodes/Decodes the bytes from `src` as a string of hexadecimal numbers.
 - [`pstrenc_url`](#pstrenc_url) — Encodes/decodes `src` as a URL compatible string.
 - [`pstrenc_base32`](#pstrenc_base32) — Encodes/decodes RFC 4648 base32 (the `A-Z2-7` alphabet, `=` padding).
-- [`pstrenc_base64`](#pstrenc_base64) — Encodes/decodes `src` as a Base64-encoded string.
+- [`pstrenc_base64`](#pstrenc_base64-2) — Encodes/decodes `src` as a Base64-encoded string.
 - [`pstrenc_base64url`](#pstrenc_base64url) — Encodes/decodes `src` as a URL-safe Base64-encoded string.
 - [`pstrenc_base64table`](#pstrenc_base64table) — Encodes/decodes `src` as a Base64-encoded string using the provided translation table.
 - [`pstrenc_cstring`](#pstrenc_cstring) — Encodes/decodes an escaped version of `src` into `dst`, which, if surrounded by quotes, is safe to use as a string literal in C source code.
@@ -118,7 +118,7 @@ Crockford's own variant uses a different alphabet, not this one).
 
 EINVAL, ENOMEM, EENCODE, EDECODE.
 
-<a id="pstrenc_base64"></a>
+<a id="pstrenc_base64-2"></a>
 
 ## `pstrenc_base64`
 
@@ -199,6 +199,10 @@ For decoding variant, parameter `length` should point to the maximum length
 of the buffer `dst`, which will be changed by the function to the number of
 codepoints decoded.
 
+Invalid input is replaced with the replacement character `U+FFFD`: when
+encoding, codepoints in the surrogate range (`0xD800`-`0xDFFF`) or above
+`0x10FFFF`, and when decoding, byte sequences that are not valid UTF-8.
+
 **Errors**
 
 EINVAL, ENOMEM, EENCODE, EDECODE.
@@ -256,6 +260,9 @@ int pstrdec_json(pstring_t *dst, const pstring_t *src);
 
 Encodes/decodes `src` as a JSON string into `dst`.
 
+When decoding, a surrogate pair such as `\uD83D\uDE00` is decoded as a
+single character, and an unpaired surrogate is replaced with `U+FFFD`.
+
 **Errors**
 
 EINVAL, ENOMEM, EENCODE, EDECODE.
@@ -302,6 +309,7 @@ const char *pstr_read_utf8(
 
 Reads a UTF-8 character and stores it in `out` if it's not `NULL`.
 Returns a pointer to the first byte after the read character.
+A sequence that is not valid UTF-8 is read as `U+FFFD`.
 
 <a id="pstr_write_utf8"></a>
 
@@ -313,7 +321,8 @@ char *pstr_write_utf8(char *out, uint32_t c);
 
 Writes a UTF-8 character and stores it in `out`, returning the
 end of the written byte sequence. The output buffer should
-be big enough to store at least 4 bytes.
+be big enough to store at least 4 bytes. Returns `NULL` without
+writing anything if `c` is above `0x10FFFF`.
 
 <a id="pstr_read_utf16"></a>
 

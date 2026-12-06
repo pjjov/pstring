@@ -89,13 +89,12 @@ A change is done when the default build compiles without new warnings and
 ## Documentation
 
 `docs/reference/` and `docs/manual/` are generated from the headers by
-`nanodoc`, with keywords from `docs/nanodoc.keywords`. When you change a doc
-comment or a public signature:
+`docs/generate.sh`, which runs `nanodoc` with keywords from
+`docs/nanodoc.keywords`.
 
-- regenerate both outputs (`nanodoc -k docs/nanodoc.keywords -f md ...` and
-  `-f man ...`), or
-- if nanodoc is unavailable, hand-edit the `.md` and `.3` files so they match
-  the header, and tell the user that the docs need regenerating.
+Agents must not regenerate these pages or edit them by hand. When you change
+a doc comment or a public signature, keep the header doc comments up to date
+and tell the user which pages need regenerating.
 
 ## Adding things
 

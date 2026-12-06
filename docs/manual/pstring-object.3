@@ -7,6 +7,37 @@ Dynamic object handling and serialization. \- pstrobj_t represents a dynamically
 .fi
 .PP
 .nf
+\fB#define PSTROBJ_MAX_DEPTH 512\fR
+.fi
+.PP
+.nf
+\fBstruct pstrobj_t {
+    pstrobj_t *next;
+    pstrobj_t *prev;
+    pstrobj_t *child;
+    pstrobj_t *parent;
+    allocator_t *allocator;
+
+    pstring_t *key;
+    int type;
+    int flags;
+
+    union {
+        char bool_;
+        int64_t long_;
+        double double_;
+        pstring_t *string;
+        void *pointer;
+        struct {
+            pstrobj_t *tail;
+            size_t count;
+            struct pstrobj__table *table;
+        } container;
+    } as;
+};\fR
+.fi
+.PP
+.nf
 \fBpstrobj_t *pstrobj_new(allocator_t *allocator);\fR
 .fi
 .PP
@@ -19,11 +50,17 @@ Dynamic object handling and serialization. \- pstrobj_t represents a dynamically
 .nf
 \fBpstrobj_t *pstrobj_from_stream(
     const char *format, pf_stream_t *stream, allocator_t *allocator
-);
-pstrobj_t *pstrobj_load_json(
+);\fR
+.fi
+.PP
+.nf
+\fBpstrobj_t *pstrobj_load_json(
     pf_stream_t *stream, allocator_t *allocator
-);
-pstrobj_t *pstrobj_load_xml(
+);\fR
+.fi
+.PP
+.nf
+\fBpstrobj_t *pstrobj_load_xml(
     pf_stream_t *stream, allocator_t *allocator
 );\fR
 .fi
@@ -43,13 +80,41 @@ pstrobj_t *pstrobj_load_xml(
 .nf
 \fBint pstrobj_to_stream(
     pstrobj_t *obj, const char *format, pf_stream_t *stream
-);
-int pstrobj_save_json(pstrobj_t *obj, pf_stream_t *stream);
-int pstrobj_save_xml(pstrobj_t *obj, pf_stream_t *stream);\fR
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrobj_save_json(pstrobj_t *obj, pf_stream_t *stream);
+int pstrobj_save_json_pretty(
+    pstrobj_t *obj, pf_stream_t *stream, int indent
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrobj_save_xml(pstrobj_t *obj, pf_stream_t *stream);
+int pstrobj_save_xml_pretty(
+    pstrobj_t *obj, pf_stream_t *stream, int indent
+);\fR
 .fi
 .PP
 .nf
 \fBvoid pstrobj_free(pstrobj_t *obj);\fR
+.fi
+.PP
+.nf
+\fBpstrobj_t *pstrobj_detach(pstrobj_t *obj);\fR
+.fi
+.PP
+.nf
+\fBpstrobj_t *pstrobj_clone(const pstrobj_t *obj, allocator_t *allocator);\fR
+.fi
+.PP
+.nf
+\fBint pstrobj_equal(const pstrobj_t *a, const pstrobj_t *b);\fR
+.fi
+.PP
+.nf
+\fBint pstrobj_merge(pstrobj_t *target, const pstrobj_t *patch);\fR
 .fi
 .PP
 .nf
@@ -58,10 +123,19 @@ void *pstrobj_query_value(pstrobj_t *obj, const char *query);\fR
 .fi
 .PP
 .nf
+\fBpstrobj_t *pstrobj_query_create(pstrobj_t *obj, const char *query);\fR
+.fi
+.PP
+.nf
+\fBsize_t pstrobj_count(const pstrobj_t *obj);\fR
+.fi
+.PP
+.nf
 \fBint pstrobj_set_null(pstrobj_t *obj);
 int pstrobj_set_bool(pstrobj_t *obj, char value);
 int pstrobj_set_int(pstrobj_t *obj, int value);
 int pstrobj_set_long(pstrobj_t *obj, long value);
+int pstrobj_set_int64(pstrobj_t *obj, int64_t value);
 int pstrobj_set_float(pstrobj_t *obj, float value);
 int pstrobj_set_double(pstrobj_t *obj, double value);
 int pstrobj_set_list(pstrobj_t *obj);
@@ -69,16 +143,22 @@ int pstrobj_set_dict(pstrobj_t *obj);\fR
 .fi
 .PP
 .nf
+\fBint pstrobj_set_pointer(pstrobj_t *obj, void *value);\fR
+.fi
+.PP
+.nf
 \fBvoid pstrobj_expect_null(pstrobj_t *obj, int *status);
 int pstrobj_expect_bool(pstrobj_t *obj, int *status);
 int pstrobj_expect_int(pstrobj_t *obj, int *status);
 long pstrobj_expect_long(pstrobj_t *obj, int *status);
+int64_t pstrobj_expect_int64(pstrobj_t *obj, int *status);
 float pstrobj_expect_float(pstrobj_t *obj, int *status);
 double pstrobj_expect_double(pstrobj_t *obj, int *status);
 const char *pstrobj_expect_string(pstrobj_t *obj, int *status);
 pstring_t *pstrobj_expect_pstring(pstrobj_t *obj, int *status);
 pstrobj_t *pstrobj_expect_list(pstrobj_t *obj, int *status);
-pstrobj_t *pstrobj_expect_dict(pstrobj_t *obj, int *status);\fR
+pstrobj_t *pstrobj_expect_dict(pstrobj_t *obj, int *status);
+void *pstrobj_expect_pointer(pstrobj_t *obj, int *status);\fR
 .fi
 .PP
 .nf
@@ -86,19 +166,24 @@ pstrobj_t *pstrobj_expect_dict(pstrobj_t *obj, int *status);\fR
 PSTROBJ__IMPL_QUERY(bool, int);
 PSTROBJ__IMPL_QUERY(int, int);
 PSTROBJ__IMPL_QUERY(long, long);
+PSTROBJ__IMPL_QUERY(int64, int64_t);
 PSTROBJ__IMPL_QUERY(float, float);
 PSTROBJ__IMPL_QUERY(double, double);
 PSTROBJ__IMPL_QUERY(string, const char *);
 PSTROBJ__IMPL_QUERY(pstring, pstring_t *);
 PSTROBJ__IMPL_QUERY(list, pstrobj_t *);
-PSTROBJ__IMPL_QUERY(dict, pstrobj_t *);\fR
+PSTROBJ__IMPL_QUERY(dict, pstrobj_t *);
+PSTROBJ__IMPL_QUERY(pointer, void *);\fR
 .fi
 .PP
 .nf
 \fBint pstrobj_get_int(pstrobj_t *obj, int def);
 long pstrobj_get_long(pstrobj_t *obj, long def);
+int64_t pstrobj_get_int64(pstrobj_t *obj, int64_t def);
 float pstrobj_get_float(pstrobj_t *obj, float def);
-double pstrobj_get_double(pstrobj_t *obj, double def);\fR
+double pstrobj_get_double(pstrobj_t *obj, double def);
+int pstrobj_get_bool(pstrobj_t *obj, int def);
+const char *pstrobj_get_string(pstrobj_t *obj, const char *def);\fR
 .fi
 .PP
 .nf
@@ -117,6 +202,18 @@ int pstrobj_wrap_keys(pstrobj_t *obj, const char *str, size_t len);\fR
 .PP
 .nf
 \fBint pstrobj_list_insert(pstrobj_t *list, pstrobj_t *item, size_t i);\fR
+.fi
+.PP
+.nf
+\fBint pstrobj_list_push(pstrobj_t *list, pstrobj_t *item);\fR
+.fi
+.PP
+.nf
+\fBpstrobj_t *pstrobj_list_add(pstrobj_t *list);\fR
+.fi
+.PP
+.nf
+\fBpstrobj_t *pstrobj_list_get(pstrobj_t *list, size_t i);\fR
 .fi
 .PP
 .nf
@@ -139,6 +236,13 @@ pstrobj_t *pstrobj_dict_gets(
 .fi
 .PP
 .nf
+\fBpstrobj_t *pstrobj_dict_put(pstrobj_t *dict, const pstring_t *key);
+pstrobj_t *pstrobj_dict_puts(
+    pstrobj_t *dict, const char *key, size_t length
+);\fR
+.fi
+.PP
+.nf
 \fBpstrobj_t *pstrobj_dict_remove(
     pstrobj_t *dict, const char *key, size_t length
 );\fR
@@ -153,7 +257,22 @@ pstrobj_t *pstrobj_dict_gets(
 .PP
 \fBpstrobj_t\fR represents a dynamically typed object which can be saved to and
 loaded from various formats. The whole object is kept in memory.
+.PP
+Loading, saving, cloning, comparing and merging walk the tree recursively
+and refuse trees nested deeper than \fBPSTROBJ_MAX_DEPTH\fR levels (ERANGE, or
+EOBJECT for a document that fails to load). \fBpstrobj_free\fR has no limit.
 .SH REFERENCE
+.SS PSTROBJ_MAX_DEPTH
+.PP
+Deepest nesting of lists and dicts that loading and saving accept.
+.SS pstrobj_t
+.PP
+A node of a dynamic object tree.
+.PP
+The fields are read\-only: change a node only through the \fBpstrobj_*\fR
+functions. \fBchild\fR is the first item of a list or dict, \fBnext\fR and \fBprev\fR
+link its siblings in insertion order, and \fBparent\fR is the list or dict
+that holds it (NULL for a detached object, which its owner must free).
 .SS pstrobj_new
 .PP
 Allocates a new object with NULL type.
@@ -163,6 +282,46 @@ Loads an object from \fBsource\fR that is in specified \fBformat\fR.
 .SS pstrobj_from_stream
 .PP
 Loads an object in \fBformat\fR by reading from \fBstream\fR.
+.SS pstrobj_load_json
+.PP
+Loads a JSON document (RFC 8259) from \fBstream\fR. Integers that don't fit
+in \fBint64_t\fR become doubles, and duplicate keys fail.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, EOBJECT (invalid or too deeply nested).
+.SS pstrobj_load_xml
+.PP
+Loads an XML document from \fBstream\fR. The content of the root element
+becomes the object, and the root's name is dropped. An element becomes:
+.IP \(bu 2
+null when it is empty, and otherwise a scalar read from its trimmed
+text when it has no attributes and no child elements: \fBtrue\fR, \fBfalse\fR,
+a JSON number, or else a string;
+.IP \(bu 2
+a list when all of its child elements are named \fBitem\fR and it has no
+attributes;
+.IP \(bu 2
+a dict otherwise. Attributes become keys prefixed with \fB@\fR, child
+elements become keys named after them, a name that repeats becomes a
+list of the elements, and text next to child elements or attributes
+becomes the \fB#text\fR key.
+.PP
+\fB<field key="name">\fR sets the key \fBname\fR, which the writer uses for keys
+that aren't valid XML names. Comments, processing instructions and the
+doctype are skipped, CDATA sections are text, and entities are decoded.
+.PP
+.RS 4
+.nf
+<root id="7"><tag>a</tag><tag>b</tag><note lang="en">hi</note></root>
+.fi
+.RE
+.PP
+loads as \fB{"@id":7,"tag":["a","b"],"note":{"@lang":"en","#text":"hi"}}\fR.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, EOBJECT (invalid or too deeply nested).
 .SS pstrobj_from_path
 .PP
 Loads an object in \fBformat\fR by reading from the file at \fBpath\fR.
@@ -171,32 +330,123 @@ Loads an object in \fBformat\fR by reading from the file at \fBpath\fR.
 Saves an object to \fBsource\fR in specified \fBformat\fR.
 .SS pstrobj_to_stream
 .PP
-Saves an object in \fBformat\fR by writing to \fBstream\fR.
+Saves an object in \fBformat\fR by writing to \fBstream\fR. Saving a pointer
+value gives EINVAL, and an infinity or NaN gives EDOM.
 .PP
-Since XML has no native list/dict distinction the way JSON does, the
-mapping used is: the root object becomes a single \fB<root>\fR element;
-a dict's members become child elements named after their keys; a
-list's items become repeated \fB<item>\fR elements; a string/long/double/
-bool becomes the element's text content; \fBnull\fR becomes an empty
-element. This is the same convention most JSON<\->XML converters
-use, and is reversed exactly by \fBpstrobj_load_xml\fR.
+\fBErrors\fR
+.PP
+EINVAL, ENOSYS (unknown format), EDOM, ERANGE (too deep), EIO.
+.SS pstrobj_save_json
+.PP
+Saves \fBobj\fR as compact JSON, or indented by \fBindent\fR spaces per level.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, EDOM, ERANGE, EIO.
+.SS pstrobj_save_xml
+.PP
+Saves \fBobj\fR as XML inside a \fB<root>\fR element, the reverse of
+\fBpstrobj_load_xml\fR: dict items become elements named after their keys,
+list items become \fB<item>\fR elements, and null becomes an empty element.
+In a dict, a scalar under an \fB@name\fR key becomes an attribute and a
+scalar under \fB#text\fR becomes text. Keys that aren't valid XML names are
+written as \fB<field key="...">\fR.
+.PP
+Not everything survives a round trip: an empty string, list or dict
+reads back as null, a string such as \fB"12"\fR or \fB"true"\fR reads back as a
+number or bool, and a dict holding only \fB#text\fR reads back as its text.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, EDOM, ERANGE, EIO.
 .SS pstrobj_free
 .PP
-Frees object and it's children if it's detached.
+Frees \fBobj\fR and everything it holds. An object that is still inside a
+list or dict is removed from it first.
+.SS pstrobj_detach
+.PP
+Removes \fBobj\fR from the list or dict that holds it, if any, and returns it.
+The caller owns the returned object.
+.SS pstrobj_clone
+.PP
+Returns a deep copy of \fBobj\fR, including its key, allocated with
+\fBallocator\fR (NULL for the allocator of \fBobj\fR). Wrapped strings are copied.
+A pointer value is copied as a pointer.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, ERANGE.
+.SS pstrobj_equal
+.PP
+Compares the values of \fBa\fR and \fBb\fR deeply; their own keys are ignored.
+Dicts are equal when they hold the same keys with equal values, in any
+order. Integers and doubles compare by numeric value.
+.SS pstrobj_merge
+.PP
+Applies \fBpatch\fR to \fBtarget\fR as a JSON Merge Patch (RFC 7386): a dict patch
+sets each of its keys in \fBtarget\fR recursively and removes the keys whose
+value is null; any other patch replaces \fBtarget\fR with a copy of itself.
+\fBpatch\fR is not modified and must not belong to the tree of \fBtarget\fR.
+.PP
+.RS 4
+.nf
+// target {"a":1,"b":{"c":2}}, patch {"a":null,"b":{"d":3}}
+pstrobj_merge(target, patch); // target {"b":{"c":2,"d":3}}
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, ERANGE.
 .SS pstrobj_query
 .PP
-Finds an object using the JSON Pointer format.
+Finds an object using the JSON Pointer format (RFC 6901). As an
+extension, \fB\-\fR refers to the last item of a list.
+.SS pstrobj_query_create
+.PP
+Finds the object at the JSON Pointer \fBquery\fR, creating what is missing.
+A missing dict key is added with a null value, a null object on the way
+becomes a dict, and \fB\-\fR or the index one past the last item appends a new
+item to a list. Objects created before a failure are kept.
+.PP
+.RS 4
+.nf
+pstrobj_set_int(pstrobj_query_create(config, "/server/port"), 8080);
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, ENOENT (a scalar or index in the way).
+.SS pstrobj_count
+.PP
+Returns the number of items in a list or dict, and 0 for anything else.
 .SS pstrobj_set_*
 .PP
-Following functions set the object's value and type.
+Following functions set the object's value and type. The previous value
+is released first: a list or dict loses all of its items, so
+\fBpstrobj_set_list\fR and \fBpstrobj_set_dict\fR always leave an empty container.
 .PP
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM.
+.SS pstrobj_set_pointer
+.PP
+Sets a pointer value. The object does not own it: freeing the object
+leaves the pointer alone. Saving an object with a pointer fails.
+.PP
+\fBErrors\fR
+.PP
+EINVAL.
 .SS pstrobj_expect_*
 .PP
 Following functions return the object's value if \fBobj\fR has a matching type.
 Otherwise a default value is returned and \fBstatus\fR is set to an error code.
+\fBstatus\fR is left unchanged on success.
+.PP
+Numbers convert between integer and floating point types when no
+information is lost: \fB2.0\fR is a valid integer, \fB2.5\fR is not (EINVAL), and
+an integer outside the range of the requested type gives ERANGE.
 .SS pstrobj_query_*
 .PP
 Following functions query \fBobj\fR for a child and return the child's value
@@ -208,28 +458,59 @@ Following functions return the object's value or the default value \fBdef\fR,
 depending on the type of \fBobj\fR, converting between types if necessary.
 .SS pstrobj_copy_string
 .PP
-Copies the contents of \fBstr\fR as the value of \fBobj\fR.
+Copies the contents of \fBstr\fR as the value or key of \fBobj\fR.
+.PP
+Changing the key of an item inside a dict fails with EEXIST when another
+item already has that key.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM.
+EINVAL, ENOMEM, EEXIST.
 .SS pstrobj_wrap_string
 .PP
-Wraps the contents of \fBstr\fR as the value of \fBobj\fR.
+Wraps the contents of \fBstr\fR as the value or key of \fBobj\fR, without copying.
+\fBstr\fR must outlive the object.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM.
+EINVAL, ENOMEM, EEXIST.
 .SS pstrobj_list_insert
 .PP
-Inserts \fBitem\fR at index \fBi\fR inside \fBlist\fR.
+Inserts the detached \fBitem\fR at index \fBi\fR inside \fBlist\fR. \fBi\fR may be the
+number of items, which appends.
+list), ERANGE (\fBi\fR past the end).
 .PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM.
+EINVAL (\fBitem\fR is in a container or holds \fBlist\fR), EOBJECT (not a
+.SS pstrobj_list_push
+.PP
+Appends the detached \fBitem\fR to \fBlist\fR.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, EOBJECT.
+.SS pstrobj_list_add
+.PP
+Appends a new null item to \fBlist\fR and returns it, to be set in place.
+.PP
+.RS 4
+.nf
+pstrobj_copy_string(pstrobj_list_add(list), "item", 0);
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL, EOBJECT, ENOMEM.
+.SS pstrobj_list_get
+.PP
+Returns the item at index \fBi\fR of a list or dict, or NULL past the end.
+Items are linked, so this takes up to \fBcount / 2\fR steps.
 .SS pstrobj_list_remove
 .PP
-Removes item at index \fBi\fR in \fBlist\fR and returns it.
+Removes item at index \fBi\fR in \fBlist\fR (or dict) and returns it. The caller
+owns the returned item.
 .SS pstrobj_list_free
 .PP
 Removes item at index \fBi\fR in \fBlist\fR and frees it.
@@ -242,14 +523,29 @@ EINVAL.
 Finds an item in \fBdict\fR with specified \fBkey\fR.
 .SS pstrobj_dict_insert
 .PP
-Inserts \fBitem\fR into \fBdict\fR with a previously set key.
+Appends the detached \fBitem\fR to \fBdict\fR with its previously set key.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM.
+EINVAL, EOBJECT (not a dict), EEXIST (key already present).
+.SS pstrobj_dict_put
+.PP
+Returns the item with \fBkey\fR in \fBdict\fR, appending a new null item with a
+copy of the key when there is none.
+.PP
+.RS 4
+.nf
+pstrobj_set_int(pstrobj_dict_puts(dict, "port", 0), 8080);
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL, EOBJECT, ENOMEM.
 .SS pstrobj_dict_remove
 .PP
-Removes item with specified key in \fBdict\fR and returns it.
+Removes item with specified key in \fBdict\fR and returns it, or NULL if
+there is none. The caller owns the returned item.
 .SS pstrobj_dict_free
 .PP
 Removes item with specified key in \fBdict\fR and frees it.
