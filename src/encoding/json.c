@@ -59,6 +59,25 @@ int pstrenc_json(pstring_t *dst, const pstring_t *src) {
     return PSTRING_OK;
 }
 
+/* Reads a `\uXXXX` escape at `chr` into `out`. */
+static int read_json_unicode(const char *chr, const char *end, uint32_t *out) {
+    if (end - chr < 6 || chr[0] != '\\' || chr[1] != 'u')
+        return PSTRING_EDECODE;
+
+    uint32_t code = 0;
+
+    for (int i = 2; i < 6; i++) {
+        uint8_t hex = (uint8_t)hex2num(chr[i]);
+        if (hex >= 16)
+            return PSTRING_EDECODE;
+
+        code = (code << 4) | hex;
+    }
+
+    *out = code;
+    return PSTRING_OK;
+}
+
 int pstrdec_json(pstring_t *dst, const pstring_t *src) {
     if (!dst || !src)
         return PSTRTHROW_EINVAL;
@@ -95,21 +114,25 @@ int pstrdec_json(pstring_t *dst, const pstring_t *src) {
             /* clang-format on */
 
         case 'u': {
-            if (&match[5] >= end)
+            uint32_t code, low;
+
+            if (read_json_unicode(match, end, &code))
                 return PSTRTHROW_EDECODE;
 
-            uint32_t code = 0;
-            uint8_t hex;
+            prev = match + 6;
 
-            for (int i = 0; i < 4; i++) {
-                if ((hex = hex2num(match[i + 2])) >= 16)
-                    return PSTRTHROW_EDECODE;
-
-                code = (code << 4) | hex;
+            if (code >= 0xD800 && code <= 0xDFFF) {
+                /* a pair of surrogates is one character */
+                if (code <= 0xDBFF && !read_json_unicode(prev, end, &low)
+                    && low >= 0xDC00 && low <= 0xDFFF) {
+                    code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                    prev += 6;
+                } else {
+                    code = 0xFFFD;
+                }
             }
 
             out = pstr_write_utf8(out, code);
-            prev = match + 6;
             break;
         }
 

@@ -234,6 +234,29 @@ int test_encoding_json(int seed, int rep) {
     TEST_ENCODING(pstrdec_json, "\\\\\\\\", "\\\\");
     TEST_ENCODING(pstrdec_json, "\\/\\b\\f\\n\\r\\t", "/\b\f\n\r\t");
     TEST_ENCODING(pstrdec_json, "\\\"caf\\u0010\\\"", "\"caf\020\"");
+
+    /* surrogate pairs */
+    TEST_ENCODING(pstrdec_json, "a\\uD83D\\uDE00b", "a\U0001F600b");
+    TEST_ENCODING(pstrdec_json, "\\ud800\\udc00", "\U00010000");
+    TEST_ENCODING(pstrdec_json, "\\uDBFF\\uDFFF", "\U0010FFFF");
+    TEST_ENCODING(pstrdec_json, "\\uD7FF\\uE000", "\xED\x9F\xBF\xEE\x80\x80");
+
+    /* unpaired surrogates */
+    TEST_ENCODING(pstrdec_json, "\\uD83D", "\uFFFD");
+    TEST_ENCODING(pstrdec_json, "\\uDE00!", "\uFFFD!");
+    TEST_ENCODING(pstrdec_json, "\\uD83D\\n", "\uFFFD\n");
+    TEST_ENCODING(pstrdec_json, "\\uD83D\\u0041", "\uFFFDA");
+    TEST_ENCODING(pstrdec_json, "\\uDE00\\uD83D", "\uFFFD\uFFFD");
+    TEST_ENCODING(pstrdec_json, "\\uD83D\\uD83D\\uDE00", "\uFFFD\U0001F600");
+
+    const char *invalid[] = { "\\u", "\\u12", "\\u12G4", "\\uD83D\\uDE0" };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        pstring_t src;
+        pstrwrap(&src, (char *)invalid[i], 0, 0);
+        pstr__setlen(&dst, 0);
+        PF_ASSERT_ALWAYS_EQ(pstrdec_json(&dst, &src), PSTRING_EDECODE);
+    }
+
     TEST_ENCODING(
         pstrdec_json, "{\\\"key\\\":\\\"value\\\"}", "{\"key\":\"value\"}"
     );

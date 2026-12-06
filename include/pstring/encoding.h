@@ -165,6 +165,10 @@ PSTR_API int pstrdec_utf16(
 );
 
 /** Encodes/decodes `src` as a JSON string into `dst`.
+
+    When decoding, a surrogate pair such as `\uD83D\uDE00` is decoded as a
+    single character, and an unpaired surrogate is replaced with `U+FFFD`.
+
     Errors: EINVAL, ENOMEM, EENCODE, EDECODE.
 */
 PSTR_API int pstrenc_json(pstring_t *dst, const pstring_t *src);
