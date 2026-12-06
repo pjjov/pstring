@@ -17,6 +17,7 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 | `src/*.c` | One file per module, plus `global.c` (exceptions) and `simd.c` (SSE2/AVX2 paths). |
 | `src/encoding/`, `src/format/` | Encoders and decoders, and the JSON/XML formats (`backend.h` declares them for `serde.c` and `object.c`). |
 | `src/array.h`, `src/stream.h` | Private helpers, never installed (see "cpolyfill" below). |
+| `src/unicode.c`, `src/unicode_text.c` | The `unicode` module: functions without and with Unicode tables. |
 | `src/casing_table.h`, `test/casing_hash.h` | Generated from the Unicode Character Database by `tools/casing.py`. Do not edit. |
 | `src/unicode_table.h`, `test/unicode_data.h` | The same, by `tools/unicode.py`. Use one Unicode version for both. |
 | `test/*.c` | One test file per module; `test/main.c` registers the suites. |

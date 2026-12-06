@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Предраг Јовановић
 # SPDX-License-Identifier: Apache-2.0
-"""Generates the Unicode property tables used by src/unicode.c.
+"""Generates the Unicode property tables used by src/unicode_text.c.
 
 Usage: tools/unicode.py UCD_DIR
 

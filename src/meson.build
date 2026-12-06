@@ -43,6 +43,7 @@ src = encoding_src + format_src + files(
     'simd.c',
     'transform.c',
     'unicode.c',
+    'unicode_text.c',
     'wordexp.c',
 )
 
