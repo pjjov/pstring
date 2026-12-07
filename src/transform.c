@@ -164,7 +164,7 @@ int pstrjoin(pstring_t *dst, const pstring_t *srcs, size_t count) {
 int pstrrepl(
     pstring_t *str, const pstring_t *src, const pstring_t *dst, size_t max
 ) {
-    if (!str || !src || !dst)
+    if (!str || !src || !dst || pstrlen(src) == 0)
         return PSTRTHROW_EINVAL;
 
     if (max == 0)

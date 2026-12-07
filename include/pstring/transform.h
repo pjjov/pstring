@@ -75,7 +75,7 @@ PSTR_API int pstrjoin(pstring_t *dst, const pstring_t *srcs, size_t count);
 
 /** Replaces at most `max` instances of substring `src` with `dst`.
     If `max` is zero, all instances of `src` will be replaced.
-    Errors: EINVAL, ENOMEM.
+    Errors: EINVAL (also if `src` is empty), ENOMEM.
 */
 PSTR_API int pstrrepl(
     pstring_t *str, const pstring_t *src, const pstring_t *dst, size_t max

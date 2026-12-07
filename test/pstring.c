@@ -419,6 +419,10 @@ int test_pstring_replace(int seed, int rep) {
     TEST_REPL(&str, "aa", "AAAA", 0, "AAAAa");
     TEST_REPL(&str, "A", "", 0, "a");
 
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrrepls(&str, "", "b", 0));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrrepls(&str, "", "b", 1));
+    PF_ASSERT_ALWAYS(pstrequals(&str, "a", 0));
+
     pstrfree(&str);
     return 0;
 }
