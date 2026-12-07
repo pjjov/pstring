@@ -604,7 +604,25 @@ int test_pstring_indent(int seed, int rep) {
     PF_ASSERT_ALWAYS_EQ(pstrdedent(&str, 0, 2), 0);
     PF_ASSERT_ALWAYS(pstrequals(&str, last, 0));
 
+    pstrclear(&str);
+    PF_ASSERT_ALWAYS_EQ(pstrdedent(&str, 0, 2), 0);
+    PF_ASSERT_ALWAYS(0 == pstrlen(&str));
     pstrfree(&str);
+
+    /* only blanks and tabs are indentation, so line breaks are kept */
+    PF_ASSERT_ALWAYS_EQ(pstrnew(&str, "  a\r\n\r\n \f b", 0, NULL), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrdedent(&str, 0, 2), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "a\r\n\r\n\f b", 0));
+    pstrfree(&str);
+
+    /* the character after a slice isn't touched */
+    char buffer[] = "  a\n  b#";
+    pstring_t slice;
+    PF_ASSERT_ALWAYS_EQ(pstrwrapb(&slice, buffer, 7, 7), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrdedent(&slice, 0, 2), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&slice, "a\nb", 0));
+    PF_ASSERT_ALWAYS('#' == buffer[7] && 'b' == buffer[6]);
+
     return 0;
 }
 

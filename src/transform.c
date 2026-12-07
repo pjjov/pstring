@@ -345,23 +345,19 @@ int pstrstrip(pstring_t *str, const char *chars) {
     return pstrcut(str, left - pstrbuf(str), (right + 1) - pstrbuf(str));
 }
 
-static int count_indent(const pstring_t *str, int max, int tab, int *out) {
-    const char *chr;
-    int length = 0;
+/* Returns the number of leading blanks and tabs that make up an indentation
+   of `max` columns, and stores the number of columns in `out`. */
+static size_t count_indent(const pstring_t *str, int max, int tab, int *out) {
+    const char *chr = pstrbuf(str);
+    const char *end = pstrend(str);
     int count = 0;
 
-    for (chr = pstrbuf(str); count < max && chr < pstrend(str); chr++) {
-        if (*chr == ' ' || *chr == '\t') {
-            count += *chr == '\t' ? tab : 1;
-            length++;
-        } else if (*chr != '\r' && *chr != '\v' && *chr != '\f') {
-            break;
-        }
-    }
+    for (; count < max && chr < end && (*chr == ' ' || *chr == '\t'); chr++)
+        count += *chr == '\t' ? tab : 1;
 
     if (out)
         *out = count;
-    return length;
+    return (size_t)(chr - pstrbuf(str));
 }
 
 int pstrdedent(pstring_t *str, int count, int tab) {
@@ -373,30 +369,25 @@ int pstrdedent(pstring_t *str, int count, int tab) {
     if (tab <= 0)
         tab = 4;
 
-    pstring_t search;
-    char *prev = pstrbuf(str);
+    char *line = pstrbuf(str);
     char *end = pstrend(str);
-    char *match = prev;
-    char *out = prev;
+    char *out = line;
 
-    pstrrange(&search, NULL, prev, pstrend(str));
+    while (line < end) {
+        pstring_t search;
+        pstrrange(&search, NULL, line, end);
 
-    while (match < end) {
-        match = pstrchr(&search, '\n');
-        if (!match)
-            match = end;
+        /* the line break is moved along with its line */
+        char *match = pstrchr(&search, '\n');
+        char *next = match ? match + 1 : end;
 
-        pstrrange(&search, NULL, prev, match);
-
-        int length = count_indent(&search, count, tab, NULL);
-        memmove(out, &prev[length], match - prev - length + 1);
-        out += match - prev - length + 1;
-
-        prev = match + 1;
-        pstrrange(&search, NULL, prev, pstrend(str));
+        line += count_indent(&search, count, tab, NULL);
+        memmove(out, line, (size_t)(next - line));
+        out += next - line;
+        line = next;
     }
 
-    pstr__setlen(str, out - pstrbuf(str) - 1);
+    pstr__setlen(str, (size_t)(out - pstrbuf(str)));
     return PSTRING_OK;
 }
 
