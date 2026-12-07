@@ -52,6 +52,8 @@ extern "C" {
 typedef struct allocator_t allocator_t;
 typedef struct pf_exception_t pf_exception_t;
 
+/* Changes the layout of `pstring_t`, so it has to be the same in the library and
+   its users. Don't define it by hand, use the `sso_extend` build option. */
 #ifndef PSTRING_SSO_EXTEND
     #define PSTRING_SSO_EXTEND 0
 #endif

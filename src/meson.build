@@ -51,8 +51,13 @@ src = encoding_src + format_src + files(
     'wordexp.c',
 )
 
-# Users need the same definition, to hide the functions that aren't built.
+# Users need the same definitions, to hide the functions that aren't built and
+# to agree on the layout of pstring_t.
 public_args = []
+
+if get_option('sso_extend') > 0
+    public_args += '-DPSTRING_SSO_EXTEND=@0@'.format(get_option('sso_extend'))
+endif
 
 if get_option('unicode_tables')
     src += files(
