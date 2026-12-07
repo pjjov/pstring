@@ -150,19 +150,33 @@ static int test_pstring_compare(int seed, int repetitition) {
     PF_ASSERT_ALWAYS(!(pstrprefix(&a, "Hello ", 0)));
     PF_ASSERT_ALWAYS(!(pstrsuffix(&a, "world", 0)));
 
-    PF_ASSERT_ALWAYS(pstrprefixv(&a, PSTR("Hello")));
-    PF_ASSERT_ALWAYS(pstrsuffixv(&a, PSTR("world!")));
-    PF_ASSERT_ALWAYS(!pstrprefixv(&a, PSTR("Hello ")));
-    PF_ASSERT_ALWAYS(!pstrsuffixv(&a, PSTR("world")));
-    PF_ASSERT_ALWAYS(!pstrprefixv(PSTR("He"), PSTR("Hello")));
-    PF_ASSERT_ALWAYS(!pstrsuffixv(PSTR("d!"), PSTR("world!")));
+    PF_ASSERT_ALWAYS(pstrprefixp(&a, PSTR("Hello")));
+    PF_ASSERT_ALWAYS(pstrsuffixp(&a, PSTR("world!")));
+    PF_ASSERT_ALWAYS(!pstrprefixp(&a, PSTR("Hello ")));
+    PF_ASSERT_ALWAYS(!pstrsuffixp(&a, PSTR("world")));
+    PF_ASSERT_ALWAYS(!pstrprefixp(PSTR("He"), PSTR("Hello")));
+    PF_ASSERT_ALWAYS(!pstrsuffixp(PSTR("d!"), PSTR("world!")));
 
     /* an empty slice in the middle of other text */
     pstring_t empty;
     PF_ASSERT_ALWAYS_EQ(pstrslice(&empty, PSTR("xyz"), 1, 1), 0);
-    PF_ASSERT_ALWAYS(pstrprefixv(&a, &empty));
-    PF_ASSERT_ALWAYS(pstrsuffixv(&a, &empty));
-    PF_ASSERT_ALWAYS(pstrprefixv(&empty, &empty));
+    PF_ASSERT_ALWAYS(pstrprefixp(&a, &empty));
+    PF_ASSERT_ALWAYS(pstrsuffixp(&a, &empty));
+    PF_ASSERT_ALWAYS(pstrprefixp(&empty, &empty));
+
+    /* only `length` characters are compared, also when it's zero */
+    PF_ASSERT_ALWAYS(pstrprefixb(&a, "Hello#", 5));
+    PF_ASSERT_ALWAYS(pstrsuffixb(&a, "world!#", 6));
+    PF_ASSERT_ALWAYS(!pstrprefixb(&a, "Hello#", 6));
+    PF_ASSERT_ALWAYS(!pstrsuffixb(&a, "world!#", 7));
+    PF_ASSERT_ALWAYS(pstrprefixb(&a, "#", 0));
+    PF_ASSERT_ALWAYS(pstrsuffixb(&a, "#", 0));
+    PF_ASSERT_ALWAYS(!pstrprefix(&a, "#", 0));
+    PF_ASSERT_ALWAYS(!pstrsuffix(&a, "#", 0));
+    PF_ASSERT_ALWAYS(!pstrprefixb(PSTR("He"), "Hello", 5));
+    PF_ASSERT_ALWAYS(!pstrsuffixb(PSTR("d!"), "world!", 6));
+    PF_ASSERT_ALWAYS_EQ(pstrprefixb(&a, NULL, 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrsuffixb(&a, NULL, 0), PSTRING_EINVAL);
 
     PF_ASSERT_ALWAYS_EQ(pstrwrap(&a, "foo", 0, 0), 0);
     PF_ASSERT_ALWAYS_EQ(pstrwrap(&b, "fo0", 0, 0), 0);

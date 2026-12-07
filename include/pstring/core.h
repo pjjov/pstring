@@ -477,25 +477,37 @@ PSTR_INLINE int pstrrshift(pstring_t *str, size_t count) {
 
 /** Checks if `str` starts with a `prefix`.
 
-    If `length` is `0`, `strlen` is used to calculate it. Use the `pstrprefixv`
-    variant for slices, which can be empty or not null-terminated. Every string
-    starts with an empty one.
+    If `length` is `0`, `strlen` is used to calculate it. In the `pstrprefixb`
+    variant, it means that `prefix` is empty, so it doesn't have to be
+    null-terminated. The `pstrprefixp` variant takes a `pstring_t` instead.
+    Every string starts with an empty one.
+
+    Errors: EINVAL.
 */
 PSTR_API int pstrprefix(
     const pstring_t *str, const char *prefix, size_t length
 );
-PSTR_API int pstrprefixv(const pstring_t *str, const pstring_t *prefix);
+PSTR_API int pstrprefixb(
+    const pstring_t *str, const char *prefix, size_t length
+);
+PSTR_API int pstrprefixp(const pstring_t *str, const pstring_t *prefix);
 
 /** Checks if `str` ends with a `suffix`.
 
-    If `length` is `0`, `strlen` is used to calculate it. Use the `pstrsuffixv`
-    variant for slices, which can be empty or not null-terminated. Every string
-    ends with an empty one.
+    If `length` is `0`, `strlen` is used to calculate it. In the `pstrsuffixb`
+    variant, it means that `suffix` is empty, so it doesn't have to be
+    null-terminated. The `pstrsuffixp` variant takes a `pstring_t` instead.
+    Every string ends with an empty one.
+
+    Errors: EINVAL.
 */
 PSTR_API int pstrsuffix(
     const pstring_t *str, const char *suffix, size_t length
 );
-PSTR_API int pstrsuffixv(const pstring_t *str, const pstring_t *suffix);
+PSTR_API int pstrsuffixb(
+    const pstring_t *str, const char *suffix, size_t length
+);
+PSTR_API int pstrsuffixp(const pstring_t *str, const pstring_t *suffix);
 
 /** Gets the value of the environment variable `name` and slices it as `out`.
     Object `name` can be a slice, i.e. null termination is not required.

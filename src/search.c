@@ -128,7 +128,7 @@ int pstrsplit(pstring_t *dst, const pstring_t *src, const pstring_t *sep) {
     /* The first token starts right away, even if it's empty. The others come
        after a separator, so there are none left if `src` ends without one. */
     if (!pstrsso(dst)) {
-        if (pstrprefixv(&search, sep))
+        if (pstrprefixp(&search, sep))
             start += pstrlen(sep);
         else if (pstrlen(&search) == 0)
             return PSTRING_ENOENT;
@@ -154,48 +154,41 @@ int pstrprefix(const pstring_t *str, const char *prefix, size_t length) {
     if (!str || !prefix)
         return PSTRTHROW_EINVAL;
 
-    if (length == 0)
-        length = strlen(prefix);
+    return pstrprefixb(str, prefix, length ? length : strlen(prefix));
+}
 
-    if (length > pstrlen(str))
-        return PSTRING_FALSE;
+int pstrprefixb(const pstring_t *str, const char *prefix, size_t length) {
+    if (!str || !prefix)
+        return PSTRTHROW_EINVAL;
 
-    return 0 == memcmp(pstrbuf(str), prefix, length);
+    return length <= pstrlen(str) && 0 == memcmp(pstrbuf(str), prefix, length);
+}
+
+int pstrprefixp(const pstring_t *str, const pstring_t *prefix) {
+    if (!str || !prefix)
+        return PSTRTHROW_EINVAL;
+
+    return pstrprefixb(str, pstrbuf(prefix), pstrlen(prefix));
 }
 
 int pstrsuffix(const pstring_t *str, const char *suffix, size_t length) {
     if (!str || !suffix)
         return PSTRTHROW_EINVAL;
 
-    if (length == 0)
-        length = strlen(suffix);
-
-    if (length > pstrlen(str))
-        return PSTRING_FALSE;
-
-    return 0 == memcmp(pstrend(str) - length, suffix, length);
+    return pstrsuffixb(str, suffix, length ? length : strlen(suffix));
 }
 
-int pstrprefixv(const pstring_t *str, const pstring_t *prefix) {
-    if (!str || !prefix)
-        return PSTRTHROW_EINVAL;
-
-    size_t length = pstrlen(prefix);
-    if (length == 0)
-        return PSTRING_TRUE;
-
-    return length <= pstrlen(str)
-        && 0 == memcmp(pstrbuf(str), pstrbuf(prefix), length);
-}
-
-int pstrsuffixv(const pstring_t *str, const pstring_t *suffix) {
+int pstrsuffixb(const pstring_t *str, const char *suffix, size_t length) {
     if (!str || !suffix)
         return PSTRTHROW_EINVAL;
 
-    size_t length = pstrlen(suffix);
-    if (length == 0)
-        return PSTRING_TRUE;
-
     return length <= pstrlen(str)
-        && 0 == memcmp(pstrend(str) - length, pstrbuf(suffix), length);
+        && 0 == memcmp(pstrend(str) - length, suffix, length);
+}
+
+int pstrsuffixp(const pstring_t *str, const pstring_t *suffix) {
+    if (!str || !suffix)
+        return PSTRTHROW_EINVAL;
+
+    return pstrsuffixb(str, pstrbuf(suffix), pstrlen(suffix));
 }

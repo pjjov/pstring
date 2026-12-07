@@ -78,9 +78,9 @@ A change is done when the default build compiles without new warnings and
 - **Naming:**
   - Public functions are `pstr<verb>`.
   - A suffix names the argument kind: `s` C string plus length (0 =
-    `strlen`), `c` one char, `b` buffer, `p` pattern, `v` a `pstring_t *` where the
-    plain name takes a C string. Examples: `pstrcat`,
-    `pstrcats`, `pstrcatc`, `pstrcatb`, `pstrsplitp`.
+    `strlen`), `c` one char, `b` buffer, `p` pattern. Examples: `pstrcat`,
+    `pstrcats`, `pstrcatc`, `pstrcatb`, `pstrsplitp`. In `pstrprefixp` and
+    `pstrsuffixp`, `p` is a `pstring_t *`, as the plain names take C strings.
   - Module prefixes are `pstrenc_`/`pstrdec_`, `pstrobj_`, `pserde_`,
     `pstrexpr_` and `pstrglob_`.
   - Internal symbols use a double underscore (`pstr__setlen`,

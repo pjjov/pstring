@@ -69,8 +69,8 @@ kind:
 - `s`: `const char *` plus length
 - `c`: one `char`
 - `b`: buffer plus length, where 0 means nothing
-- `p`: a pattern string
-- `v`: a `pstring_t *`, where the plain name takes a C string (`pstrprefixv`)
+- `p`: a pattern string, or a `pstring_t *` in `pstrprefixp` and `pstrsuffixp`,
+  where the plain name takes a C string
 
 Examples: `pstrcat`, `pstrcats`, `pstrcatc`, `pstrcatb`, `pstrrepl`,
 `pstrrepls`, `pstrsplitp`. An `r` prefix means "from the right":
@@ -116,8 +116,8 @@ pstrfree(&s);
 ```
 
 - **Compare:** `pstrequal(a, b)`, `pstrequals(a, "lit", 0)`, `pstrcmp`,
-  `pstrprefix(a, "lit")` and `pstrsuffix`, or `pstrprefixv` and `pstrsuffixv`
-  for pstrings.
+  `pstrprefix(a, "lit", 0)` and `pstrsuffix`, with `b` variants for buffers
+  and `p` variants for pstrings.
 - **Search:** `pstrchr`, `pstrstr`, `pstrspn`, `pstrpbrk` and their `r`
   forms. `pstrstrcount` counts occurrences of a substring.
 - **Tokenize:** `pstrsplit` and `pstrsplits` step through tokens. Start with
