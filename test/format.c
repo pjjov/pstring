@@ -185,9 +185,42 @@ int test_format_double(int seed, int rep) {
     return 0;
 }
 
+int test_format_specifiers(int seed, int rep) {
+    pstring_t str = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&str, "%d%% of %Us", 5, (size_t)10), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "5% of 10", 0));
+    pstrclear(&str);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrfmt(&str, "%*d|%.*s|%*.*f|%.f", 3, 7, 2, "abc", 5, 1, 2.5, 4.0), 0
+    );
+    PF_ASSERT_ALWAYS(pstrequals(&str, "  7|ab|  2.5|4", 0));
+    pstrclear(&str);
+
+    /* the longest one that is supported, 31 characters */
+    PF_ASSERT_ALWAYS_EQ(
+        pstrfmt(&str, "%00000000000000000000000000004Id", (int32_t)7), 0
+    );
+    PF_ASSERT_ALWAYS(pstrequals(&str, "0007", 0));
+
+    /* on error, the string is left unchanged */
+    PF_ASSERT_ALWAYS_EQ(
+        pstrfmt(&str, "%000000000000000000000000000000000004Id", (int32_t)7),
+        PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&str, "100%"), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&str, "100%."), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "0007", 0));
+
+    pstrfree(&str);
+    return 0;
+}
+
 const pf_test_t suite_format[] = {
     { test_format_int64, "/pstring/format/int64" },
     { test_format_uint64, "/pstring/format/uint64" },
     { test_format_double, "/pstring/format/double" },
+    { test_format_specifiers, "/pstring/format/specifiers" },
     { 0 },
 };

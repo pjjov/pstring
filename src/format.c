@@ -34,9 +34,13 @@ int pstrftime(pstring_t *dst, const char *fmt, struct tm *src) {
     return written > 0 ? PSTRING_OK : PSTRTHROW_ENOMEM;
 }
 
+/* Longest format specifier, including the terminator. */
+#define FORMAT_MAX 32
+
 static int format_next(pf_stream_t *dst, const char **esc, va_list args);
 
-static char format_parse(const char **esc, char *buffer) {
+/* Copies a format specifier to `buffer`, unless it's too long. */
+static int format_parse(const char **esc, char *buffer) {
     const char *start = *esc;
     const char *curr = *esc + 1;
     int precision = PSTRING_FALSE;
@@ -45,12 +49,11 @@ static char format_parse(const char **esc, char *buffer) {
         if (c != '#' && c != '-' && c != '+' && c != '0' && c != ' ')
             break;
 
-    while (*curr == '.' || (*curr >= '0' && *curr <= '9')) {
+    while (*curr == '.' || *curr == '*' || (*curr >= '0' && *curr <= '9')) {
         if (*curr == '.') {
             if (precision)
                 break;
             precision = PSTRING_TRUE;
-            curr++;
         }
 
         curr++;
@@ -73,15 +76,15 @@ static char format_parse(const char **esc, char *buffer) {
     if (*curr)
         curr++;
 
-    if (curr - start < 32) {
+    if (curr - start < FORMAT_MAX) {
         memcpy(buffer, start, curr - start);
         buffer[curr - start] = '\0';
     } else {
-        buffer[0] = '\0';
+        return PSTRING_EINVAL;
     }
 
     *esc = curr;
-    return curr - start;
+    return (int)(curr - start);
 }
 
 static int format_unsigned(unsigned long long *value, char chr, va_list args) {
@@ -248,10 +251,18 @@ static int format_std(
 }
 
 static int format_next(pf_stream_t *dst, const char **esc, va_list args) {
-    char format[32];
+    /* zeroed, with space for replacing the last character with `lld` */
+    char format[FORMAT_MAX + 2] = { 0 };
     int len = format_parse(esc, format);
 
+    if (len < 0)
+        return len;
+
     switch (format[len - 1]) {
+    case '%':
+        /* a single one is incomplete */
+        return len == 2 ? pf_stream_write_all(dst, "%", 1) : PSTRING_EINVAL;
+
     case 'P': {
         pstring_t *arg = va_arg(args, pstring_t *);
         return pf_stream_write_all(dst, pstrbuf(arg), pstrlen(arg));
