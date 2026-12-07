@@ -315,17 +315,17 @@ PSTR_API void *pstrobj_expect_pointer(pstrobj_t *obj, int *status);
     ) {                                                                  \
         return pstrobj_expect_##NAME(pstrobj_query(obj, query), status); \
     }
-PSTROBJ__IMPL_QUERY(bool, int);
-PSTROBJ__IMPL_QUERY(int, int);
-PSTROBJ__IMPL_QUERY(long, long);
-PSTROBJ__IMPL_QUERY(int64, int64_t);
-PSTROBJ__IMPL_QUERY(float, float);
-PSTROBJ__IMPL_QUERY(double, double);
-PSTROBJ__IMPL_QUERY(string, const char *);
-PSTROBJ__IMPL_QUERY(pstring, pstring_t *);
-PSTROBJ__IMPL_QUERY(list, pstrobj_t *);
-PSTROBJ__IMPL_QUERY(dict, pstrobj_t *);
-PSTROBJ__IMPL_QUERY(pointer, void *);
+PSTROBJ__IMPL_QUERY(bool, int)
+PSTROBJ__IMPL_QUERY(int, int)
+PSTROBJ__IMPL_QUERY(long, long)
+PSTROBJ__IMPL_QUERY(int64, int64_t)
+PSTROBJ__IMPL_QUERY(float, float)
+PSTROBJ__IMPL_QUERY(double, double)
+PSTROBJ__IMPL_QUERY(string, const char *)
+PSTROBJ__IMPL_QUERY(pstring, pstring_t *)
+PSTROBJ__IMPL_QUERY(list, pstrobj_t *)
+PSTROBJ__IMPL_QUERY(dict, pstrobj_t *)
+PSTROBJ__IMPL_QUERY(pointer, void *)
 #undef PSTROBJ__IMPL_QUERY
 
 /** Name: pstrobj_get_*

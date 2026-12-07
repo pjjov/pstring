@@ -24,6 +24,7 @@
     #define PSTR_API
 #endif
 
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
 
