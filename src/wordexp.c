@@ -101,41 +101,6 @@ static int is_invalid_char(char c) {
         || c == '\n';
 }
 
-static int check_invalid_chars(pstring_t *src) {
-    const char *end = pstrend(src);
-    char quote = '\0';
-
-    for (const char *p = pstrbuf(src); p < end; p++) {
-        switch (quote) {
-        case '\'':
-            if (*p == '\'')
-                quote = '\0';
-            break;
-        case '\"':
-            if (*p == '\\' && p[1])
-                p++;
-            else if (*p == '"')
-                quote = '\0';
-            break;
-        default:
-            if (*p == '\'')
-                quote = '\'';
-            else if (*p == '"')
-                quote = '"';
-            else if (*p == '\\')
-                p++;
-            else if (is_invalid_char(*p))
-                return PSTRING_EINVAL;
-            break;
-        }
-    }
-
-    if (quote != '\0')
-        return PSTRING_EINVAL;
-
-    return PSTRING_OK;
-}
-
 static const char *find_closing_brace(const char *p, const char *end) {
     if (!p || !end)
         return NULL;
@@ -212,6 +177,65 @@ static const char *find_closing_double(const char *p, const char *end) {
     }
 
     return NULL;
+}
+
+/** Returns the end of the `$(...)`, `$((...))`, `${...}` or backtick expansion
+    that starts at `p`, `p` itself if there is none, or NULL if it has no end. */
+static const char *skip_expansion(const char *p, const char *end) {
+    const char *close;
+
+    if (*p == '`') {
+        for (close = p + 1; close < end && *close != '`'; close++)
+            if (*close == '\\')
+                close++;
+        return close < end ? close + 1 : NULL;
+    }
+
+    if (*p != '$' || end - p < 2 || (p[1] != '(' && p[1] != '{'))
+        return p;
+
+    close = p[1] == '(' ? find_closing_paren(p + 2, end)
+                        : find_closing_brace(p + 2, end);
+    return close ? close + 1 : NULL;
+}
+
+/** Looks for operators that are not allowed outside of quotes and expansions,
+    and for quotes that are not closed. */
+static int check_invalid_chars(pstring_t *src) {
+    const char *end = pstrend(src);
+    char quote = '\0';
+
+    for (const char *p = pstrbuf(src); p < end; p++) {
+        switch (quote) {
+        case '\'':
+            if (*p == '\'')
+                quote = '\0';
+            break;
+        case '\"':
+            if (*p == '\\')
+                p++;
+            else if (*p == '"')
+                quote = '\0';
+            break;
+        default: {
+            const char *next = skip_expansion(p, end);
+            if (!next)
+                return PSTRING_EINVAL;
+
+            if (next > p)
+                p = next - 1;
+            else if (*p == '\'' || *p == '"')
+                quote = *p;
+            else if (*p == '\\')
+                p++;
+            else if (is_invalid_char(*p))
+                return PSTRING_EINVAL;
+            break;
+        }
+        }
+    }
+
+    return quote != '\0' ? PSTRING_EINVAL : PSTRING_OK;
 }
 
 static int words_push_dup(words_t *words, const pstring_t *s) {
@@ -358,12 +382,14 @@ static int expand_escape(pstring_t *dst, pstring_t *src) {
     if (pstrlen(src) == 0)
         return PSTRING_OK;
 
+    /* the same as a quoted character, except for joining lines */
     char c = pstrget(src, 0);
-    if (c != '\n')
-        pstrcatc(dst, c);
-
     pstrrshift(src, 1);
-    return PSTRING_OK;
+    if (c == '\n')
+        return PSTRING_OK;
+
+    const char quoted[] = { PSTR_QUOTE_MARK, c, PSTR_QUOTE_MARK };
+    return pstrcats(dst, quoted, sizeof(quoted));
 }
 
 static int expand_command_tick(expand_state_t *state) {
@@ -509,8 +535,7 @@ static int expand_string(expand_state_t *state) {
             if (special == start || special[-1] == ':' || special[-1] == '=') {
                 res = expand_tilde(state);
             } else {
-                pstrcatc(dst, '~');
-                pstrrshift(src, 1);
+                res = pstrcatc(dst, '~');
             }
             break;
         default:
@@ -545,7 +570,7 @@ static int init_ifs_tables(split_state_t *state) {
     pstrwrapb(&ws, state->ws, 0, 63);
     pstrwrapb(&nws, state->nws, 0, 63);
 
-    for (const char *c = pstrbuf(&state->ifs); *c; c++)
+    for (const char *c = pstrbuf(&state->ifs); c < pstrend(&state->ifs); c++)
         if (pstrcatc(pf_isspace(*c) ? &ws : &nws, *c))
             break;
 
@@ -579,10 +604,7 @@ static int fs_skip_ws(split_state_t *state) {
 /** True if `c` is one of the characters in `state->ifs` (the whole set,
     whitespace or not). */
 static int is_ifs_char(split_state_t *state, char c) {
-    for (const char *p = pstrbuf(&state->ifs); *p; p++)
-        if (*p == c)
-            return 1;
-    return 0;
+    return pstrchr(&state->ifs, c) != NULL;
 }
 
 /** Scans [pstrbuf(src), pstrend(src)) for the first IFS character that
@@ -607,31 +629,43 @@ static const char *find_delim(split_state_t *state, pstring_t *src) {
     return NULL;
 }
 
-/** Copies [start,end) to `dst`, dropping every `PSTR_QUOTE_MARK` byte
-    -- the marks have already done their job of protecting this field's
-    text from being split on, and must not leak into the final word. */
-static int strip_marks(pstring_t *dst, const char *start, const char *end) {
+/** Removes every `PSTR_QUOTE_MARK` byte from `field` and stores the rest in
+    `word` -- the marks must not leak into the final word. `pattern` gets the
+    same text as a pattern for `pstrglob`, where wildcards that were quoted are
+    escaped, along with all backslashes. Returns through `hasGlob` whether there
+    are any other wildcards. */
+static int strip_marks(
+    pstring_t *word, pstring_t *pattern, const pstring_t *field, int *hasGlob
+) {
+    int inQuote = 0;
     int rc = PSTRING_OK;
+    *hasGlob = 0;
 
-    for (const char *p = start; !rc && p < end; p++)
-        if (*p != PSTR_QUOTE_MARK)
-            rc = pstrcatc(dst, *p);
+    for (const char *p = pstrbuf(field); !rc && p < pstrend(field); p++) {
+        if (*p == PSTR_QUOTE_MARK) {
+            inQuote = !inQuote;
+            continue;
+        }
+
+        int wildcard = *p == '*' || *p == '?' || *p == '[';
+        if (wildcard && !inQuote)
+            *hasGlob = 1;
+
+        if (*p == '\\' || (inQuote && (wildcard || *p == ']')))
+            rc = pstrcatc(pattern, '\\');
+        if (!rc)
+            rc = pstrcatc(pattern, *p);
+        if (!rc)
+            rc = pstrcatc(word, *p);
+    }
 
     return rc;
 }
 
 static int field_split(split_state_t *state) {
-    if (init_ifs_tables(state)) { /* empty IFS -- the whole (expanded)
-                                      string is a single field, but it
-                                      may still carry quote marks that
-                                      need to come out first */
-        pstring_t clean = { 0 };
-        int rc = strip_marks(&clean, pstrbuf(state->src), pstrend(state->src));
-        if (!rc)
-            rc = words_push_dup(state->words, &clean);
-        pstrfree(&clean);
-        return rc;
-    }
+    if (init_ifs_tables(state)) /* empty IFS -- the whole (expanded)
+                                   string is a single field */
+        return words_push_dup(state->words, state->src);
 
     pstrlstrip(state->src, state->ws);
 
@@ -649,12 +683,8 @@ static int field_split(split_state_t *state) {
 
         pstrrstrip(&field, state->ws);
 
-        pstring_t clean = { 0 };
-        rc = strip_marks(&clean, pstrbuf(&field), pstrend(&field));
-        if (!rc)
-            rc = words_push_dup(state->words, &clean);
-        pstrfree(&clean);
-
+        /* the marks are still needed by `expand_pathname` */
+        rc = words_push_dup(state->words, &field);
         if (!rc)
             rc = fs_skip_ws(state);
     }
@@ -663,27 +693,28 @@ static int field_split(split_state_t *state) {
 }
 
 static int expand_pathname(path_state_t *state) {
-    for (size_t i = 0; i < PSTR_ARRAY_LEN(state->words); i++) {
-        pstring_t *word = PSTR_ARRAY_SLOT(state->words, i);
+    int rc = PSTRING_OK;
 
-        int hasGlob = pstrpbrk(word, "*?[") != NULL;
+    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(state->words); i++) {
+        pstring_t word = { 0 }, pattern = { 0 };
+        int hasGlob;
 
-        if (hasGlob) {
-            int rc = call_handler(
-                state->handler, PSTREXPAND_GLOB, word, state->result
+        rc = strip_marks(
+            &word, &pattern, PSTR_ARRAY_SLOT(state->words, i), &hasGlob
+        );
+
+        if (!rc && hasGlob)
+            rc = call_handler(
+                state->handler, PSTREXPAND_GLOB, &pattern, state->result
             );
+        else if (!rc)
+            rc = words_push_dup(state->result, &word);
 
-            if (rc != PSTRING_OK)
-                return rc;
-        } else {
-            pstring_t clean;
-            if (pstrdup(&clean, word, NULL))
-                return PSTRING_ENOMEM;
-            PSTR_ARRAY_PUSH(state->result, &clean, 1);
-        }
+        pstrfree(&word);
+        pstrfree(&pattern);
     }
 
-    return PSTRING_OK;
+    return rc;
 }
 
 static void words_free(words_t *words) {
@@ -835,7 +866,7 @@ static int brace_expand_word(words_t *out, pstring_t *src, allocator_t *arena) {
                     rc = pstrcat(&combined, PSTR_ARRAY_SLOT(&spanAlts, b));
                 if (!rc)
                     rc = PSTR_ARRAY_PUSH(&next, &combined, 1) ? PSTRING_ENOMEM
-                                                            : PSTRING_OK;
+                                                              : PSTRING_OK;
                 if (rc)
                     pstrfree(&combined);
             }
@@ -892,20 +923,24 @@ static int expand_one_word(
     words_t splitWords;
     PSTR_ARRAY_WITH_ALLOCATOR(&splitWords, arena);
 
-    split_state_t splitState;
+    split_state_t splitState = { 0 };
     splitState.handler = handler;
     splitState.src = &expandedSlice;
     splitState.words = &splitWords;
 
-    if ((rc = field_split(&splitState)))
-        return rc;
+    rc = field_split(&splitState);
 
-    path_state_t pathState;
-    pathState.handler = handler;
-    pathState.words = &splitWords;
-    pathState.result = result;
+    if (!rc) {
+        path_state_t pathState;
+        pathState.handler = handler;
+        pathState.words = &splitWords;
+        pathState.result = result;
+        rc = expand_pathname(&pathState);
+    }
 
-    return expand_pathname(&pathState);
+    words_free(&splitWords);
+    pstrfree(&splitState.ifs);
+    return rc;
 }
 
 /** Brace-expands `src` (see `brace_expand_word`) and then runs each
@@ -950,16 +985,36 @@ int pstrexpand_with(
 
     arena_allocator_free(&_arena);
 
-    if (!rc) {
-        dst->items = PSTR_ARRAY_GET(&words, 0);
-        dst->length = PSTR_ARRAY_LEN(&words);
-        dst->capacity = PSTR_ARRAY_CAP(&words);
-        dst->allocator = &standard_allocator;
-    } else {
-        words_free(&words);
+    size_t count = PSTR_ARRAY_LEN(&words);
+
+    if (!rc && (flags & PSTREXPAND_APPEND)) {
+        rc = pstrarray_reserve(dst, count);
+        if (!rc) {
+            if (count > 0)
+                memcpy(
+                    &dst->items[dst->length],
+                    PSTR_ARRAY_GET(&words, 0),
+                    count * sizeof(pstring_t)
+                );
+            dst->length += count;
+            PSTR_ARRAY_FREE(&words);
+            return PSTRING_OK;
+        }
     }
 
-    return rc;
+    if (rc) {
+        words_free(&words);
+        return rc;
+    }
+
+    if (flags & PSTREXPAND_REUSE)
+        pstrarray_free(dst);
+
+    dst->items = PSTR_ARRAY_GET(&words, 0);
+    dst->length = count;
+    dst->capacity = PSTR_ARRAY_CAP(&words);
+    dst->allocator = &standard_allocator;
+    return PSTRING_OK;
 }
 
 static int default_expand_tilde(
@@ -1239,7 +1294,26 @@ static int default_expand_named(pstring_t *out, pstring_t *name, int flags) {
 
 static int default_expand_glob(words_t *result, pstring_t *pattern) {
     pstrarray_t matches = { 0 };
-    int rc = pstrglob(&matches, pattern, PSTRGLOB_NOCHECK, NULL);
+    int rc = pstrglob(&matches, pattern, 0, NULL);
+
+    if (rc == PSTRING_ENOENT) {
+        /* the word itself, without the escapes added for `pstrglob` */
+        pstring_t word = { 0 };
+        rc = PSTRING_OK;
+
+        for (const char *p = pstrbuf(pattern); !rc && p < pstrend(pattern);
+             p++) {
+            if (*p == '\\' && p + 1 < pstrend(pattern))
+                p++;
+            rc = pstrcatc(&word, *p);
+        }
+
+        if (!rc)
+            rc = words_push_dup(result, &word);
+        pstrfree(&word);
+        return rc;
+    }
+
     if (rc)
         return rc;
 

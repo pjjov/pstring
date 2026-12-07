@@ -323,6 +323,85 @@ int test_wordexp_errors(int seed, int rep) {
     return 0;
 }
 
+/* Expands `text` and writes the words to `out` as "[a][b]". */
+static void expand_all(pstring_t *out, const char *text) {
+    pstrarray_t words = { 0 };
+
+    pstrclear(out);
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, text, 0), 0);
+    for (size_t i = 0; i < words.length; i++)
+        PF_ASSERT_ALWAYS_EQ(pstrfmt(out, "[%P]", &words.items[i]), 0);
+    pstrarray_free(&words);
+}
+
+int test_wordexp_quoted_glob(int seed, int rep) {
+    const char *path = "pstring-test-wordexp.tmp";
+    pstring_t out = { 0 }, quoted = { 0 };
+
+#define EXPECT(text, expected) \
+    expand_all(&out, text);    \
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&out), expected)
+
+    PF_ASSERT_ALWAYS_EQ(pstrwriteall(PSTR(""), path), 0);
+    EXPECT("pstring-test-wordexp.*", "[pstring-test-wordexp.tmp]");
+    EXPECT("'pstring-test-'wordexp.*", "[pstring-test-wordexp.tmp]");
+    EXPECT("'pstring-test-wordexp.*'", "[pstring-test-wordexp.*]");
+    EXPECT("\"pstring-test-wordexp.*\"", "[pstring-test-wordexp.*]");
+    EXPECT("pstring-test-wordexp.\\*", "[pstring-test-wordexp.*]");
+    EXPECT("pstring-test-?'*'", "[pstring-test-?*]");
+    remove(path);
+
+    EXPECT("no-such-file-'[a]'\\\\*", "[no-such-file-[a]\\*]");
+    EXPECT("a\\ b", "[a b]");
+    EXPECT("a~b c~", "[a~b][c~]");
+    EXPECT(
+        "a-word-that-is-too-long-to-be-stored-inline b",
+        "[a-word-that-is-too-long-to-be-stored-inline][b]"
+    );
+
+    /* quoting always results in the same word */
+    pstring_t word = PSTRWRAP(" *?[a]~$HOME `x` \\ \"it's\" {a,b} | ; ");
+    PF_ASSERT_ALWAYS_EQ(pstrenc_shell(&quoted, &word), 0);
+    pstrarray_t words = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrexpand(&words, &quoted, 0, NULL), 0);
+    PF_ASSERT_ALWAYS(words.length == 1);
+    PF_ASSERT_ALWAYS(pstrequal(&words.items[0], &word));
+    pstrarray_free(&words);
+
+    /* operators are allowed inside of expansions */
+    EXPECT("$((1<2))$((6&3))", "[12]");
+    EXPECT("a${PSTRING_TEST_NOT_SET:-;}b", "[a;b]");
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "a|b", 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "$(a", 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "`a", 0), PSTRING_EINVAL);
+#undef EXPECT
+
+    pstrfree(&out);
+    pstrfree(&quoted);
+    return 0;
+}
+
+int test_wordexp_flags(int seed, int rep) {
+    pstrarray_t words = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "a b", PSTREXPAND_APPEND), 0);
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "c", PSTREXPAND_APPEND), 0);
+    PF_ASSERT_ALWAYS(words.length == 3);
+    PF_ASSERT_ALWAYS(pstrequals(&words.items[2], "c", 0));
+
+    /* nothing changes on error */
+    PF_ASSERT_ALWAYS(expand_one(&words, "'", PSTREXPAND_APPEND) < 0);
+    PF_ASSERT_ALWAYS(expand_one(&words, "'", PSTREXPAND_REUSE) < 0);
+    PF_ASSERT_ALWAYS(words.length == 3);
+
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "d", PSTREXPAND_REUSE), 0);
+    PF_ASSERT_ALWAYS(words.length == 1);
+    PF_ASSERT_ALWAYS(pstrequals(&words.items[0], "d", 0));
+
+    pstrarray_free(&words);
+    return 0;
+}
+
 const pf_test_t suite_wordexp[] = {
     { test_wordexp_literal, "/pstring/wordexp/literal" },
     { test_wordexp_quotes, "/pstring/wordexp/quotes" },
@@ -338,5 +417,7 @@ const pf_test_t suite_wordexp[] = {
     { test_wordexp_trim_undef_flag, "/pstring/wordexp/trim_undef_flag" },
     { test_wordexp_brace, "/pstring/wordexp/brace" },
     { test_wordexp_errors, "/pstring/wordexp/errors" },
+    { test_wordexp_quoted_glob, "/pstring/wordexp/quoted_glob" },
+    { test_wordexp_flags, "/pstring/wordexp/flags" },
     { 0 },
 };
