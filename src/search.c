@@ -38,25 +38,31 @@ char *pstrstr(const pstring_t *str, const pstring_t *sub) {
     return NULL;
 }
 
+/* Where the next token of `src` starts: at the end of the token in `dst`, or at
+   the start of `src` if `dst` was just initialized. Tokens are never SSO. */
+static const char *token_end(const pstring_t *dst, const pstring_t *src) {
+    return pstrsso(dst) ? pstrbuf(src) : pstrend(dst);
+}
+
 int pstrtok(pstring_t *dst, const pstring_t *src, const char *set) {
     if (!dst || !src)
         return PSTRTHROW_EINVAL;
 
     if (!set) {
-        pstrslice(dst, src, 0, 0);
+        *dst = (pstring_t) { 0 };
         return PSTRING_OK;
     }
 
     pstring_t search;
 
-    pstrrange(&search, src, pstrend(dst), pstrend(src));
+    pstrrange(&search, src, token_end(dst, src), pstrend(src));
     const char *start = pstrcpbrk(&search, set);
-
-    pstrrange(&search, src, start, pstrend(src));
-    const char *end = pstrpbrk(&search, set);
 
     if (!start)
         return PSTRING_ENOENT;
+
+    pstrrange(&search, src, start, pstrend(src));
+    const char *end = pstrpbrk(&search, set);
 
     pstrrange(dst, src, start, end ? end : pstrend(src));
     return PSTRING_OK;
@@ -67,22 +73,30 @@ int pstrsplit(pstring_t *dst, const pstring_t *src, const pstring_t *sep) {
         return PSTRTHROW_EINVAL;
 
     if (!sep) {
-        pstrslice(dst, src, 0, 0);
+        *dst = (pstring_t) { 0 };
         return PSTRING_OK;
     }
 
-    pstring_t search;
-    const char *prev = pstrend(dst);
+    if (pstrlen(sep) == 0)
+        return PSTRTHROW_EINVAL;
 
-    pstrrange(&search, src, prev, pstrend(src));
-    if (pstrprefix(&search, pstrbuf(sep), pstrlen(sep))) {
-        prev += pstrlen(sep);
-        pstrrange(&search, src, prev, pstrend(src));
+    pstring_t search;
+    const char *start = token_end(dst, src);
+    pstrrange(&search, src, start, pstrend(src));
+
+    /* The first token starts right away, even if it's empty. The others come
+       after a separator, so there are none left if `src` ends without one. */
+    if (!pstrsso(dst)) {
+        if (pstrprefixv(&search, sep))
+            start += pstrlen(sep);
+        else if (pstrlen(&search) == 0)
+            return PSTRING_ENOENT;
+        pstrrange(&search, src, start, pstrend(src));
     }
 
-    const char *next = pstrstr(&search, sep);
-    pstrrange(dst, src, prev, next ? next : pstrend(src));
-    return prev == pstrend(src) ? PSTRING_ENOENT : PSTRING_OK;
+    const char *end = pstrstr(&search, sep);
+    pstrrange(dst, src, start, end ? end : pstrend(src));
+    return PSTRING_OK;
 }
 
 int pstrsplits(

@@ -80,8 +80,8 @@ PSTR_API char *pstrstr(const pstring_t *str, const pstring_t *sub);
 /** Tokenizes input string `src` into a sequence of tokens separated by
     a character inside `set`. If not found, `PSTRING_ENOENT` is returned.
 
-    Tokens and state are stored in `dst`. To initialize `dst`,
-    call this function with `NULL` passed for `set`.
+    Tokens and state are stored in `dst`. To initialize `dst`, call this
+    function with `NULL` passed for `set` or set it to `{ 0 }`.
 
     The next token is started at the first character not found in `set` and
     ends in the first character that is found in `set`, or the end of `src`.
@@ -93,17 +93,28 @@ PSTR_API char *pstrstr(const pstring_t *str, const pstring_t *sub);
 */
 PSTR_API int pstrtok(pstring_t *dst, const pstring_t *src, const char *set);
 
-/** Tokenizes input string `src` into a sequence of tokens separated by
-    a substring `sep`. If not found, `PSTRING_ENOENT` is returned.
+/** Splits input string `src` into a sequence of tokens separated by a
+    substring `sep`. After the last one, `PSTRING_ENOENT` is returned and `dst`
+    is left unchanged.
 
-    Tokens and state are stored in `dst`. To initialize `dst`,
-    call this function with `NULL` passed for `sep`.
+    Tokens and state are stored in `dst`. To initialize `dst`, call this
+    function with `NULL` passed for `sep` or set it to `{ 0 }`.
+
+    ```c
+    pstring_t field = { 0 };
+    while (pstrsplits(&field, &line, ",", 0) == PSTRING_OK)
+        pstrprintf("[%P]", &field); // ",a,,b," prints [][a][][b][]
+    ```
+
+    Empty tokens are kept, so there is always one token more than there are
+    separators, and an empty `src` contains a single empty token. Use `pstrtok`
+    to skip them.
 
     If `sep` comes right after the end of `dst`, it is skipped before searching
-    for the next token. This behaviour can be suprising when using  different
+    for the next token. This behaviour can be surprising when using different
     separators between function calls.
 
-    Errors: EINVAL, ENOENT.
+    Errors: EINVAL (also if `sep` is empty), ENOENT.
 */
 PSTR_API int pstrsplit(
     pstring_t *dst, const pstring_t *src, const pstring_t *sep

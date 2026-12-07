@@ -459,6 +459,59 @@ int test_pstring_split(int seed, int rep) {
     return 0;
 }
 
+/* Splits `text` by "::" and writes the tokens to `out` as "[a][b]". */
+static void split_all(pstring_t *out, const char *text) {
+    pstring_t src, token = { 0 };
+    int count = 0;
+
+    pstrclear(out);
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&src, (char *)text, 0, 0), 0);
+
+    while (pstrsplits(&token, &src, "::", 0) == PSTRING_OK) {
+        PF_ASSERT_ALWAYS(++count < 10);
+        PF_ASSERT_ALWAYS_EQ(pstrfmt(out, "[%P]", &token), 0);
+    }
+}
+
+int test_pstring_split_empty(int seed, int rep) {
+    static const char *const cases[][2] = {
+        { "", "[]" },         { "a", "[a]" },         { "::", "[][]" },
+        { "::a", "[][a]" },   { "a::", "[a][]" },     { "a::::b", "[a][][b]" },
+        { "::::", "[][][]" }, { ":::a:", "[][:a:]" }, { "a::b::", "[a][b][]" },
+    };
+    pstring_t out = { 0 };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        split_all(&out, cases[i][0]);
+        PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&out), cases[i][1]);
+    }
+
+    pstring_t token = { 0 };
+    PF_ASSERT_ALWAYS(
+        PSTRING_EINVAL == pstrsplit(&token, PSTR("abc"), PSTR(""))
+    );
+
+    /* short strings store their text in the structure */
+    pstring_t sso = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&sso, ",a", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrsplits(&token, &sso, ",", 0), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&token) == 0);
+    PF_ASSERT_ALWAYS_EQ(pstrsplits(&token, &sso, ",", 0), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&token, "a", 0));
+    PF_ASSERT_ALWAYS(PSTRING_ENOENT == pstrsplits(&token, &sso, ",", 0));
+    PF_ASSERT_ALWAYS(pstrequals(&token, "a", 0));
+
+    /* pstrtok skips empty tokens */
+    token = (pstring_t) { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrtok(&token, &sso, ","), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&token, "a", 0));
+    PF_ASSERT_ALWAYS(PSTRING_ENOENT == pstrtok(&token, &sso, ","));
+
+    pstrfree(&out);
+    pstrfree(&sso);
+    return 0;
+}
+
 int test_pstring_insert_remove(int seed, int rep) {
     pstring_t str;
 
@@ -521,6 +574,7 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_substring, "/pstring/substring" },
     { test_pstring_replace, "/pstring/replace" },
     { test_pstring_split, "/pstring/split" },
+    { test_pstring_split_empty, "/pstring/split_empty" },
     { test_pstring_insert_remove, "/pstring/insert_remove" },
     { test_pstring_indent, "/pstring/indent" },
     { test_pstring_distance, "/pstring/distance" },
