@@ -118,5 +118,29 @@ int pstrsuffix(const pstring_t *str, const char *suffix, size_t length) {
     if (length > pstrlen(str))
         return PSTRING_FALSE;
 
-    return 0 == memcmp(pstrslot(str, pstrlen(str) - length), suffix, length);
+    return 0 == memcmp(pstrend(str) - length, suffix, length);
+}
+
+int pstrprefixv(const pstring_t *str, const pstring_t *prefix) {
+    if (!str || !prefix)
+        return PSTRTHROW_EINVAL;
+
+    size_t length = pstrlen(prefix);
+    if (length == 0)
+        return PSTRING_TRUE;
+
+    return length <= pstrlen(str)
+        && 0 == memcmp(pstrbuf(str), pstrbuf(prefix), length);
+}
+
+int pstrsuffixv(const pstring_t *str, const pstring_t *suffix) {
+    if (!str || !suffix)
+        return PSTRTHROW_EINVAL;
+
+    size_t length = pstrlen(suffix);
+    if (length == 0)
+        return PSTRING_TRUE;
+
+    return length <= pstrlen(str)
+        && 0 == memcmp(pstrend(str) - length, pstrbuf(suffix), length);
 }

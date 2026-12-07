@@ -150,6 +150,20 @@ static int test_pstring_compare(int seed, int repetitition) {
     PF_ASSERT_ALWAYS(!(pstrprefix(&a, "Hello ", 0)));
     PF_ASSERT_ALWAYS(!(pstrsuffix(&a, "world", 0)));
 
+    PF_ASSERT_ALWAYS(pstrprefixv(&a, PSTR("Hello")));
+    PF_ASSERT_ALWAYS(pstrsuffixv(&a, PSTR("world!")));
+    PF_ASSERT_ALWAYS(!pstrprefixv(&a, PSTR("Hello ")));
+    PF_ASSERT_ALWAYS(!pstrsuffixv(&a, PSTR("world")));
+    PF_ASSERT_ALWAYS(!pstrprefixv(PSTR("He"), PSTR("Hello")));
+    PF_ASSERT_ALWAYS(!pstrsuffixv(PSTR("d!"), PSTR("world!")));
+
+    /* an empty slice in the middle of other text */
+    pstring_t empty;
+    PF_ASSERT_ALWAYS_EQ(pstrslice(&empty, PSTR("xyz"), 1, 1), 0);
+    PF_ASSERT_ALWAYS(pstrprefixv(&a, &empty));
+    PF_ASSERT_ALWAYS(pstrsuffixv(&a, &empty));
+    PF_ASSERT_ALWAYS(pstrprefixv(&empty, &empty));
+
     PF_ASSERT_ALWAYS_EQ(pstrwrap(&a, "foo", 0, 0), 0);
     PF_ASSERT_ALWAYS_EQ(pstrwrap(&b, "fo0", 0, 0), 0);
     PF_ASSERT_ALWAYS(!(pstrequal(&a, &b)));

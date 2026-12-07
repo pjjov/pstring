@@ -419,15 +419,27 @@ PSTR_INLINE int pstrrshift(pstring_t *str, size_t count) {
     return pstrshift(str, 0, count);
 }
 
-/** Checks if `str` starts with a `prefix`. */
+/** Checks if `str` starts with a `prefix`.
+
+    If `length` is `0`, `strlen` is used to calculate it. Use the `pstrprefixv`
+    variant for slices, which can be empty or not null-terminated. Every string
+    starts with an empty one.
+*/
 PSTR_API int pstrprefix(
     const pstring_t *str, const char *prefix, size_t length
 );
+PSTR_API int pstrprefixv(const pstring_t *str, const pstring_t *prefix);
 
-/** Checks if `str` ends with a `suffix`. */
+/** Checks if `str` ends with a `suffix`.
+
+    If `length` is `0`, `strlen` is used to calculate it. Use the `pstrsuffixv`
+    variant for slices, which can be empty or not null-terminated. Every string
+    ends with an empty one.
+*/
 PSTR_API int pstrsuffix(
     const pstring_t *str, const char *suffix, size_t length
 );
+PSTR_API int pstrsuffixv(const pstring_t *str, const pstring_t *suffix);
 
 /** Gets the value of the environment variable `name` and slices it as `out`.
     Object `name` can be a slice, i.e. null termination is not required.
