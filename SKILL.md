@@ -70,6 +70,7 @@ kind:
 - `c`: one `char`
 - `b`: buffer plus length, where 0 means nothing
 - `p`: a pattern string
+- `v`: a `pstring_t *`, where the plain name takes a C string (`pstrprefixv`)
 
 Examples: `pstrcat`, `pstrcats`, `pstrcatc`, `pstrcatb`, `pstrrepl`,
 `pstrrepls`, `pstrsplitp`. An `r` prefix means "from the right":
@@ -115,14 +116,23 @@ pstrfree(&s);
 ```
 
 - **Compare:** `pstrequal(a, b)`, `pstrequals(a, "lit", 0)`, `pstrcmp`,
-  `pstrprefix`, `pstrsuffix`.
+  `pstrprefix(a, "lit")` and `pstrsuffix`, or `pstrprefixv` and `pstrsuffixv`
+  for pstrings.
 - **Search:** `pstrchr`, `pstrstr`, `pstrspn`, `pstrpbrk` and their `r`
-  forms.
-- **Tokenize:** `pstrsplit` and `pstrsplits` step through tokens. Call once
-  with `sep == NULL` to initialize the token, then loop until `ENOENT`.
-  Tokens are slices.
-- **Edit:** `pstrinsert`, `pstrremove`, `pstrjoin`, `pstrstrip`,
-  `pstrindent`, `pstrdedent`.
+  forms. `pstrstrcount` counts occurrences of a substring.
+- **Tokenize:** `pstrsplit` and `pstrsplits` step through tokens. Start with
+  `pstring_t tok = { 0 }` and loop while they return `PSTRING_OK`. Tokens are
+  slices. Empty ones are kept, so `",a"` has two; `pstrtok` skips them.
+- **Lists:** start with `pstrarray_t list = { 0 }` and release it with
+  `pstrarray_free`. `pstrarray_add(s)` copies a string, `pstrarray_push` takes
+  ownership of it, and `pstrarray_split` adds slices of the source. See also
+  `pstrarray_find` and `pstrarray_sort(&list, cmp)` (`NULL` = `pstrcmp`).
+- **Edit:** `pstrinsert`, `pstrremove`, `pstrjoin`, `pstrjoinsep`,
+  `pstrrepeat`, `pstrstrip`, `pstrindent`, `pstrdedent`.
+- **Parse numbers** (`<pstring/format.h>`): `pstrtoint64(&n, &s, NULL, 10)`,
+  `pstrtouint64` and `pstrtodouble(&d, &s, NULL)` work on slices and ignore the
+  locale. With `NULL` the whole string must be a number; pass a `size_t *` to
+  allow text after it. Spaces are not skipped.
 - **Letter case** (UTF-8, locale independent):
   - `pstrtolower`, `pstrtoupper`, `pstrcapitalize` and `pstrcasefold` convert
     in place. The length can change, and slices write to the memory they
@@ -130,8 +140,7 @@ pstrfree(&s);
   - `pstrcaseequal(s)`, `pstrcasecmp(s)` and `pstrcasestr` ignore case without
     allocating. `pstrcasestr` returns the match as a slice in `out`.
 - **Unicode:** lengths, indices, `pstrchr`, character sets (`pstrstrip`,
-  `pstrspn`, `pstrtok`), `pstrdistance` and glob wildcards work on bytes. Keep
-  sets ASCII, and use these for text:
+  `pstrspn`, `pstrtok`) and `pstrdistance` work on bytes. Keep sets ASCII, and use these for text:
   - `pstrisutf8` checks and `pstrfixutf8` repairs input.
   - `pstrnextcode(&chr, &s, &code)` and `pstrnextgrapheme(&chr, &s)` step
     through `s`. Start with `pstring_t chr = { 0 }` and loop while they return
@@ -139,7 +148,8 @@ pstrfree(&s);
   - `pstrcount` counts codepoints; `pstrtruncate` limits bytes without
     splitting one.
   - `pstrwidth` measures terminal columns. Align with `pstrlpad`, `pstrrpad`
-    and `pstrpad`, since `%10s` pads by bytes.
+    and `pstrpad`, since `%10s` pads by bytes. `pstrtruncwidth` shortens to a
+    width and `pstrwordwrap` breaks lines at one.
   - `pstrcode_isalpha`, `pstrcode_isspace` and others classify codepoints.
 - **Format** (appends):
   - `pstrfmt(dst, fmt, ...)` takes printf formats plus:
@@ -155,11 +165,15 @@ pstrfree(&s);
 - **Encode or decode** (appends to `dst`):
   - by function: `pstrenc_<name>(dst, src)` and `pstrdec_<name>(dst, src)`
   - by name: `pstrenc(dst, src, "base64")` and `pstrdec(dst, src, "base64")`
-  - names: `base32`, `base64`, `cstring`, `hex`, `html`, `json`, `url`,
-    `xml`; plus the functions `pstrenc_base64url`, `pstrenc_utf8`,
-    `pstrenc_utf16`.
+  - names: `base32`, `base64`, `base64url`, `cstring`, `hex`, `html`, `json`,
+    `shell`, `url`, `xml`, and those added with `pstrenc_register`; plus the
+    functions `pstrenc_utf8` and `pstrenc_utf16`.
+  - Quote arguments of shell commands with `shell`:
+    `pstrfmt(&cmd, "rm -- %!shell%P", &path)`.
 - **Files:** `pstrreadall(&s, path)` appends a file's content;
-  `pstrwriteall(&s, path)` writes one.
+  `pstrwriteall(&s, path)` writes one, and `pstrwriteatomic` replaces it only
+  if everything was written. `pstrgetline(&line, &stream)` reads lines until
+  `ENOENT`.
 
 ### Streams (`<pstring/io.h>`, `<cpolyfill/io.h>`)
 
@@ -198,7 +212,8 @@ pf_stream_close(&st);                    /* required: frees the stream, not s */
   &v->port);`
 - Run it with `pserde_save`/`pserde_load(format, stream, fn, &value)`
   (`"json"`, `"xml"`), or `pserde_save_obj`/`pserde_load_obj` for a
-  `pstrobj_t` tree. Free what loading allocated with
+  `pstrobj_t` tree. The `_buffer` and `_path` forms, such as
+  `pserde_save_buffer("json", &s, fn, &value)`, need no stream. Free what loading allocated with
   `pserde_release(fn, &value, alloc)`.
 - Set defaults before loading: absent keys keep their values. Unknown keys
   are errors; take them with `pserde_skip` or keep them with `pserde_rest`.
@@ -238,8 +253,10 @@ pstrarray_free(&caps);
 ### Globbing, expansion, arithmetic
 
 - `pstrglob_match(pattern, &name, flags)` matches a name; `pstrglob`
-  expands against the file system.
-- `pstrbrace` expands `{a,b}` braces.
+  expands against the file system. `PSTRGLOB_RECURSIVE` enables `**`, and
+  `PSTRGLOB_NOCASE` ignores the case of ASCII letters.
+- `pstrbrace` expands `{a,b}` braces and `{01..10}` ranges. The number of
+  results can be exponential, so limit untrusted input.
 - `pstrexpand` does POSIX shell word expansion: tilde, `$VAR`, `$(cmd)`,
   arithmetic and splitting. By default `$(cmd)` runs a shell: pass
   `PSTREXPAND_NOCMD` for untrusted input, or supply your own callbacks with
@@ -252,8 +269,8 @@ Define these when building pstring itself, not in your own code:
 
 - `PSTRING_DETECT` chooses the SIMD path at run time (call `pstrdetect()`
   once).
-- `PSTRING_NO_AVX`, `PSTRING_NO_SSE` and `PSTRING_NO_SSSE3` disable the SIMD
-  paths.
+- `PSTRING_NO_AVX`, `PSTRING_NO_SSE`, `PSTRING_NO_SSSE3` and `PSTRING_NO_NEON`
+  disable the SIMD paths.
 - `PSTRING_SSO_EXTEND` enlarges the inline (SSO) buffer.
 - `PSTREXPR_SINGLE_THREADED` drops the locks in the pattern module.
 - `PSTRING_SKIP_NULL_CHECKS` removes the NULL checks in inline accessors.

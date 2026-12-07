@@ -14,13 +14,14 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 | ---- | -------- |
 | `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `casing`, `unicode`, `format`, `encoding`, `io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all. |
 | `include/pstring/pattern/*.h` | Header-only regex adapters (`posix`, `pcre2`, `onig`). The library never links these engines. |
-| `src/*.c` | One file per module, plus `global.c` (exceptions) and `simd.c` (SSE2/AVX2 paths). |
+| `src/*.c` | One file per module, plus `global.c` (exceptions), `number.c` (number parsing, declared in `format.h`) and `simd.c` (SSE2/SSSE3/AVX2/NEON paths). |
 | `src/encoding/`, `src/format/` | Encoders and decoders, and the JSON/XML formats (`backend.h` declares them for `serde.c` and `object.c`). |
 | `src/array.h`, `src/stream.h` | Private helpers, never installed (see "cpolyfill" below). |
 | `src/unicode.c`, `src/unicode_text.c` | The `unicode` module: functions without and with Unicode tables. |
 | `src/casing_table.h`, `test/casing_hash.h` | Generated from the Unicode Character Database by `tools/casing.py`. Do not edit. |
 | `src/unicode_table.h`, `test/unicode_data.h` | The same, by `tools/unicode.py`. Use one Unicode version for both. |
 | `test/*.c` | One test file per module; `test/main.c` registers the suites. |
+| `fuzz/*.c` | One libFuzzer target per file, built with `-Dfuzz=true`. |
 | `docs/reference/*.md`, `docs/manual/*.3` | Generated from the header doc comments by `nanodoc`. |
 | `subprojects/*.wrap` | Dependencies: `cpolyfill` (required), `allocator_t` (required), `xxhash` (optional). |
 
@@ -50,6 +51,17 @@ meson test -C build                       # all suites, TAP
   defines `PSTRING_NO_UNICODE_TABLES` for the library and its users. Check
   this build too when you touch either module. Other modules must not depend
   on their functions.
+- The default build only uses SSE2. When you touch `simd.c`, also test with
+  `-Dc_args=-mssse3` and `-Dc_args=-mavx2`.
+- When you touch a parser, encoder or decoder, run its fuzzing target for a
+  while. It needs clang, and saves the input of a crash in the working
+  directory:
+  ```sh
+  CC=clang meson setup build-fuzz -Dfuzz=true -Db_lundef=false \
+      -Db_sanitize=address,undefined -Dbuildtype=debugoptimized
+  meson compile -C build-fuzz
+  ./build-fuzz/fuzz/fuzz-object -max_total_time=60
+  ```
 - Optional dependencies (`libpcre2-8`, `xxhash`) are detected
   automatically. Their code paths compile only when they are found.
 
@@ -66,7 +78,8 @@ A change is done when the default build compiles without new warnings and
 - **Naming:**
   - Public functions are `pstr<verb>`.
   - A suffix names the argument kind: `s` C string plus length (0 =
-    `strlen`), `c` one char, `b` buffer, `p` pattern. Examples: `pstrcat`,
+    `strlen`), `c` one char, `b` buffer, `p` pattern, `v` a `pstring_t *` where the
+    plain name takes a C string. Examples: `pstrcat`,
     `pstrcats`, `pstrcatc`, `pstrcatb`, `pstrsplitp`.
   - Module prefixes are `pstrenc_`/`pstrdec_`, `pstrobj_`, `pserde_`,
     `pstrexpr_` and `pstrglob_`.
