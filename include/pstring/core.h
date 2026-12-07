@@ -376,8 +376,8 @@ PSTR_API int pstrequals(
 );
 
 /** Compares `left` and `right` lexicographically, returning:
-    - a positive number if `left` should appear before `right`.
-    - a negative number if `left` should appear after `right`.
+    - a negative number if `left` should appear before `right`.
+    - a positive number if `left` should appear after `right`.
     - `0` if they are equal.
 */
 PSTR_API int pstrcmp(const pstring_t *left, const pstring_t *right);
