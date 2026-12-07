@@ -86,7 +86,7 @@ int pstrdec_json(pstring_t *dst, const pstring_t *src) {
         return PSTRTHROW_EINVAL;
 
     pstring_t search;
-    pstrwrap(&search, pstrbuf(src), pstrlen(src), 0);
+    pstrslice(&search, src, 0, pstrlen(src));
 
     const char *match, *prev = pstrbuf(src);
     const char *end = pstrend(src);

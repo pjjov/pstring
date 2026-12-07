@@ -22,7 +22,7 @@ int pstrenc_base64table(
     const char *end = pstrend(src);
     const char *table = pstrbuf(_table);
 
-    for (; &chr[2] < end; chr += 3) {
+    for (; end - chr >= 3; chr += 3) {
         out[0] = table[(chr[0] & 0xFC) >> 2];
         out[1] = table[((chr[0] & 0x03) << 4) | ((chr[1] & 0xF0) >> 4)];
         out[2] = table[((chr[1] & 0x0F) << 2) | ((chr[2] & 0xC0) >> 6)];
@@ -30,7 +30,7 @@ int pstrenc_base64table(
         out += 4;
     }
 
-    if (&chr[1] < end) {
+    if (end - chr == 2) {
         out[0] = table[(chr[0] & 0xFC) >> 2];
         out[1] = table[((chr[0] & 0x03) << 4) | ((chr[1] & 0xF0) >> 4)];
         out[2] = table[((chr[1] & 0x0F) << 2)];
@@ -79,13 +79,17 @@ int pstrdec_base64table(
     if (end > chr && end[-1] == '=')
         end--;
 
-    for (; &chr[3] < end; chr += 4) {
+    /* a single character is not enough for a byte */
+    if ((end - chr) % 4 == 1)
+        return PSTRTHROW_EDECODE;
+
+    for (; end - chr >= 4; chr += 4) {
         v[0] = base2num(table, chr[0]);
         v[1] = base2num(table, chr[1]);
         v[2] = base2num(table, chr[2]);
         v[3] = base2num(table, chr[3]);
 
-        if (v[0] > 64 || v[1] > 64 || v[2] > 64 || v[3] > 64)
+        if (v[0] >= 64 || v[1] >= 64 || v[2] >= 64 || v[3] >= 64)
             return PSTRTHROW_EDECODE;
 
         *out++ = (v[0] << 2) | ((v[1] & 0x30) >> 4);
@@ -93,21 +97,21 @@ int pstrdec_base64table(
         *out++ = ((v[2] & 0x03) << 6) | v[3];
     }
 
-    if (&chr[2] < end) {
+    if (end - chr == 3) {
         v[0] = base2num(table, chr[0]);
         v[1] = base2num(table, chr[1]);
         v[2] = base2num(table, chr[2]);
 
-        if (v[0] > 64 || v[1] > 64 || v[2] > 64)
+        if (v[0] >= 64 || v[1] >= 64 || v[2] >= 64)
             return PSTRTHROW_EDECODE;
 
         *out++ = (v[0] << 2) | ((v[1] & 0x30) >> 4);
         *out++ = ((v[1] & 0x0F) << 4) | ((v[2] & 0x3C) >> 2);
-    } else if (&chr[1] < end) {
+    } else if (end - chr == 2) {
         v[0] = base2num(table, chr[0]);
         v[1] = base2num(table, chr[1]);
 
-        if (v[0] > 64 || v[1] > 64)
+        if (v[0] >= 64 || v[1] >= 64)
             return PSTRTHROW_EDECODE;
 
         *out++ = (v[0] << 2) | ((v[1] & 0x30) >> 4);

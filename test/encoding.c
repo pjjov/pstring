@@ -8,6 +8,8 @@
 #include <cpolyfill/assert.h>
 #include <cpolyfill/test.h>
 #include <limits.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include <pstring/encoding.h>
 #include <pstring/pstring.h>
@@ -315,6 +317,115 @@ int test_encoding_xml(int seed, int rep) {
     return 0;
 }
 
+/* Encodes and decodes `length` bytes from `data` in buffers that are exactly as
+   large as their contents, so that sanitizers notice every invalid access. */
+static void check_roundtrip(
+    pstrenc_fn *enc, pstrenc_fn *dec, const char *data, size_t length
+) {
+    size_t original = length;
+    char *exact = malloc(length ? length : 1);
+    pstring_t src, encoded = { 0 }, decoded = { 0 };
+
+    PF_ASSERT_ALWAYS_NOT_NULL(exact);
+    memcpy(exact, data, length);
+    PF_ASSERT_ALWAYS_EQ(pstrwrapb(&src, exact, length, length), 0);
+
+    /* results are added to the end */
+    PF_ASSERT_ALWAYS_EQ(pstrcatc(&encoded, '>'), 0);
+    PF_ASSERT_ALWAYS_EQ(enc(&encoded, &src), 0);
+    PF_ASSERT_ALWAYS(pstrget(&encoded, 0) == '>');
+    free(exact);
+
+    length = pstrlen(&encoded) - 1;
+    exact = malloc(length ? length : 1);
+    PF_ASSERT_ALWAYS_NOT_NULL(exact);
+    memcpy(exact, pstrbuf(&encoded) + 1, length);
+    PF_ASSERT_ALWAYS_EQ(pstrwrapb(&src, exact, length, length), 0);
+
+    PF_ASSERT_ALWAYS_EQ(pstrcatc(&decoded, '<'), 0);
+    PF_ASSERT_ALWAYS_EQ(dec(&decoded, &src), 0);
+    PF_ASSERT_ALWAYS(pstrget(&decoded, 0) == '<');
+    free(exact);
+
+    PF_ASSERT_ALWAYS_EQ(pstrslice(&src, &decoded, 1, pstrlen(&decoded)), 0);
+    PF_ASSERT_ALWAYS(pstrequalb(&src, data, original));
+
+    pstrfree(&encoded);
+    pstrfree(&decoded);
+}
+
+int test_encoding_roundtrip(int seed, int rep) {
+    static const struct {
+        pstrenc_fn *enc;
+        pstrenc_fn *dec;
+    } codecs[] = {
+        { pstrenc_base32, pstrdec_base32 },
+        { pstrenc_base64, pstrdec_base64 },
+        { pstrenc_base64url, pstrdec_base64url },
+        { pstrenc_cstring, pstrdec_cstring },
+        { pstrenc_hex, pstrdec_hex },
+        { pstrenc_json, pstrdec_json },
+        { pstrenc_url, pstrdec_url },
+        { pstrenc_xml, pstrdec_xml },
+    };
+    char bytes[256], text[256];
+
+    for (int i = 0; i < 256; i++) {
+        bytes[i] = (char)i;
+        /* special characters followed by longer and longer plain text */
+        text[i] = "&%\\'"[i % 4];
+    }
+
+    for (size_t c = 0; c < sizeof(codecs) / sizeof(codecs[0]); c++) {
+        for (size_t i = 0; i < 256; i++)
+            check_roundtrip(codecs[c].enc, codecs[c].dec, &bytes[i], 256 - i);
+
+        for (size_t i = 0; i < 80; i++)
+            check_roundtrip(codecs[c].enc, codecs[c].dec, &bytes[128], i);
+
+        for (size_t length = 0; length < 80; length++) {
+            for (size_t i = 0; i < length; i++) {
+                char copy[80];
+                memcpy(copy, text, i);
+                memset(&copy[i], 'a', length - i);
+                check_roundtrip(codecs[c].enc, codecs[c].dec, copy, length);
+            }
+        }
+    }
+
+    return 0;
+}
+
+int test_encoding_invalid(int seed, int rep) {
+    static const struct {
+        pstrenc_fn *dec;
+        const char *text;
+    } cases[] = {
+        { pstrdec_base32, "!!!!!!!!" }, { pstrdec_base32, "A" },
+        { pstrdec_base64, "a!b*" },     { pstrdec_base64, "abcde" },
+        { pstrdec_base64, "ab-_" },     { pstrdec_base64, "a===" },
+        { pstrdec_base64url, "ab+/" },  { pstrdec_hex, "zz" },
+        { pstrdec_hex, "abc" },         { pstrdec_url, "%zz" },
+        { pstrdec_url, "%4z" },         { pstrdec_cstring, "\\xzz" },
+        { pstrdec_cstring, "\\uzzzz" }, { pstrdec_cstring, "abc\\" },
+        { pstrdec_cstring, "\\777" },   { pstrdec_cstring, "\\u12" },
+        { pstrdec_cstring, "\\x" },     { pstrdec_json, "\\" },
+        { pstrdec_json, "\\u12" },
+    };
+    pstring_t dst = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&dst, "kept", 0), 0);
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        pstring_t src;
+        PF_ASSERT_ALWAYS_EQ(pstrwrap(&src, (char *)cases[i].text, 0, 0), 0);
+        PF_ASSERT_ALWAYS_EQ(cases[i].dec(&dst, &src), PSTRING_EDECODE);
+        PF_ASSERT_ALWAYS(pstrequals(&dst, "kept", 0));
+    }
+
+    pstrfree(&dst);
+    return 0;
+}
+
 const pf_test_t suite_encoding[] = {
     { test_encoding_hex, "/pstring/encoding/hex" },
     { test_encoding_url, "/pstring/encoding/url" },
@@ -323,5 +434,7 @@ const pf_test_t suite_encoding[] = {
     { test_encoding_utf8, "/pstring/encoding/utf8" },
     { test_encoding_json, "/pstring/encoding/json" },
     { test_encoding_xml, "/pstring/encoding/xml" },
+    { test_encoding_roundtrip, "/pstring/encoding/roundtrip" },
+    { test_encoding_invalid, "/pstring/encoding/invalid" },
     { 0 },
 };

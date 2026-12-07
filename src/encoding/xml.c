@@ -15,7 +15,7 @@ int pstrenc_xml(pstring_t *dst, const pstring_t *src) {
         return PSTRTHROW_ENOMEM;
 
     pstring_t search;
-    pstrwrap(&search, pstrbuf(src), pstrlen(src), 0);
+    pstrslice(&search, src, 0, pstrlen(src));
 
     const char *match, *prev = pstrbuf(src);
     const char *end = pstrend(src);
@@ -42,6 +42,10 @@ int pstrenc_xml(pstring_t *dst, const pstring_t *src) {
         prev = match + 1;
         pstrrange(&search, NULL, prev, end);
     }
+
+    /* the characters before could have taken up the space for the rest */
+    if (pstrreserve(dst, i + (end - prev)))
+        return PSTRTHROW_ENOMEM;
 
     memcpy(&pstrend(dst)[i], prev, end - prev);
     pstr__setlen(dst, pstrlen(dst) + i + (end - prev));
@@ -114,7 +118,7 @@ int pstrdec_xml(pstring_t *dst, const pstring_t *src) {
         return PSTRTHROW_ENOMEM;
 
     pstring_t search;
-    pstrwrap(&search, pstrbuf(src), pstrlen(src), 0);
+    pstrslice(&search, src, 0, pstrlen(src));
 
     const char *amp, *semi;
     const char *prev = pstrbuf(src);

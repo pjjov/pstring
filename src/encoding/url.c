@@ -7,42 +7,41 @@
 
 #include "common.h"
 
+static inline int is_url_safe(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+        || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '~'
+        || c == '.';
+}
+
 int pstrenc_url(pstring_t *dst, const pstring_t *src) {
     if (!dst || !src)
         return PSTRTHROW_EINVAL;
 
-    if (pstrreserve(dst, pstrlen(src)))
+    const char *in = pstrbuf(src);
+    size_t length = pstrlen(src);
+    size_t required = length;
+
+    for (size_t i = 0; i < length; i++)
+        if (!is_url_safe(in[i]))
+            required += 2;
+
+    if (pstrreserve(dst, required))
         return PSTRTHROW_ENOMEM;
 
     const char *hexdigits = HEXDIGITS;
-
-    static pstring_t safe_chars = PSTRWRAP(
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        "abcdefghijklmnopqrstuvwxyz"
-        "0123456789-_~."
-    );
-
-    const char *in = pstrbuf(src);
-    size_t length = pstrlen(src);
-
-    char *out = pstrbuf(dst);
-    size_t j = pstrlen(dst);
+    char *out = pstrend(dst);
 
     for (size_t i = 0; i < length; i++) {
-        if (!pstrchr(&safe_chars, in[i])) {
-            if (pstrreserve(dst, j + 2))
-                return PSTRTHROW_ENOMEM;
-
-            out = pstrbuf(dst);
-            out[j++] = '%';
-            out[j++] = hexdigits[(in[i] & 0xF0) >> 4];
-            out[j++] = hexdigits[in[i] & 0x0F];
+        if (is_url_safe(in[i])) {
+            *out++ = in[i];
         } else {
-            out[j++] = in[i];
+            *out++ = '%';
+            *out++ = hexdigits[(in[i] & 0xF0) >> 4];
+            *out++ = hexdigits[in[i] & 0x0F];
         }
     }
 
-    pstr__setlen(dst, j);
+    pstr__setlen(dst, pstrlen(dst) + required);
     return PSTRING_OK;
 }
 
@@ -55,32 +54,33 @@ int pstrdec_url(pstring_t *dst, const pstring_t *src) {
 
     char *out = pstrend(dst);
     const char *end = pstrend(src);
-    const char *escape = pstrbuf(src);
-    const char *prev = escape;
+    const char *prev = pstrbuf(src);
+    const char *escape;
     pstring_t search;
 
-    for (; &escape[2] < end; prev = escape) {
-        pstrrange(&search, NULL, escape, end);
+    pstrrange(&search, NULL, prev, end);
 
-        if (!(escape = pstrchr(&search, '%')))
-            escape = end;
+    while ((escape = pstrchr(&search, '%'))) {
+        /* an incomplete escape at the end is kept */
+        if (end - escape < 3)
+            break;
 
         memcpy(out, prev, escape - prev);
         out += escape - prev;
 
         char hi = hex2num(escape[1]);
         char lo = hex2num(escape[2]);
+
         if (hi > 16 || lo > 16)
             return PSTRTHROW_EDECODE;
+
         *out++ = hi * 16 + lo;
-        escape += 3;
+        prev = escape + 3;
+        pstrrange(&search, NULL, prev, end);
     }
 
-    /* % at the end of the string */
-    if (escape < end) {
-        memcpy(out, prev, end - escape);
-        out += end - escape;
-    }
+    memcpy(out, prev, end - prev);
+    out += end - prev;
 
     pstr__setlen(dst, out - pstrbuf(dst));
     return PSTRING_OK;

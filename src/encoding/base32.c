@@ -81,6 +81,11 @@ int pstrdec_base32(pstring_t *dst, const pstring_t *src) {
     while (end > chr && end[-1] == '=')
         end--;
 
+    /* lengths that can't come from a whole number of bytes */
+    size_t rest = (size_t)(end - chr) % 8;
+    if (rest == 1 || rest == 3 || rest == 6)
+        return PSTRTHROW_EDECODE;
+
     uint64_t buf = 0;
     int bits = 0;
 
@@ -95,7 +100,7 @@ int pstrdec_base32(pstring_t *dst, const pstring_t *src) {
         else if (c >= '2' && c <= '7')
             val = c - '2' + 26;
         else
-            return PSTRTHROW_EINVAL; /* not a base32 character */
+            return PSTRTHROW_EDECODE; /* not a base32 character */
 
         buf = (buf << 5) | (unsigned)val;
         bits += 5;

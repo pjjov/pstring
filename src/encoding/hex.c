@@ -21,8 +21,8 @@ int pstrenc_hex(pstring_t *dst, const pstring_t *src) {
     char *out = pstrend(dst);
 
     while (in < end) {
-        *out++ = hexdigits[*in / 16];
-        *out++ = hexdigits[*in % 16];
+        *out++ = hexdigits[(unsigned char)*in >> 4];
+        *out++ = hexdigits[*in & 0x0F];
         in++;
     }
 
@@ -44,7 +44,7 @@ int pstrdec_hex(pstring_t *dst, const pstring_t *src) {
     char *end = pstrend(src);
     char *out = pstrend(dst);
 
-    while (&in[1] < end) {
+    while (in < end) {
         char hi = hex2num(*in++);
         char lo = hex2num(*in++);
         if (hi > 16 || lo > 16)
@@ -53,6 +53,6 @@ int pstrdec_hex(pstring_t *dst, const pstring_t *src) {
         *out++ = hi * 16 + lo;
     }
 
-    pstr__setlen(dst, pstrlen(src) / 2);
+    pstr__setlen(dst, pstrlen(dst) + pstrlen(src) / 2);
     return PSTRING_OK;
 }

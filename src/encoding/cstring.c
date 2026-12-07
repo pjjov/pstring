@@ -58,7 +58,7 @@ int pstrenc_cstring(pstring_t *dst, const pstring_t *src) {
                 /* clang-format on */
 
             default:
-                out[index++] = (*match >> 6) + '0';
+                out[index++] = (((unsigned char)*match >> 6) & 3) + '0';
                 out[index++] = ((*match >> 3) & 7) + '0';
                 out[index++] = (*match & 7) + '0';
                 break;
@@ -80,22 +80,27 @@ int pstrdec_cstring(pstring_t *dst, const pstring_t *src) {
     const char *prev = pstrbuf(src);
     const char *end = pstrend(src);
     const char *match = prev;
-    char *out = pstrend(dst);
     pstring_t search;
 
     if (pstrreserve(dst, pstrlen(src)))
         return PSTRTHROW_ENOMEM;
 
+    char *out = pstrend(dst);
+
     while (match) {
-        pstrrange(&search, NULL, prev, end - 1);
+        pstrrange(&search, NULL, prev, end);
         match = pstrchr(&search, '\\');
         size_t length = match ? match - prev : end - prev;
 
         memcpy(out, prev, length);
-        prev = match + 2;
         out += length;
 
         if (match) {
+            if (end - match < 2)
+                return PSTRTHROW_EDECODE;
+
+            prev = match + 2;
+
             switch (match[1]) {
                 /* clang-format off */
             case '?':  *out++ = '\?'; break;
@@ -116,7 +121,7 @@ int pstrdec_cstring(pstring_t *dst, const pstring_t *src) {
                 unsigned long code = 0;
                 size_t i = 1;
 
-                for (; i < 4 && &match[i] < end; i++) {
+                for (; i < 4 && match + i < end; i++) {
                     if (match[i] < '0' || match[i] > '7')
                         break;
                     code = (code << 3) + match[i] - '0';
@@ -131,9 +136,9 @@ int pstrdec_cstring(pstring_t *dst, const pstring_t *src) {
             }
 
             case 'x': {
-                char hi = &match[2] < end ? hex2num(match[2]) : 17;
-                char lo = &match[3] < end ? hex2num(match[3]) : 17;
-                char bounds = &match[4] < end ? hex2num(match[4]) : 17;
+                char hi = end - match > 2 ? hex2num(match[2]) : 17;
+                char lo = end - match > 3 ? hex2num(match[3]) : 17;
+                char bounds = end - match > 4 ? hex2num(match[4]) : 17;
 
                 if (hi > 16 || (lo < 16 && bounds < 16))
                     return PSTRTHROW_EDECODE;
@@ -153,10 +158,11 @@ int pstrdec_cstring(pstring_t *dst, const pstring_t *src) {
             case 'U': {
                 uint32_t c = 0;
                 int length = match[1] == 'U' ? 8 : 4;
-                prev += length;
 
-                if (&match[length + 1] >= end)
+                if (end - match < length + 2)
                     return PSTRTHROW_EDECODE;
+
+                prev += length;
 
                 for (int i = 0; i < length; i += 2) {
                     char hi = hex2num(match[i + 2]);
