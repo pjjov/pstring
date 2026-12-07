@@ -8,6 +8,7 @@ encoding_src = files(
     'cstring.c',
     'hex.c',
     'json.c',
+    'shell.c',
     'url.c',
     'utf8.c',
     'utf16.c',

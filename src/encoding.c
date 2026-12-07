@@ -39,6 +39,7 @@ static const encoding_t builtin[] = {
     { "hex", pstrenc_hex, pstrdec_hex },
     { "html", pstrenc_html, pstrdec_html },
     { "json", pstrenc_json, pstrdec_json },
+    { "shell", pstrenc_shell, pstrdec_shell },
     { "url", pstrenc_url, pstrdec_url },
     { "xml", pstrenc_xml, pstrdec_xml },
 };

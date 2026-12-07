@@ -62,8 +62,8 @@ enum pstr_utf16_endian {
 typedef int(pstrenc_fn)(pstring_t *dst, const pstring_t *src);
 
 /** Encodes/decodes `src` using the encoding named `enc`: "base32", "base64",
-    "base64url", "cstring", "hex", "html", "json", "url", "xml" or one added
-    with `pstrenc_register`.
+    "base64url", "cstring", "hex", "html", "json", "shell", "url", "xml" or one
+    added with `pstrenc_register`.
     Errors: EINVAL, ENOMEM, ENOSYS (unknown encoding), EENCODE, EDECODE.
 */
 PSTR_API int pstrenc(pstring_t *dst, const pstring_t *src, const char *enc);
@@ -211,6 +211,25 @@ PSTR_INLINE int pstrenc_html(pstring_t *dst, const pstring_t *src) {
 PSTR_INLINE int pstrdec_html(pstring_t *dst, const pstring_t *src) {
     return pstrdec_xml(dst, src);
 }
+
+/** Encodes `src` as a single word of a POSIX shell command, quoting it if
+    needed, so that it's passed to the command unchanged:
+
+    ```c
+    pstrfmt(&cmd, "rm -- %!shell%P", &path); // rm -- 'it'\''s a file'
+    ```
+
+    It doesn't stop a command from treating a word that starts with `-` as an
+    option. The quoting is not suitable for `cmd.exe` on Windows.
+
+    Decoding removes the quotes and escapes of one word. Nothing is expanded:
+    unquoted whitespace and anything that a shell would expand or treat as an
+    operator is an error. For that, see `pstrexpand`.
+
+    Errors: EINVAL, ENOMEM, EENCODE (`src` contains a null character), EDECODE.
+*/
+PSTR_API int pstrenc_shell(pstring_t *dst, const pstring_t *src);
+PSTR_API int pstrdec_shell(pstring_t *dst, const pstring_t *src);
 
 /** Reads a UTF-8 character and stores it in `out` if it's not `NULL`.
     Returns a pointer to the first byte after the read character.

@@ -426,6 +426,53 @@ int test_encoding_invalid(int seed, int rep) {
     return 0;
 }
 
+int test_encoding_shell(int seed, int rep) {
+    pstring_t dst = { 0 };
+
+    TEST_ENCODING(pstrenc_shell, "", "''");
+    TEST_ENCODING(pstrenc_shell, "src/a-b_c.txt", "src/a-b_c.txt");
+    TEST_ENCODING(pstrenc_shell, "a b", "'a b'");
+    TEST_ENCODING(pstrenc_shell, "~", "'~'");
+    TEST_ENCODING(pstrenc_shell, "A=b", "'A=b'");
+    TEST_ENCODING(pstrenc_shell, "it's", "'it'\\''s'");
+    TEST_ENCODING(pstrenc_shell, "$(rm *)\n", "'$(rm *)\n'");
+    TEST_ENCODING(pstrenc_shell, "é", "'é'");
+    PF_ASSERT_ALWAYS_EQ(pstrenc_shell(&dst, PSTR("a\0b")), PSTRING_EENCODE);
+
+    TEST_ENCODING(pstrdec_shell, "", "");
+    TEST_ENCODING(pstrdec_shell, "abc", "abc");
+    TEST_ENCODING(pstrdec_shell, "'it'\\''s'", "it's");
+    TEST_ENCODING(pstrdec_shell, "a\"b c\"'d e'\\ f", "ab cd e f");
+    TEST_ENCODING(pstrdec_shell, "\"\\$\\a\\\"\"", "$\\a\"");
+    TEST_ENCODING(pstrdec_shell, "a\\\nb", "ab");
+    TEST_ENCODING(pstrdec_shell, "A=é", "A=é");
+
+    static const char *const invalid[] = {
+        "a b", "$HOME", "\"$HOME\"", "`ls`", "a;b", "*.c",
+        "'a",  "\"a",   "a\\",       "~",    "a|b", "\"a\\",
+    };
+
+    pstrclear(&dst);
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        pstring_t src;
+        PF_ASSERT_ALWAYS_EQ(pstrwrap(&src, (char *)invalid[i], 0, 0), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrdec_shell(&dst, &src), PSTRING_EDECODE);
+        PF_ASSERT_ALWAYS(pstrlen(&dst) == 0);
+    }
+
+    /* every byte except for null */
+    char bytes[255];
+    for (int i = 0; i < 255; i++)
+        bytes[i] = (char)(i + 1);
+    for (size_t i = 0; i <= 255; i++) {
+        check_roundtrip(pstrenc_shell, pstrdec_shell, bytes, i);
+        check_roundtrip(pstrenc_shell, pstrdec_shell, &bytes[i], 255 - i);
+    }
+
+    pstrfree(&dst);
+    return 0;
+}
+
 static int enc_reverse(pstring_t *dst, const pstring_t *src) {
     for (size_t i = pstrlen(src); i-- > 0;)
         if (pstrcatc(dst, pstrget(src, i)))
@@ -482,6 +529,7 @@ const pf_test_t suite_encoding[] = {
     { test_encoding_xml, "/pstring/encoding/xml" },
     { test_encoding_roundtrip, "/pstring/encoding/roundtrip" },
     { test_encoding_invalid, "/pstring/encoding/invalid" },
+    { test_encoding_shell, "/pstring/encoding/shell" },
     { test_encoding_register, "/pstring/encoding/register" },
     { 0 },
 };
