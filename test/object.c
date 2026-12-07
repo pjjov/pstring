@@ -768,6 +768,8 @@ int test_object_xml_load(int seed, int rep) {
     PF_ASSERT_ALWAYS(xml_loads_as("<r>true</r>", "true"));
 
     const char *invalid[] = {
+        "<r><!-- x",
+        "<r><?x",
         "",
         "text",
         "<r>",

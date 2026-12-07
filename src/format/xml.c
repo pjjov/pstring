@@ -430,17 +430,19 @@ static int xml_parse_attrs(
     struct xml_parser *x, pstrobj_t **attrs, pstring_t *fieldKey, int *hasKey
 ) {
     pstring_t name, raw, at = { 0 };
+    int selfClosing = PSTRING_FALSE;
 
     while (!x->error) {
         xml_skip_ws(x);
 
         if (xml_starts_with(x, "/>")) {
             x->p += 2;
-            return PSTRING_TRUE;
+            selfClosing = PSTRING_TRUE;
+            break;
         }
         if (x->p < x->end && *x->p == '>') {
             x->p++;
-            return PSTRING_FALSE;
+            break;
         }
 
         xml_read_name(x, &name);
@@ -482,8 +484,10 @@ static int xml_parse_attrs(
         }
 
         pstrclear(&at);
-        pstrcatc(&at, '@');
-        pstrcat(&at, &name);
+        if (pstrcatc(&at, '@') || pstrcat(&at, &name)) {
+            x->error = PSTRING_ENOMEM;
+            break;
+        }
 
         pstring_t text = { 0 };
         pstrobj_t *item;
@@ -501,7 +505,7 @@ static int xml_parse_attrs(
     }
 
     pstrfree(&at);
-    return PSTRING_FALSE;
+    return selfClosing;
 }
 
 static pstrobj_t *xml_parse_element(
@@ -539,13 +543,16 @@ static void xml_parse_content(
         if (xml_starts_with(x, "<![CDATA[")) {
             x->p += 9;
             const char *data = xml_skip_past(x, "]]>");
-            if (data && (size_t)(x->p - 3 - data) > 0)
-                pstrcats(text, data, (size_t)(x->p - 3 - data));
+            if (data && (size_t)(x->p - 3 - data) > 0
+                && pstrcats(text, data, (size_t)(x->p - 3 - data)))
+                x->error = PSTRING_ENOMEM;
             continue;
         }
 
         if (xml_skip_comment(x))
             continue;
+        if (x->error)
+            return; /* unterminated comment */
 
         int named = PSTRING_FALSE;
         pstrobj_t *child = xml_parse_element(x, depth + 1, &named);
@@ -773,7 +780,8 @@ static int xml_load(
     else if (!x.error)
         x.error = PSTRING_EINVAL; /* no root element */
 
-    xml_skip_misc(&x);
+    if (!x.error)
+        xml_skip_misc(&x);
 
     if (!x.error && x.p < x.end)
         x.error = PSTRING_EINVAL; /* content after the root element */
