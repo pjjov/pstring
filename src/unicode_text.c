@@ -241,6 +241,105 @@ int pstrrpad(pstring_t *str, size_t width, char chr) {
     return res ? res : pad(str, 0, count, chr);
 }
 
+int pstrtruncwidth(pstring_t *str, size_t width, const char *suffix) {
+    if (!str)
+        return PSTRTHROW_EINVAL;
+
+    if (pstrwidth(str) <= width)
+        return PSTRING_OK;
+
+    size_t length = suffix ? strlen(suffix) : 0;
+    if (length > 0) {
+        pstring_t tmp;
+        pstrwrapb(&tmp, (char *)suffix, length, length);
+
+        size_t columns = pstrwidth(&tmp);
+        if (columns <= width)
+            width -= columns;
+        else
+            length = 0;
+    }
+
+    const char *chr = pstrbuf(str);
+    const char *end = pstrend(str);
+
+    while (chr < end) {
+        size_t columns;
+        const char *next = read_cluster(chr, end, &columns);
+        if (columns > width)
+            break;
+        width -= columns;
+        chr = next;
+    }
+
+    size_t cut = (size_t)(chr - pstrbuf(str));
+    if (length > 0) {
+        if (cut + length > pstrcap(str)) {
+            if (!pstrowned(str))
+                return PSTRTHROW_ENOMEM;
+            if (pstrreserve(str, length))
+                return PSTRING_ENOMEM;
+        }
+        memcpy(pstrbuf(str) + cut, suffix, length);
+    }
+
+    pstr__setlen(str, cut + length);
+    return PSTRING_OK;
+}
+
+static int is_blank(char c) { return c == ' ' || c == '\t'; }
+
+int pstrwordwrap(pstring_t *str, size_t width) {
+    if (!str || width == 0)
+        return PSTRTHROW_EINVAL;
+
+    const char *chr = pstrbuf(str);
+    const char *end = pstrend(str);
+    char *out = pstrbuf(str);
+    size_t column = 0;
+    int first = 1; /* no words in this line yet */
+
+    while (chr < end) {
+        if (*chr == '\n') {
+            *out++ = *chr++;
+            column = 0;
+            first = 1;
+            continue;
+        }
+
+        const char *word = chr;
+        while (word < end && is_blank(*word))
+            word++;
+
+        const char *next = word;
+        while (next < end && !is_blank(*next) && *next != '\n')
+            next++;
+
+        pstring_t slice;
+        pstrrange(&slice, NULL, word, next);
+        size_t gap = (size_t)(word - chr);
+        size_t columns = pstrwidth(&slice);
+
+        /* There is always a gap before a word that isn't the first one, so
+           the output never overtakes the input. */
+        if (!first && columns > 0 && column + gap + columns > width) {
+            *out++ = '\n';
+            chr = word;
+            column = columns;
+        } else {
+            column += gap + columns;
+        }
+
+        memmove(out, chr, (size_t)(next - chr));
+        out += next - chr;
+        chr = next;
+        first = 0;
+    }
+
+    pstr__setlen(str, (size_t)(out - pstrbuf(str)));
+    return PSTRING_OK;
+}
+
 int pstrcode_width(uint32_t code) { return word_width(unicode_find(code)); }
 
 static int has_class(uint32_t code, unsigned mask) {

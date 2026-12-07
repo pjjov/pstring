@@ -348,6 +348,91 @@ int test_unicode_classes(int seed, int rep) {
 
 #endif /* PSTRING_NO_UNICODE_TABLES */
 
+#ifndef PSTRING_NO_UNICODE_TABLES
+
+int test_unicode_truncwidth(int seed, int rep) {
+    static const struct {
+        const char *text;
+        size_t width;
+        const char *suffix;
+        const char *expected;
+    } cases[] = {
+        { "Hello, world!", 10, "…", "Hello, wo…" },
+        { "Hello, world!", 13, "…", "Hello, world!" },
+        { "Hello, world!", 5, NULL, "Hello" },
+        { "Hello, world!", 5, "", "Hello" },
+        { "Hello, world!", 3, "...", "..." },
+        { "Hello, world!", 2, "...", "He" },
+        { "Hello, world!", 0, "…", "" },
+        { "日本語", 5, NULL, "日本" },
+        { "日本語", 5, "…", "日本…" },
+        { "日本語", 4, "…", "日…" },
+        { "e\u0301e\u0301", 1, NULL, "e\u0301" },
+        { "👨‍👩‍👧a", 2, NULL, "👨‍👩‍👧" },
+        { "👨‍👩‍👧a", 1, NULL, "" },
+        { "", 0, "…", "" },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        pstring_t str = { 0 };
+        PF_ASSERT_ALWAYS_EQ(pstrnew(&str, cases[i].text, 0, NULL), 0);
+        PF_ASSERT_ALWAYS_EQ(
+            pstrtruncwidth(&str, cases[i].width, cases[i].suffix), 0
+        );
+        PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&str), cases[i].expected);
+        pstrfree(&str);
+    }
+
+    /* slices */
+    char buffer[] = "abcd";
+    pstring_t slice;
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&slice, buffer, 0, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrtruncwidth(&slice, 3, "…"), PSTRING_ENOMEM);
+    PF_ASSERT_ALWAYS(pstrequals(&slice, "abcd", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrtruncwidth(&slice, 2, "…"), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&slice, "a…", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrtruncwidth(NULL, 2, NULL), PSTRING_EINVAL);
+    return 0;
+}
+
+int test_unicode_wordwrap(int seed, int rep) {
+    static const struct {
+        const char *text;
+        size_t width;
+        const char *expected;
+    } cases[] = {
+        { "", 5, "" },
+        { "one two three", 7, "one two\nthree" },
+        { "one two three", 6, "one\ntwo\nthree" },
+        { "one two three", 1, "one\ntwo\nthree" },
+        { "one two three", 80, "one two three" },
+        { "one   two", 5, "one\ntwo" },
+        { "one   two", 9, "one   two" },
+        { "  one two", 5, "  one\ntwo" },
+        { "a\n\nb c d", 3, "a\n\nb c\nd" },
+        { "one two\nthree four", 7, "one two\nthree\nfour" },
+        { "a incomprehensible b", 5, "a\nincomprehensible\nb" },
+        { "one two  ", 7, "one two  " },
+        { "日本 語", 5, "日本\n語" },
+        { "日本 語", 7, "日本 語" },
+        { "ž š č", 3, "ž š\nč" },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        pstring_t str = { 0 };
+        PF_ASSERT_ALWAYS_EQ(pstrnew(&str, cases[i].text, 0, NULL), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrwordwrap(&str, cases[i].width), 0);
+        PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&str), cases[i].expected);
+        pstrfree(&str);
+    }
+
+    PF_ASSERT_ALWAYS_EQ(pstrwordwrap(NULL, 1), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrwordwrap(PSTR("a"), 0), PSTRING_EINVAL);
+    return 0;
+}
+
+#endif
+
 const pf_test_t suite_unicode[] = {
     { test_unicode_validate, "/pstring/unicode/validate" },
     { test_unicode_count, "/pstring/unicode/count" },
@@ -358,6 +443,8 @@ const pf_test_t suite_unicode[] = {
     { test_unicode_width, "/pstring/unicode/width" },
     { test_unicode_pad, "/pstring/unicode/pad" },
     { test_unicode_classes, "/pstring/unicode/classes" },
+    { test_unicode_truncwidth, "/pstring/unicode/truncwidth" },
+    { test_unicode_wordwrap, "/pstring/unicode/wordwrap" },
 #endif
     { 0 },
 };

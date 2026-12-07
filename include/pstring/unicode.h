@@ -138,6 +138,37 @@ PSTR_API int pstrpad(pstring_t *str, size_t width, char chr);
 PSTR_API int pstrlpad(pstring_t *str, size_t width, char chr);
 PSTR_API int pstrrpad(pstring_t *str, size_t width, char chr);
 
+/** Shortens `str` to at most `width` columns without splitting a grapheme
+    cluster. If anything was removed, `suffix` is added to the end. It's included
+    in the width, and left out if it doesn't fit. `suffix` can be `NULL`.
+
+    ```c
+    pstrtruncwidth(&title, 10, "…"); // "Hello, wo…"
+    ```
+
+    If `str` is a slice, the memory it points to is only modified to add
+    `suffix`, and `ENOMEM` is returned if there isn't enough of it. On error,
+    `str` is left unchanged.
+
+    Errors: EINVAL, ENOMEM.
+*/
+PSTR_API int pstrtruncwidth(pstring_t *str, size_t width, const char *suffix);
+
+/** Breaks the lines of `str` that are wider than `width` columns, in place, by
+    replacing the spaces and tabs between two words with a newline.
+
+    Newlines that are already present and the indentation of the first line of
+    each paragraph are kept. Words are never split, so a word that is wider than
+    `width` gets a line of its own and text written without spaces is not
+    wrapped. Tabs are counted as one column.
+
+    The result is never longer than `str`. If `str` is a slice, the memory it
+    points to is modified, so it can't be a string literal.
+
+    Errors: EINVAL (also if `width` is zero).
+*/
+PSTR_API int pstrwordwrap(pstring_t *str, size_t width);
+
 /** Returns the number of columns the codepoint `code` takes up in a terminal:
     two for East Asian wide characters and most emoji, zero for control
     characters, combining marks and other invisible characters and one for
