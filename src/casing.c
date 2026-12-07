@@ -12,7 +12,6 @@
 #include <string.h>
 
 #include "casing_table.h"
-#include "simd.h"
 
 /* The order is shared with tools/casing.py. */
 enum casing_op {
