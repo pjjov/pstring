@@ -68,10 +68,23 @@ else
     public_args += '-DPSTRING_NO_UNICODE_TABLES'
 endif
 
+# Only functions marked with PSTR_API are exported. Users don't need to define
+# it: a function can be imported on Windows without dllimport.
+if host_machine.system() in ['windows', 'cygwin']
+    if get_option('default_library') != 'static'
+        args += '-DPSTR_API=__declspec(dllexport)'
+    endif
+elif cc.has_function_attribute('visibility:default')
+    args += '-DPSTR_API=__attribute__((visibility("default")))'
+endif
+
+# The soversion is the major version.
 lib = library(
     'pstring',
     sources: src,
+    version: meson.project_version(),
     c_args: args + public_args,
+    gnu_symbol_visibility: 'hidden',
     dependencies: [
         allocator_dep,
         cpolyfill_dep,

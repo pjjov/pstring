@@ -743,6 +743,18 @@ int test_pstring_array(int seed, int rep) {
     return 0;
 }
 
+/* The version in the header has to be changed together with meson.build. */
+int test_pstring_version(int seed, int rep) {
+    int major = 0, minor = 0, patch = 0;
+    sscanf(PSTRING_TEST_VERSION, "%d.%d.%d", &major, &minor, &patch);
+
+    PF_ASSERT_ALWAYS_EQ(PSTRING_VERSION_MAJOR, major);
+    PF_ASSERT_ALWAYS_EQ(PSTRING_VERSION_MINOR, minor);
+    PF_ASSERT_ALWAYS_EQ(PSTRING_VERSION_PATCH, patch);
+    PF_ASSERT_ALWAYS_EQ(pstrversion(), major * 10000 + minor * 100 + patch);
+    return 0;
+}
+
 /* Leaves freed blocks filled with something other than zeros. */
 static void dirty_heap(void) {
     pstring_t blocks[8];
@@ -804,5 +816,6 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_distance, "/pstring/distance" },
     { test_pstring_array, "/pstring/array" },
     { test_pstring_terminated, "/pstring/terminated" },
+    { test_pstring_version, "/pstring/version" },
     { 0 },
 };

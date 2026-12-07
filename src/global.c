@@ -13,6 +13,8 @@
    shared with other libraries, as module PSTRING_EXCEPTION. Without a
    matching PF_TRY block, a throw only returns its code. */
 
+int pstrversion(void) { return PSTRING_VERSION_NUMBER; }
+
 int pstrthrow(int code, const char *func, const char *msg) {
     return pf_throw_at(
         pf_exception_thread_stack(), PSTRING_EXCEPTION, code, NULL, 0, func, msg

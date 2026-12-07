@@ -5,7 +5,8 @@
 # The adapters are header-only: the library never links against these,
 # they are only needed to test the adapters themselves.
 
-test_args = []
+# Compared with the version in <pstring/core.h>.
+test_args = ['-DPSTRING_TEST_VERSION="@0@"'.format(meson.project_version())]
 
 test_deps = [
     pstring_dep,

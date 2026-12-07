@@ -48,6 +48,22 @@
 extern "C" {
 #endif
 
+/** Version of the headers. `PSTRING_VERSION_NUMBER` can be used to compare
+    versions: it's `20103` for version 2.1.3.
+*/
+#define PSTRING_VERSION_MAJOR 1
+#define PSTRING_VERSION_MINOR 5
+#define PSTRING_VERSION_PATCH 1
+#define PSTRING_VERSION_NUMBER                                   \
+    (PSTRING_VERSION_MAJOR * 10000 + PSTRING_VERSION_MINOR * 100 \
+     + PSTRING_VERSION_PATCH)
+
+/** Returns the version of the library that is used by the program, in the same
+    format as `PSTRING_VERSION_NUMBER`. With a shared library, it can be newer
+    than the headers.
+*/
+PSTR_API int pstrversion(void);
+
 /* Forward declarations */
 typedef struct allocator_t allocator_t;
 typedef struct pf_exception_t pf_exception_t;
@@ -558,7 +574,7 @@ PSTR_INLINE void pstr__setlen(pstring_t *str, size_t length) {
         *pstrend(str) = '\0';
 }
 
-PSTR_API size_t pstr__nlen(const char *str, size_t max);
+size_t pstr__nlen(const char *str, size_t max);
 
 /* Returns the number of ASCII bytes at the start of `str`. */
 size_t pstr__ascii_span(const char *str, size_t length);
