@@ -58,4 +58,8 @@ install_man(
 
 if not meson.is_subproject()
     subdir('test')
+
+    if get_option('fuzz')
+        subdir('fuzz')
+    endif
 endif

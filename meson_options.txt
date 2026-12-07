@@ -20,3 +20,10 @@ option(
     value: true,
     description: 'Build the functions that need Unicode tables (about 70 KB in total): letter casing, graphemes, width and character classes'
 )
+
+option(
+    'fuzz',
+    type: 'boolean',
+    value: false,
+    description: 'Build fuzzing targets (requires clang)'
+)

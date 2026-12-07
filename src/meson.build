@@ -24,6 +24,11 @@ if xxhash_dep.found()
     args += '-DPSTRING_USE_XXHASH'
 endif
 
+# Lets the fuzzer see which parts of the library an input reaches.
+if get_option('fuzz')
+    args += '-fsanitize=fuzzer-no-link'
+endif
+
 subdir('encoding')
 subdir('format')
 

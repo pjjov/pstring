@@ -1,0 +1,58 @@
+/*  pstring - fully-featured string library for C
+
+    SPDX-FileCopyrightText: 2026 Предраг Јовановић
+    SPDX-License-Identifier: Apache-2.0
+*/
+
+/* Decoders must accept any input, and decoding must undo encoding. */
+
+#include "fuzz.h"
+
+static const char *const names[] = {
+    "base32", "base64", "base64url", "cstring", "hex",
+    "json",   "shell",  "url",       "xml",
+};
+
+static void fuzz_utf(const pstring_t *src, int endian) {
+    uint32_t codes[64];
+    pstring_t out = { 0 };
+
+    size_t length = 64;
+    if (pstrdec_utf8(codes, &length, src) == PSTRING_OK) {
+        CHECK(length <= 64);
+        CHECK(0 == pstrenc_utf8(&out, codes, length));
+    }
+
+    length = 64;
+    if (pstrdec_utf16(codes, &length, src, endian) == PSTRING_OK) {
+        CHECK(length <= 64);
+        CHECK(0 == pstrenc_utf16(&out, codes, length, endian));
+    }
+
+    pstrfree(&out);
+}
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+    if (size == 0)
+        return 0;
+
+    const char *name = names[data[0] % (sizeof(names) / sizeof(names[0]))];
+    pstring_t src = fuzz_input(data + 1, size - 1);
+    pstring_t encoded = { 0 }, decoded = { 0 };
+
+    pstrdec(&decoded, &src, name);
+    pstrclear(&decoded);
+
+    int rc = pstrenc(&encoded, &src, name);
+    CHECK(rc == PSTRING_OK || rc == PSTRING_EENCODE);
+
+    if (rc == PSTRING_OK) {
+        CHECK(0 == pstrdec(&decoded, &encoded, name));
+        CHECK(pstrequal(&decoded, &src));
+    }
+
+    fuzz_utf(&src, data[0] & 1);
+    pstrfree(&encoded);
+    pstrfree(&decoded);
+    return 0;
+}
