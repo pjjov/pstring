@@ -426,6 +426,52 @@ int test_encoding_invalid(int seed, int rep) {
     return 0;
 }
 
+static int enc_reverse(pstring_t *dst, const pstring_t *src) {
+    for (size_t i = pstrlen(src); i-- > 0;)
+        if (pstrcatc(dst, pstrget(src, i)))
+            return PSTRING_ENOMEM;
+    return PSTRING_OK;
+}
+
+int test_encoding_register(int seed, int rep) {
+    pstring_t dst = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(pstrenc(&dst, PSTR("a?>"), "base64url"), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&dst, "YT8-", 0));
+    pstrclear(&dst);
+    PF_ASSERT_ALWAYS_EQ(pstrdec(&dst, PSTR("YT8-"), "base64url"), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&dst, "a?>", 0));
+    pstrclear(&dst);
+
+    PF_ASSERT_ALWAYS_EQ(pstrenc(&dst, PSTR("x"), "reverse"), PSTRING_ENOSYS);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrenc_register(NULL, enc_reverse, NULL), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrenc_register("reverse", NULL, NULL), PSTRING_EINVAL
+    );
+
+    PF_ASSERT_ALWAYS_EQ(pstrenc_register("reverse", enc_reverse, NULL), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&dst, "%!reverse%s!", "abc"), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&dst, "cba!", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrdec(&dst, PSTR("x"), "reverse"), PSTRING_ENOSYS);
+
+    /* registering again replaces it, also for built-in encodings */
+    PF_ASSERT_ALWAYS_EQ(
+        pstrenc_register("reverse", enc_reverse, enc_reverse), 0
+    );
+    PF_ASSERT_ALWAYS_EQ(pstrdec(&dst, PSTR("yx"), "reverse"), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&dst, "cba!xy", 0));
+
+    PF_ASSERT_ALWAYS_EQ(pstrenc_register("url", enc_reverse, NULL), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrenc(&dst, PSTR("& "), "url"), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&dst, "cba!xy &", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrenc_register("url", pstrenc_url, pstrdec_url), 0);
+
+    pstrfree(&dst);
+    return 0;
+}
+
 const pf_test_t suite_encoding[] = {
     { test_encoding_hex, "/pstring/encoding/hex" },
     { test_encoding_url, "/pstring/encoding/url" },
@@ -436,5 +482,6 @@ const pf_test_t suite_encoding[] = {
     { test_encoding_xml, "/pstring/encoding/xml" },
     { test_encoding_roundtrip, "/pstring/encoding/roundtrip" },
     { test_encoding_invalid, "/pstring/encoding/invalid" },
+    { test_encoding_register, "/pstring/encoding/register" },
     { 0 },
 };

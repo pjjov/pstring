@@ -61,11 +61,33 @@ enum pstr_utf16_endian {
 /** Encoding/decoding function prototype. */
 typedef int(pstrenc_fn)(pstring_t *dst, const pstring_t *src);
 
-/** Encodes/decodes `src` using the requested encoding format.
-    Errors: EINVAL, ENOMEM, EENCODE, EDECODE.
+/** Encodes/decodes `src` using the encoding named `enc`: "base32", "base64",
+    "base64url", "cstring", "hex", "html", "json", "url", "xml" or one added
+    with `pstrenc_register`.
+    Errors: EINVAL, ENOMEM, ENOSYS (unknown encoding), EENCODE, EDECODE.
 */
 PSTR_API int pstrenc(pstring_t *dst, const pstring_t *src, const char *enc);
 PSTR_API int pstrdec(pstring_t *dst, const pstring_t *src, const char *enc);
+
+/** Makes an encoding available by name to `pstrenc`, `pstrdec` and the `%!`
+    option of formatting functions. One of `enc` and `dec` can be `NULL` if it
+    isn't supported. A registered name replaces a built-in one.
+
+    Both functions should add their result to the end of `dst` and leave it
+    unchanged on failure. Names used with `%!` have to be shorter than 32 bytes.
+
+    ```c
+    pstrenc_register("rot13", rot13, rot13);
+    pstrfmt(&str, "%!rot13%s", "Hello");
+    ```
+
+    Register encodings before other threads use them: the registry has no lock.
+    `name` must outlive its use.
+    Errors: EINVAL, ENOMEM (too many encodings).
+*/
+PSTR_API int pstrenc_register(
+    const char *name, pstrenc_fn *enc, pstrenc_fn *dec
+);
 
 /** Encodes/Decodes the bytes from `src` as a string of hexadecimal numbers.
 
