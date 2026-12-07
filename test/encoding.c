@@ -401,16 +401,20 @@ int test_encoding_invalid(int seed, int rep) {
         pstrenc_fn *dec;
         const char *text;
     } cases[] = {
-        { pstrdec_base32, "!!!!!!!!" }, { pstrdec_base32, "A" },
-        { pstrdec_base64, "a!b*" },     { pstrdec_base64, "abcde" },
-        { pstrdec_base64, "ab-_" },     { pstrdec_base64, "a===" },
-        { pstrdec_base64url, "ab+/" },  { pstrdec_hex, "zz" },
-        { pstrdec_hex, "abc" },         { pstrdec_url, "%zz" },
-        { pstrdec_url, "%4z" },         { pstrdec_cstring, "\\xzz" },
-        { pstrdec_cstring, "\\uzzzz" }, { pstrdec_cstring, "abc\\" },
-        { pstrdec_cstring, "\\777" },   { pstrdec_cstring, "\\u12" },
-        { pstrdec_cstring, "\\x" },     { pstrdec_json, "\\" },
-        { pstrdec_json, "\\u12" },
+        { pstrdec_base32, "!!!!!!!!" },   { pstrdec_base32, "A" },
+        { pstrdec_base64, "a!b*" },       { pstrdec_base64, "abcde" },
+        { pstrdec_base64, "ab-_" },       { pstrdec_base64, "a===" },
+        { pstrdec_base64url, "ab+/" },    { pstrdec_hex, "zz" },
+        { pstrdec_hex, "abc" },           { pstrdec_url, "%zz" },
+        { pstrdec_url, "%4z" },           { pstrdec_cstring, "\\xzz" },
+        { pstrdec_cstring, "\\uzzzz" },   { pstrdec_cstring, "abc\\" },
+        { pstrdec_cstring, "\\777" },     { pstrdec_cstring, "\\u12" },
+        { pstrdec_cstring, "\\x" },       { pstrdec_json, "\\" },
+        { pstrdec_json, "\\u12" },        { pstrdec_base32, "MFRGGZDF!" },
+        { pstrdec_base64, "YWJjZGVm!!" }, { pstrdec_hex, "6162zz" },
+        { pstrdec_url, "abc%zz" },        { pstrdec_cstring, "abc\\q" },
+        { pstrdec_json, "abc\\q" },       { pstrdec_shell, "abc $" },
+        { pstrdec_xml, "abc&zz;" },       { pstrdec_xml, "abc&amp" },
     };
     pstring_t dst = { 0 };
     PF_ASSERT_ALWAYS_EQ(pstrcats(&dst, "kept", 0), 0);
@@ -420,6 +424,7 @@ int test_encoding_invalid(int seed, int rep) {
         PF_ASSERT_ALWAYS_EQ(pstrwrap(&src, (char *)cases[i].text, 0, 0), 0);
         PF_ASSERT_ALWAYS_EQ(cases[i].dec(&dst, &src), PSTRING_EDECODE);
         PF_ASSERT_ALWAYS(pstrequals(&dst, "kept", 0));
+        PF_ASSERT_ALWAYS_EQ(strlen(pstrbuf(&dst)), 4);
     }
 
     pstrfree(&dst);

@@ -40,7 +40,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     pstring_t src = fuzz_input(data + 1, size - 1);
     pstring_t encoded = { 0 }, decoded = { 0 };
 
-    pstrdec(&decoded, &src, name);
+    /* a failure must not change the string, or overwrite its terminator */
+    if (pstrdec(&decoded, &src, name) != PSTRING_OK) {
+        CHECK(pstrlen(&decoded) == 0);
+        CHECK(*pstrbuf(&decoded) == '\0');
+    }
     pstrclear(&decoded);
 
     int rc = pstrenc(&encoded, &src, name);

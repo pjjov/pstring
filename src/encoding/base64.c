@@ -90,7 +90,7 @@ int pstrdec_base64table(
         v[3] = base2num(table, chr[3]);
 
         if (v[0] >= 64 || v[1] >= 64 || v[2] >= 64 || v[3] >= 64)
-            return PSTRTHROW_EDECODE;
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         *out++ = (v[0] << 2) | ((v[1] & 0x30) >> 4);
         *out++ = ((v[1] & 0x0F) << 4) | ((v[2] & 0x3C) >> 2);
@@ -103,7 +103,7 @@ int pstrdec_base64table(
         v[2] = base2num(table, chr[2]);
 
         if (v[0] >= 64 || v[1] >= 64 || v[2] >= 64)
-            return PSTRTHROW_EDECODE;
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         *out++ = (v[0] << 2) | ((v[1] & 0x30) >> 4);
         *out++ = ((v[1] & 0x0F) << 4) | ((v[2] & 0x3C) >> 2);
@@ -112,7 +112,7 @@ int pstrdec_base64table(
         v[1] = base2num(table, chr[1]);
 
         if (v[0] >= 64 || v[1] >= 64)
-            return PSTRTHROW_EDECODE;
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         *out++ = (v[0] << 2) | ((v[1] & 0x30) >> 4);
     }

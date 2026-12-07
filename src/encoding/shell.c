@@ -73,7 +73,7 @@ int pstrdec_shell(pstring_t *dst, const pstring_t *src) {
 
     for (; chr < end; chr++) {
         if (*chr == '\0')
-            return PSTRTHROW_EDECODE;
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         if (quote == '\'') {
             if (*chr == '\'')
@@ -82,7 +82,7 @@ int pstrdec_shell(pstring_t *dst, const pstring_t *src) {
                 *out++ = *chr;
         } else if (*chr == '\\') {
             if (++chr == end || *chr == '\0')
-                return PSTRTHROW_EDECODE;
+                return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
             if (*chr == '\n')
                 continue; /* joins two lines */
 
@@ -93,7 +93,7 @@ int pstrdec_shell(pstring_t *dst, const pstring_t *src) {
             *out++ = *chr;
         } else if (quote) {
             if (*chr == '$' || *chr == '`')
-                return PSTRTHROW_EDECODE;
+                return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
             if (*chr == '"')
                 quote = '\0';
             else
@@ -101,14 +101,14 @@ int pstrdec_shell(pstring_t *dst, const pstring_t *src) {
         } else if (*chr == '\'' || *chr == '"') {
             quote = *chr;
         } else if (strchr(SHELL_SPECIAL, *chr)) {
-            return PSTRTHROW_EDECODE;
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
         } else {
             *out++ = *chr;
         }
     }
 
     if (quote)
-        return PSTRTHROW_EDECODE;
+        return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
     pstr__setlen(dst, out - pstrbuf(dst));
     return PSTRING_OK;

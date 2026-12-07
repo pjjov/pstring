@@ -23,7 +23,7 @@ int pstrenc_xml(pstring_t *dst, const pstring_t *src) {
 
     while ((match = pstrpbrk(&search, "<>&\"'"))) {
         if (pstrreserve(dst, i + match - prev + 6))
-            return PSTRTHROW_ENOMEM;
+            return THROW_RESTORE(dst, PSTRTHROW_ENOMEM);
 
         char *out = pstrend(dst);
         memcpy(&out[i], prev, match - prev);
@@ -45,7 +45,7 @@ int pstrenc_xml(pstring_t *dst, const pstring_t *src) {
 
     /* the characters before could have taken up the space for the rest */
     if (pstrreserve(dst, i + (end - prev)))
-        return PSTRTHROW_ENOMEM;
+        return THROW_RESTORE(dst, PSTRTHROW_ENOMEM);
 
     memcpy(&pstrend(dst)[i], prev, end - prev);
     pstr__setlen(dst, pstrlen(dst) + i + (end - prev));
@@ -128,7 +128,7 @@ int pstrdec_xml(pstring_t *dst, const pstring_t *src) {
 
     while ((amp = pstrchr(&search, '&'))) {
         if (pstrreserve(dst, i + amp - prev + 6))
-            return PSTRTHROW_ENOMEM;
+            return THROW_RESTORE(dst, PSTRTHROW_ENOMEM);
 
         /* copy unescaped chunk */
         char *out = pstrend(dst);
@@ -138,12 +138,12 @@ int pstrdec_xml(pstring_t *dst, const pstring_t *src) {
         /* find semicolon */
         pstrrange(&search, NULL, amp, end);
         if (!(semi = pstrchr(&search, ';')))
-            return PSTRTHROW_EDECODE;
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         /* decode character entity */
         pstrrange(&search, NULL, amp + 1, semi);
         if ((shift = decode_xml(&out[i], &search)) < 0)
-            return PSTRTHROW_EDECODE;
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         i += (size_t)shift;
         prev = semi + 1;

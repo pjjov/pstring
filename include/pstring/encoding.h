@@ -25,6 +25,7 @@
     ```
 
     This way of handling parameters allows for encoding a stream of data.
+    If one of these functions fails, `dst` is left unchanged.
 
     Many operations on pstrings are encoding-agnostic, while others assume
     an ASCII or UTF-8 encoding. For those, UTF-16 support is not explicitly

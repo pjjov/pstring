@@ -48,7 +48,7 @@ int pstrdec_hex(pstring_t *dst, const pstring_t *src) {
         char hi = hex2num(*in++);
         char lo = hex2num(*in++);
         if (hi > 16 || lo > 16)
-            return PSTRTHROW_EDECODE;
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         *out++ = hi * 16 + lo;
     }

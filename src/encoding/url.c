@@ -72,7 +72,7 @@ int pstrdec_url(pstring_t *dst, const pstring_t *src) {
         char lo = hex2num(escape[2]);
 
         if (hi > 16 || lo > 16)
-            return PSTRTHROW_EDECODE;
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         *out++ = hi * 16 + lo;
         prev = escape + 3;

@@ -105,7 +105,7 @@ const char *pstr_read_utf8(const char *chr, const char *end, uint32_t *out) {
 }
 
 int pstrdec_utf8(uint32_t *dst, size_t *length, const pstring_t *src) {
-    if (!dst || !src)
+    if (!dst || !src || !length)
         return PSTRTHROW_EINVAL;
 
     const char *chr = pstrbuf(src);

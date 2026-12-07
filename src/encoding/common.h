@@ -17,6 +17,10 @@
 
 #define HEXDIGITS "0123456789ABCDEF"
 
+/* Throws after something was written past the end of `dst`. Its length was not
+   changed yet, but the terminator has been overwritten. */
+#define THROW_RESTORE(dst, error) (pstr__setlen((dst), pstrlen(dst)), (error))
+
 static inline char dec2num(char c) {
     if (c >= '0' && c <= '9')
         return c - '0';

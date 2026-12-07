@@ -97,7 +97,7 @@ int pstrdec_cstring(pstring_t *dst, const pstring_t *src) {
 
         if (match) {
             if (end - match < 2)
-                return PSTRTHROW_EDECODE;
+                return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
             prev = match + 2;
 
@@ -128,7 +128,7 @@ int pstrdec_cstring(pstring_t *dst, const pstring_t *src) {
                 }
 
                 if (code >= 256)
-                    return PSTRTHROW_EDECODE;
+                    return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
                 *out++ = code;
                 prev += i - 2;
@@ -141,7 +141,7 @@ int pstrdec_cstring(pstring_t *dst, const pstring_t *src) {
                 char bounds = end - match > 4 ? hex2num(match[4]) : 17;
 
                 if (hi > 16 || (lo < 16 && bounds < 16))
-                    return PSTRTHROW_EDECODE;
+                    return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
                 if (lo < 16) {
                     *out++ = hi * 16 + lo;
@@ -160,7 +160,7 @@ int pstrdec_cstring(pstring_t *dst, const pstring_t *src) {
                 int length = match[1] == 'U' ? 8 : 4;
 
                 if (end - match < length + 2)
-                    return PSTRTHROW_EDECODE;
+                    return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
                 prev += length;
 
@@ -168,20 +168,20 @@ int pstrdec_cstring(pstring_t *dst, const pstring_t *src) {
                     char hi = hex2num(match[i + 2]);
                     char lo = hex2num(match[i + 3]);
                     if (lo > 16 || hi > 16)
-                        return PSTRTHROW_EDECODE;
+                        return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
                     c = (c << 8) | (hi * 16 + lo);
                 }
 
                 if ((c < 0xA0 && c != 0x24 && c != 0x40 && c != 0x60)
                     || (c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF) {
-                    return PSTRTHROW_EDECODE;
+                    return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
                 }
 
                 out = pstr_write_utf8(out, c);
                 break;
             }
             default:
-                return PSTRTHROW_EDECODE;
+                return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
             }
         }
     }

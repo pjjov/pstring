@@ -26,7 +26,7 @@ int pstrenc_json(pstring_t *dst, const pstring_t *src) {
 
     for (i = 0; curr < end; i++, curr++) {
         if (pstrreserve(dst, i + 6))
-            return PSTRTHROW_ENOMEM;
+            return THROW_RESTORE(dst, PSTRTHROW_ENOMEM);
 
         unsigned char c = (unsigned char)*curr;
         char *out = pstrend(dst);
@@ -83,7 +83,7 @@ int pstrdec_json(pstring_t *dst, const pstring_t *src) {
         return PSTRTHROW_EINVAL;
 
     if (pstrreserve(dst, pstrlen(src)))
-        return PSTRTHROW_EINVAL;
+        return PSTRTHROW_ENOMEM;
 
     pstring_t search;
     pstrslice(&search, src, 0, pstrlen(src));
@@ -98,7 +98,7 @@ int pstrdec_json(pstring_t *dst, const pstring_t *src) {
         prev = match + 2;
 
         if (&match[1] >= end)
-            return PSTRTHROW_EDECODE;
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         switch (match[1]) {
             /* clang-format off */
@@ -117,7 +117,7 @@ int pstrdec_json(pstring_t *dst, const pstring_t *src) {
             uint32_t code, low;
 
             if (read_json_unicode(match, end, &code))
-                return PSTRTHROW_EDECODE;
+                return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
             prev = match + 6;
 
@@ -137,7 +137,7 @@ int pstrdec_json(pstring_t *dst, const pstring_t *src) {
         }
 
         default:
-            return PSTRTHROW_EDECODE;
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
         }
 
         pstrrange(&search, NULL, prev, pstrend(src));

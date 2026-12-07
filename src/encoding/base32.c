@@ -100,7 +100,7 @@ int pstrdec_base32(pstring_t *dst, const pstring_t *src) {
         else if (c >= '2' && c <= '7')
             val = c - '2' + 26;
         else
-            return PSTRTHROW_EDECODE; /* not a base32 character */
+            return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         buf = (buf << 5) | (unsigned)val;
         bits += 5;
