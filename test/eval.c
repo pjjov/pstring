@@ -232,6 +232,78 @@ int test_eval_slice(int seed, int rep) {
     return 0;
 }
 
+int test_eval_negative(int seed, int rep) {
+    struct env env = { 0 };
+
+    PF_ASSERT_ALWAYS(eval_str("2*-3", NULL, NULL, NULL) == -6);
+    PF_ASSERT_ALWAYS(eval_str("1<-1", NULL, NULL, NULL) == 0);
+    PF_ASSERT_ALWAYS(eval_str("0==-1", NULL, NULL, NULL) == 0);
+    PF_ASSERT_ALWAYS(eval_str("1&&-1", NULL, NULL, NULL) == 1);
+    PF_ASSERT_ALWAYS(eval_str("!-1", NULL, NULL, NULL) == 0);
+    PF_ASSERT_ALWAYS(eval_str("3- -1", NULL, NULL, NULL) == 4);
+    PF_ASSERT_ALWAYS(eval_str("3+-1", NULL, NULL, NULL) == 2);
+    PF_ASSERT_ALWAYS(eval_str("x=-1", env_get, env_set, &env) == -1);
+    PF_ASSERT_ALWAYS(eval_str("x-=-3", env_get, env_set, &env) == 2);
+    PF_ASSERT_ALWAYS(eval_str("x<<=2", env_get, env_set, &env) == 8);
+    PF_ASSERT_ALWAYS(eval_str("x==8", env_get, env_set, &env) == 1);
+
+    /* overflow wraps around */
+    PF_ASSERT_ALWAYS(
+        eval_str("9223372036854775807+1", NULL, NULL, NULL) == INT64_MIN
+    );
+    PF_ASSERT_ALWAYS(
+        eval_str("-(-9223372036854775807-1)", NULL, NULL, NULL) == INT64_MIN
+    );
+    return 0;
+}
+
+int test_eval_lazy(int seed, int rep) {
+    struct env env = { 0 };
+
+    PF_ASSERT_ALWAYS(eval_str("0 && 1/0", NULL, NULL, NULL) == 0);
+    PF_ASSERT_ALWAYS(eval_str("1 || 1/0", NULL, NULL, NULL) == 1);
+    PF_ASSERT_ALWAYS(eval_str("1 ? 2 : 1/0", NULL, NULL, NULL) == 2);
+    PF_ASSERT_ALWAYS(eval_str("0 ? 1%0 : 3", NULL, NULL, NULL) == 3);
+    PF_ASSERT_ALWAYS(
+        eval_str("0 && (1 || (x=1))", env_get, env_set, &env) == 0
+    );
+    PF_ASSERT_ALWAYS(eval_str("1 ? 4 : x++", env_get, env_set, &env) == 4);
+    PF_ASSERT_ALWAYS(env.count == 0);
+    PF_ASSERT_ALWAYS(eval_str("1 && (x=7)", env_get, env_set, &env) == 1);
+    PF_ASSERT_ALWAYS(env.count == 1 && env.values[0] == 7);
+
+    /* operands that are skipped still have to be valid */
+    long long out;
+    PF_ASSERT_ALWAYS(
+        PSTRING_EINVAL == pstreval(&out, PSTR("0 && )"), NULL, NULL, NULL)
+    );
+    return 0;
+}
+
+int test_eval_depth(int seed, int rep) {
+    static const char chars[] = "(-!";
+    pstring_t str = { 0 };
+    long long out;
+
+    for (int i = 0; chars[i]; i++) {
+        pstrclear(&str);
+        PF_ASSERT_ALWAYS_EQ(pstrinsertc(&str, 0, 100000, chars[i]), 0);
+        PF_ASSERT_ALWAYS(pstreval(&out, &str, NULL, NULL, NULL) < 0);
+    }
+
+    pstrclear(&str);
+    for (int i = 0; i < 50; i++)
+        PF_ASSERT_ALWAYS_EQ(pstrcatc(&str, '('), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcatc(&str, '1'), 0);
+    for (int i = 0; i < 50; i++)
+        PF_ASSERT_ALWAYS_EQ(pstrcatc(&str, ')'), 0);
+    PF_ASSERT_ALWAYS_EQ(pstreval(&out, &str, NULL, NULL, NULL), 0);
+    PF_ASSERT_ALWAYS(out == 1);
+
+    pstrfree(&str);
+    return 0;
+}
+
 const pf_test_t suite_eval[] = {
     { test_eval_literals, "/pstring/eval/literals" },
     { test_eval_arithmetic, "/pstring/eval/arithmetic" },
@@ -245,5 +317,8 @@ const pf_test_t suite_eval[] = {
     { test_eval_no_callbacks, "/pstring/eval/no_callbacks" },
     { test_eval_errors, "/pstring/eval/errors" },
     { test_eval_slice, "/pstring/eval/slice" },
+    { test_eval_negative, "/pstring/eval/negative" },
+    { test_eval_lazy, "/pstring/eval/lazy" },
+    { test_eval_depth, "/pstring/eval/depth" },
     { 0 },
 };

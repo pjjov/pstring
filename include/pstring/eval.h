@@ -29,12 +29,19 @@
     - `+ -`
     - `* / %`
     - unary `+ - ! ~`
+    - `++ --` (before or after an identifier)
     - `( expr )`
     - integer literals: decimal, `0x`/`0X` hex, `0` + octal digits
     - identifiers, resolved via the `resolve`/`assign` callbacks
 
     Division and modulo by zero are reported as `PSTRING_ERANGE` rather
     than invoking undefined behaviour.
+
+    Results that don't fit in 64 bits wrap around, while literals that are
+    too large become the largest number.
+
+    Operands of `&&`, `||` and `?:` that don't affect the result are not
+    evaluated: they don't assign variables or divide by zero.
 */
 
 #ifndef PSTR_API
@@ -67,7 +74,8 @@ typedef int pstreval_set_fn(const pstring_t *name, long long value, void *user);
     documentation above. `user` is passed through to both unchanged.
 
     Errors: EINVAL (parse error, or assignment with
-    no `set` callback), ERANGE (division or modulo by zero), plus
+    no `set` callback), ERANGE (division or modulo by zero, or an
+    expression that is nested too deeply), plus
     whatever `get`/`set` themselves return.
 */
 PSTR_API int pstreval(

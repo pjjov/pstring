@@ -26,7 +26,42 @@ struct eval_state {
     pstreval_set_fn *set;
     void *user;
     int error;
+    int skip;  /* in an operand that isn't evaluated, only parsed */
+    int depth; /* of nested expressions */
 };
+
+#define MAX_DEPTH 256
+
+static void set_error(struct eval_state *e, int code) {
+    if (!e->error)
+        e->error = code;
+}
+
+/** Enters a nested expression. If there are too many, the rest of the input
+    is dropped, so that parsing ends with an error. */
+static int enter(struct eval_state *e) {
+    if (e->depth >= MAX_DEPTH) {
+        set_error(e, PSTRING_ERANGE);
+        e->p = e->end;
+        return 0;
+    }
+
+    e->depth++;
+    return 1;
+}
+
+/* Arithmetic wraps around on overflow, which is undefined if it's signed. */
+static long long wrap_add(long long a, long long b) {
+    return (long long)((unsigned long long)a + (unsigned long long)b);
+}
+
+static long long wrap_sub(long long a, long long b) {
+    return (long long)((unsigned long long)a - (unsigned long long)b);
+}
+
+static long long wrap_mul(long long a, long long b) {
+    return (long long)((unsigned long long)a * (unsigned long long)b);
+}
 
 static void skip_ws(struct eval_state *e) {
     while (e->p < e->end && pf_isspace((unsigned char)*e->p))
@@ -41,18 +76,17 @@ static int peek(struct eval_state *e, const char *tok) {
     if (memcmp(e->p, tok, len) != 0)
         return 0;
 
-    /* Don't let e.g. "<" match the start of "<<", or "+" the start of
-       "++"/"+=". This must NOT fire at end-of-input: `strchr(s, '\0')`
-       always succeeds (it finds `s`'s own terminator), so checking
-       `next` without first confirming one actually exists made every
-       operator that can end an expression -- "a++" with nothing after
-       it, "a - -1" at the very end of the string, etc. -- unmatchable. */
-    if (e->end - e->p == (ptrdiff_t)len)
+    if ((size_t)(e->end - e->p) == len)
         return 1;
 
+    /* Don't let "<" match the start of "<<" or "<=", and "<<" the start of
+       "<<=". Other characters can start the next operand, as in "2*-3". */
     char next = e->p[len];
-    if (strchr("+-*/%&|^<>=!", tok[len - 1]) && strchr("+-*/%&|^<>=", next))
+    if (len == 1 && next == tok[0] && strchr("+-&|<>=", next))
         return 0;
+    if (next == '='
+        && (len == 1 || 0 == strcmp(tok, "<<") || 0 == strcmp(tok, ">>")))
+        return !strchr("+-*/%&|^<>=!", tok[0]);
     return 1;
 }
 
@@ -92,13 +126,13 @@ static long long get_var(
     pstring_t name;
     pstrrange(&name, NULL, start, stop);
 
-    if (!e->get)
+    if (!e->get || e->skip || e->error)
         return 0;
 
     long long value = 0;
     int rc = e->get(&value, &name, e->user);
-    if (rc && !e->error)
-        e->error = rc;
+    if (rc)
+        set_error(e, rc);
     return value;
 }
 
@@ -108,15 +142,14 @@ static void set_var(
     pstring_t name;
     pstrrange(&name, NULL, start, stop);
 
-    if (!e->set) {
-        if (!e->error)
-            e->error = PSTRING_EINVAL;
+    if (!e->set)
+        set_error(e, PSTRING_EINVAL);
+    if (e->skip || e->error)
         return;
-    }
 
     int rc = e->set(&name, value, e->user);
-    if (rc && !e->error)
-        e->error = rc;
+    if (rc)
+        set_error(e, rc);
 }
 
 /** Parses a primary expression: literal, parenthesised sub-expression,
@@ -128,22 +161,21 @@ static long long eval_primary(struct eval_state *e) {
     if (accept(e, "(")) {
         long long v = eval_assign(e);
         skip_ws(e);
-        if (!accept(e, ")") && !e->error)
-            e->error = PSTRING_EINVAL;
+        if (!accept(e, ")"))
+            set_error(e, PSTRING_EINVAL);
         return v;
     }
 
     if (accept(e, "++") || accept(e, "--")) {
         int inc = e->p[-1] == '+' ? 1 : -1;
         skip_ws(e);
-        if (!is_ident_start(*e->p)) {
-            if (!e->error)
-                e->error = PSTRING_EINVAL;
+        if (e->p == e->end || !is_ident_start(*e->p)) {
+            set_error(e, PSTRING_EINVAL);
             return 0;
         }
         const char *start, *stop;
         read_ident(e, &start, &stop);
-        long long v = get_var(e, start, stop) + inc;
+        long long v = wrap_add(get_var(e, start, stop), inc);
         set_var(e, start, stop, v);
         return v;
     }
@@ -162,35 +194,41 @@ static long long eval_primary(struct eval_state *e) {
         if (accept(e, "++") || accept(e, "--")) {
             int inc = e->p[-1] == '+' ? 1 : -1;
             long long v = get_var(e, start, stop);
-            set_var(e, start, stop, v + inc);
+            set_var(e, start, stop, wrap_add(v, inc));
             return v; /* post-increment yields the OLD value */
         }
 
         return get_var(e, start, stop);
     }
 
-    if (!e->error)
-        e->error = PSTRING_EINVAL;
+    set_error(e, PSTRING_EINVAL);
     return 0;
 }
 
 static long long eval_unary(struct eval_state *e) {
-    skip_ws(e);
+    if (!enter(e))
+        return 0;
+
+    long long v;
     if (accept(e, "-"))
-        return -eval_unary(e);
-    if (accept(e, "+"))
-        return eval_unary(e);
-    if (accept(e, "!"))
-        return !eval_unary(e);
-    if (accept(e, "~"))
-        return ~eval_unary(e);
-    return eval_primary(e);
+        v = wrap_sub(0, eval_unary(e));
+    else if (accept(e, "+"))
+        v = eval_unary(e);
+    else if (accept(e, "!"))
+        v = !eval_unary(e);
+    else if (accept(e, "~"))
+        v = ~eval_unary(e);
+    else
+        v = eval_primary(e);
+
+    e->depth--;
+    return v;
 }
 
 static long long checked_div(struct eval_state *e, long long a, long long b) {
     if (b == 0) {
-        if (!e->error)
-            e->error = PSTRING_ERANGE;
+        if (!e->skip)
+            set_error(e, PSTRING_ERANGE);
         return 0;
     }
     /* INT64_MIN / -1 overflows a two's-complement signed division */
@@ -201,8 +239,8 @@ static long long checked_div(struct eval_state *e, long long a, long long b) {
 
 static long long checked_mod(struct eval_state *e, long long a, long long b) {
     if (b == 0) {
-        if (!e->error)
-            e->error = PSTRING_ERANGE;
+        if (!e->skip)
+            set_error(e, PSTRING_ERANGE);
         return 0;
     }
     if (a == LLONG_MIN && b == -1)
@@ -215,7 +253,7 @@ static long long eval_mul(struct eval_state *e) {
     for (;;) {
         skip_ws(e);
         if (accept(e, "*"))
-            v = v * eval_unary(e);
+            v = wrap_mul(v, eval_unary(e));
         else if (accept(e, "/"))
             v = checked_div(e, v, eval_unary(e));
         else if (accept(e, "%"))
@@ -230,9 +268,9 @@ static long long eval_add(struct eval_state *e) {
     for (;;) {
         skip_ws(e);
         if (accept(e, "+"))
-            v = v + eval_mul(e);
+            v = wrap_add(v, eval_mul(e));
         else if (accept(e, "-"))
-            v = v - eval_mul(e);
+            v = wrap_sub(v, eval_mul(e));
         else
             return v;
     }
@@ -302,10 +340,15 @@ static long long eval_bitor(struct eval_state *e) {
     return v;
 }
 
+/* The right operand is always parsed, but it's only evaluated if the left one
+   doesn't decide the result. */
 static long long eval_and(struct eval_state *e) {
     long long v = eval_bitor(e);
     while (accept(e, "&&")) {
-        long long rhs = eval_bitor(e); /* always parsed: side effects */
+        int skip = !v;
+        e->skip += skip;
+        long long rhs = eval_bitor(e);
+        e->skip -= skip;
         v = v && rhs;
     }
     return v;
@@ -314,28 +357,40 @@ static long long eval_and(struct eval_state *e) {
 static long long eval_or(struct eval_state *e) {
     long long v = eval_and(e);
     while (accept(e, "||")) {
+        int skip = !!v;
+        e->skip += skip;
         long long rhs = eval_and(e);
+        e->skip -= skip;
         v = v || rhs;
     }
     return v;
 }
 
 static long long eval_ternary(struct eval_state *e) {
-    long long cond = eval_or(e);
+    if (!enter(e))
+        return 0;
+
+    long long v = eval_or(e);
 
     if (accept(e, "?")) {
+        int cond = !!v;
+
+        e->skip += !cond;
         long long a = eval_assign(e);
-        skip_ws(e);
-        if (!accept(e, ":")) {
-            if (!e->error)
-                e->error = PSTRING_EINVAL;
-            return 0;
-        }
+        e->skip -= !cond;
+
+        if (!accept(e, ":"))
+            set_error(e, PSTRING_EINVAL);
+
+        e->skip += cond;
         long long b = eval_ternary(e);
-        return cond ? a : b;
+        e->skip -= cond;
+
+        v = cond ? a : b;
     }
 
-    return cond;
+    e->depth--;
+    return v;
 }
 
 /** Assignment is right-associative and binds an identifier that must
@@ -343,11 +398,11 @@ static long long eval_ternary(struct eval_state *e) {
     `a += 2` are valid, `1 = 2` is not. Because the grammar is otherwise
     only concerned with values, this peeks ahead for `ident <ws>* op=`
     before committing to the assignment interpretation. */
-static long long eval_assign(struct eval_state *e) {
+static long long eval_assign_inner(struct eval_state *e) {
     const char *save = e->p;
 
     skip_ws(e);
-    if (is_ident_start(*e->p)) {
+    if (e->p < e->end && is_ident_start(*e->p)) {
         const char *start, *stop;
         read_ident(e, &start, &stop);
         skip_ws(e);
@@ -363,9 +418,9 @@ static long long eval_assign(struct eval_state *e) {
                 long long v;
                 switch (compound[i][0]) {
                     /* clang-format off */
-                case '+': v = cur + rhs; break;
-                case '-': v = cur - rhs; break;
-                case '*': v = cur * rhs; break;
+                case '+': v = wrap_add(cur, rhs); break;
+                case '-': v = wrap_sub(cur, rhs); break;
+                case '*': v = wrap_mul(cur, rhs); break;
                 case '/': v = checked_div(e, cur, rhs); break;
                 case '%': v = checked_mod(e, cur, rhs); break;
                 case '&': v = cur & rhs; break;
@@ -383,7 +438,7 @@ static long long eval_assign(struct eval_state *e) {
             }
         }
 
-        if (accept(e, "=") && !peek(e, "=")) {
+        if (accept(e, "=")) {
             long long v = eval_assign(e);
             set_var(e, start, stop, v);
             return v;
@@ -393,6 +448,15 @@ static long long eval_assign(struct eval_state *e) {
     /* not an assignment after all -- rewind and parse normally */
     e->p = save;
     return eval_ternary(e);
+}
+
+static long long eval_assign(struct eval_state *e) {
+    if (!enter(e))
+        return 0;
+
+    long long v = eval_assign_inner(e);
+    e->depth--;
+    return v;
 }
 
 static long long eval_comma(struct eval_state *e) {
