@@ -29,6 +29,12 @@ cc main.c $(pkg-config --cflags --libs pstring)
 you use: `core`, `search`, `transform`, `casing`, `unicode`, `format`,
 `encoding`, `io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`.
 
+The headers also work in C++11. There, `PSTR(x)` is only valid until the end of
+the full expression, so use it for arguments and `PSTRWRAP(x)` for variables.
+
+`PSTRING_VERSION_NUMBER` is the version of the headers (`10501` for 1.5.1), and
+`pstrversion()` that of the library.
+
 ## The string model
 
 A `pstring_t` is a buffer, a length, a capacity and an allocator. Read it

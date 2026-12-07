@@ -51,6 +51,9 @@ meson test -C build                       # all suites, TAP
   defines `PSTRING_NO_UNICODE_TABLES` for the library and its users. Check
   this build too when you touch either module. Other modules must not depend
   on their functions.
+- `-Dsso_extend=N` changes the layout of `pstring_t`. Check it (40, for
+  example) when you touch `core.h` or code that depends on the size of inline
+  strings.
 - The default build only uses SSE2. When you touch `simd.c`, also test with
   `-Dc_args=-mssse3` and `-Dc_args=-mavx2`.
 - When you touch a parser, encoder or decoder, run its fuzzing target for a
@@ -86,7 +89,10 @@ A change is done when the default build compiles without new warnings and
   - Internal symbols use a double underscore (`pstr__setlen`,
     `PSTR__ARRAY_*`). File-local helpers are `static`.
 - **Declarations** in public headers use `PSTR_API`, or `PSTR_INLINE` for
-  inline helpers, and sit inside the `extern "C"` block.
+  inline helpers, and sit inside the `extern "C"` block. Only `PSTR_API`
+  functions are exported, so leave it out for internal ones.
+- **Headers** must compile on their own in strict C11, and in C++11 (cast
+  `void *`, no compound literals). `meson test` checks both.
 - **Errors:**
   - Functions return `int`: `PSTRING_OK` (0) or a negative `PSTRING_E*`
     code (negated POSIX errno, the same values as cpolyfill's `PF_E*`).
@@ -119,7 +125,7 @@ and tell the user which pages need regenerating.
 
 - **Source file:** add it to the `files(...)` list in `src/meson.build`, or
   to the `meson.build` of `src/encoding/` or `src/format/`.
-- **Public header:** add it to `install_headers` in the root `meson.build`,
+- **Public header:** add it to `headers` in the root `meson.build`,
   include it from `include/pstring/pstring.h`, and add its man page to
   `install_man`. Also link its reference page from `README.md`.
 - **Test:**
@@ -158,8 +164,9 @@ pstring depends on cpolyfill 2.x, a compiled library (not header-only):
 - Use Conventional Commits, as in the history: `feat(pattern): ...`,
   `fix: ...`, `build: ...`, `docs: ...`, `test(scope): ...`, `refactor: ...`,
   `chore: ...`. Mark breaking changes with `!` (`feat(dictionary)!: ...`).
-- The version lives in the root `meson.build` (`project(... version: ...)`).
-  It is bumped in its own `chore: bump version to X.Y[.Z]` commit.
+- The version lives in the root `meson.build` (`project(... version: ...)`) and
+  in the `PSTRING_VERSION_*` macros of `core.h`, which a test compares. Its
+  major part is the soversion. It is bumped in its own `chore: bump version to X.Y[.Z]` commit.
 - Exclude message bodies and co-author tags.
 - Commit only when asked. Do not commit build directories, `subprojects/*/`
   or `compile_commands.json` (see `.gitignore`).
