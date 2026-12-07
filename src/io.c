@@ -21,11 +21,13 @@
 #include <pstring/core.h>
 #include <pstring/encoding.h>
 #include <pstring/io.h>
+#include <pstring/transform.h>
 
 #include <allocator.h>
 #include <allocator_std.h>
 #include <cpolyfill/io.h>
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -57,6 +59,42 @@ int pstrwriteall(const pstring_t *str, const char *path) {
 
     int rc = pf_write_file(path, pstrbuf(str), pstrlen(str), 0);
     return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
+}
+
+int pstrwriteatomic(const pstring_t *str, const char *path) {
+    if (!str || !path)
+        return PSTRTHROW_EINVAL;
+
+    int rc = pf_write_file(path, pstrbuf(str), pstrlen(str), PF_WRITE_ATOMIC);
+    return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
+}
+
+int pstrgetline(pstring_t *out, pf_stream_t *stream) {
+    if (!out || !stream)
+        return PSTRTHROW_EINVAL;
+
+    pstrclear(out);
+
+    char chr;
+    pf_ssize_t count;
+    bool any = false;
+
+    while ((count = pf_stream_read(stream, &chr, 1)) > 0) {
+        any = true;
+
+        if (chr == '\n') {
+            if (pstrlen(out) > 0 && pstrend(out)[-1] == '\r')
+                pstr__setlen(out, pstrlen(out) - 1);
+            return PSTRING_OK;
+        }
+
+        if (pstrcatc(out, chr))
+            return PSTRING_ENOMEM;
+    }
+
+    if (count < 0)
+        return PSTRTHROW((int)count, NULL);
+    return any ? PSTRING_OK : PSTRING_ENOENT;
 }
 
 int pf_stream_putp(pf_stream_t *stream, const pstring_t *str) {

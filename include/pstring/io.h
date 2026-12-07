@@ -53,6 +53,14 @@ PSTR_API int pstrreadall(pstring_t *out, const char *path);
 */
 PSTR_API int pstrwriteall(const pstring_t *str, const char *path);
 
+/** Writes the entire string `str` to the file at `path` like `pstrwriteall`,
+    but never leaves a partially written file behind. The string is written to
+    a temporary file in the same directory, which then replaces `path`. If
+    anything fails, the previous file is left unchanged.
+    Errors: EINVAL, ENOENT, ENOMEM, EIO, other negated POSIX error codes.
+*/
+PSTR_API int pstrwriteatomic(const pstring_t *str, const char *path);
+
 /** Concatenates string formated by standard library functions to `dst`.
     Errors: EINVAL, ENOMEM, EIO.
 */
@@ -77,6 +85,26 @@ PSTR_API int pf_stream_pstring(pf_stream_t *out, pstring_t *str);
     Errors: EINVAL, EIO.
 */
 PSTR_API int pf_stream_putp(pf_stream_t *stream, const pstring_t *str);
+
+/** Reads the next line from `stream` into `out`, replacing its contents. The
+    line ending, `\n` or `\r\n`, is not included. The last line doesn't need
+    to have one. If there are no more lines, `PSTRING_ENOENT` is returned.
+
+    ```c
+    pstring_t line = { 0 };
+    while ((rc = pstrgetline(&line, &stream)) == PSTRING_OK)
+        pstrprintf("%P\n", &line);
+    pstrfree(&line);
+    ```
+
+    Bytes are read one at a time, so nothing after the line is consumed. Streams
+    from `pf_stream_from_fd` make a system call for each of them; prefer
+    `pf_stream_fopen` and `pf_stream_from_file`, which are buffered.
+
+    After an error, `out` contains the part of the line that was read.
+    Errors: EINVAL, ENOMEM, ENOENT, stream error codes.
+*/
+PSTR_API int pstrgetline(pstring_t *out, pf_stream_t *stream);
 
 #ifdef __cplusplus
 }

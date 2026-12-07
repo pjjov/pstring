@@ -145,10 +145,64 @@ int test_io_files(int seed, int rep) {
     return 0;
 }
 
+int test_io_atomic(int seed, int rep) {
+    const char *path = "pstring-test-atomic.tmp";
+    pstring_t str = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(pstrwriteatomic(PSTR("first version"), path), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrwriteatomic(PSTR("second"), path), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrreadall(&str, path), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "second", 0));
+    PF_ASSERT_ALWAYS(pstrwriteatomic(PSTR("x"), "missing-directory/f") < 0);
+    PF_ASSERT_ALWAYS_EQ(pstrwriteatomic(NULL, path), PSTRING_EINVAL);
+
+    PF_ASSERT_ALWAYS_EQ(remove(path), 0);
+    pstrfree(&str);
+    return 0;
+}
+
+int test_io_getline(int seed, int rep) {
+    pstring_t src = PSTRWRAP(
+        "first\n\r\nthis line is too long to be stored inline\r\n a\rb \n\nlast"
+    );
+    static const char *const expected[] = {
+        "first",  "", "this line is too long to be stored inline",
+        " a\rb ", "", "last",
+    };
+    pstring_t line = { 0 };
+    pf_stream_t stream;
+
+    PF_ASSERT_ALWAYS_EQ(pf_stream_pstring(&stream, &src), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrgetline(&line, &stream), PSTRING_ENOENT);
+    PF_ASSERT_ALWAYS_EQ(pf_stream_seek(&stream, 0, PSTR_SEEK_SET), 0);
+
+    for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
+        PF_ASSERT_ALWAYS_EQ(pstrgetline(&line, &stream), 0);
+        PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&line), expected[i]);
+    }
+
+    PF_ASSERT_ALWAYS_EQ(pstrgetline(&line, &stream), PSTRING_ENOENT);
+    PF_ASSERT_ALWAYS(pstrlen(&line) == 0);
+    pf_stream_close(&stream);
+
+    /* a newline at the end doesn't start another line */
+    src = PSTRWRAP("a\n");
+    PF_ASSERT_ALWAYS_EQ(pf_stream_pstring(&stream, &src), 0);
+    PF_ASSERT_ALWAYS_EQ(pf_stream_seek(&stream, 0, PSTR_SEEK_SET), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrgetline(&line, &stream), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrgetline(&line, &stream), PSTRING_ENOENT);
+    pf_stream_close(&stream);
+
+    pstrfree(&line);
+    return 0;
+}
+
 const pf_test_t suite_io[] = {
     { test_io_read, "/pstring/io/read" },
     { test_io_write, "/pstring/io/write" },
     { test_io_format, "/pstring/io/format" },
     { test_io_files, "/pstring/io/files" },
+    { test_io_atomic, "/pstring/io/atomic" },
+    { test_io_getline, "/pstring/io/getline" },
     { 0 },
 };
