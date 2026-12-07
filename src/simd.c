@@ -45,6 +45,13 @@
     #define PSTRING_SSSE3
 #endif
 
+/* Only for 64-bit ARM, where NEON is always present. 32-bit NEON has neither
+   the 16-byte table lookup nor the horizontal add. */
+#if !defined(PSTRING_NO_NEON) && defined(__aarch64__) && defined(__ARM_NEON)
+    #include <arm_neon.h>
+    #define PSTRING_NEON
+#endif
+
 #ifdef PSTRING_AVX
     #define ALIGNMENT (_Alignof(__m256i))
 #elif defined(PSTRING_SSE)
@@ -58,7 +65,7 @@
 /** A character set is compiled once per call into two representations:
 
     - `map`, a 256-bit bitmap used by the scalar tail, and
-    - `low` and `high`, 16-byte tables used by the vectorised `pshufb`
+    - `low` and `high`, 16-byte tables used by the vectorised `pshufb` or `tbl`
       lookup, for bytes below 0x80 and for the others.
 
     Entry `i` of `low` holds a bitmask of every high nibble `h` such that the
@@ -209,6 +216,60 @@ static uint32_t pstr__match_set_sse(const char *buffer, const pstr_set_t *s) {
 }
 #endif
 
+#ifdef PSTRING_NEON
+static const uint8_t g_neon_bits[16] = {
+    1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128,
+};
+
+/* Counterpart of `movemask`. Every byte of `vec` must be 0 or 0xFF. */
+static inline uint32_t pstr__movemask_neon(uint8x16_t vec) {
+    uint8x16_t bits = vandq_u8(vec, vld1q_u8(g_neon_bits));
+    return (uint32_t)vaddv_u8(vget_low_u8(bits))
+        | (uint32_t)vaddv_u8(vget_high_u8(bits)) << 8;
+}
+
+static uint32_t pstr__match_chr_neon(const char *buffer, int ch) {
+    uint8x16_t chars = vld1q_u8((const uint8_t *)buffer);
+    return pstr__movemask_neon(vceqq_u8(chars, vdupq_n_u8((uint8_t)ch)));
+}
+
+static uint32_t pstr__compare_neon(const char *left, const char *right) {
+    uint8x16_t leftVec = vld1q_u8((const uint8_t *)left);
+    uint8x16_t rightVec = vld1q_u8((const uint8_t *)right);
+    return pstr__movemask_neon(vceqq_u8(leftVec, rightVec));
+}
+
+static uint32_t pstr__match_high_neon(const char *buffer) {
+    uint8x16_t chars = vld1q_u8((const uint8_t *)buffer);
+    return pstr__movemask_neon(vcgeq_u8(chars, vdupq_n_u8(0x80)));
+}
+
+static void pstr__flip_neon(char *dst, const char *src, char first) {
+    uint8x16_t vec = vld1q_u8((const uint8_t *)src);
+    /* bytes below `first` wrap around to large values */
+    uint8x16_t index = vsubq_u8(vec, vdupq_n_u8((uint8_t)first));
+    uint8x16_t bit = vandq_u8(
+        vcltq_u8(index, vdupq_n_u8(26)), vdupq_n_u8(0x20)
+    );
+    vst1q_u8((uint8_t *)dst, veorq_u8(vec, bit));
+}
+
+static uint32_t pstr__match_set_neon(const char *buffer, const pstr_set_t *s) {
+    uint8x16_t vec = vld1q_u8((const uint8_t *)buffer);
+    uint8x16_t lo = vandq_u8(vec, vdupq_n_u8(0x8F));
+    uint8x16_t hi = vshrq_n_u8(vec, 4);
+
+    uint8x16_t flipped = veorq_u8(lo, vdupq_n_u8(0x80));
+    uint8x16_t rows = vorrq_u8(
+        vqtbl1q_u8(vld1q_u8(s->low), lo), vqtbl1q_u8(vld1q_u8(s->high), flipped)
+    );
+    uint8x16_t cols = vqtbl1q_u8(vld1q_u8(g_neon_bits), hi);
+
+    /* a byte is a member when `rows & cols` is not zero */
+    return pstr__movemask_neon(vtstq_u8(rows, cols));
+}
+#endif
+
 static struct {
     size_t size; /* vector width in bytes, 0 when SIMD is unavailable */
     uint32_t (*match_set)(const char *buffer, const pstr_set_t *set);
@@ -235,6 +296,14 @@ static struct {
     .compare = &pstr__compare_sse,
     .match_high = &pstr__match_high_sse,
     .flip = &pstr__flip_sse,
+#elif defined(PSTRING_NEON)
+    /* needs no detection */
+    .size = 16,
+    .match_set = &pstr__match_set_neon,
+    .match_chr = &pstr__match_chr_neon,
+    .compare = &pstr__compare_neon,
+    .match_high = &pstr__match_high_neon,
+    .flip = &pstr__flip_neon,
 #else
     0
 #endif
