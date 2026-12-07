@@ -58,6 +58,8 @@ lowest to highest precedence:
 .IP \(bu 2
 unary \fB+ \- ! ~\fR
 .IP \(bu 2
+\fB++ \-\-\fR (before or after an identifier)
+.IP \(bu 2
 \fB( expr )\fR
 .IP \(bu 2
 integer literals: decimal, \fB0x\fR/\fB0X\fR hex, \fB0\fR + octal digits
@@ -66,6 +68,12 @@ identifiers, resolved via the \fBresolve\fR/\fBassign\fR callbacks
 .PP
 Division and modulo by zero are reported as \fBPSTRING_ERANGE\fR rather
 than invoking undefined behaviour.
+.PP
+Results that don't fit in 64 bits wrap around, while literals that are
+too large become the largest number.
+.PP
+Operands of \fB&&\fR, \fB||\fR and \fB?:\fR that don't affect the result are not
+evaluated: they don't assign variables or divide by zero.
 .SH REFERENCE
 .SS long
 .PP
@@ -85,7 +93,8 @@ Evaluates \fBexpr\fR and writes the result to \fB*out\fR. \fBget\fR/\fBset\fR re
 and store variable references; either may be \fBNULL\fR per their
 documentation above. \fBuser\fR is passed through to both unchanged.
 .PP
-no \fBset\fR callback), ERANGE (division or modulo by zero), plus
+no \fBset\fR callback), ERANGE (division or modulo by zero, or an
+expression that is nested too deeply), plus
 whatever \fBget\fR/\fBset\fR themselves return.
 .PP
 \fBErrors\fR

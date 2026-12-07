@@ -75,6 +75,8 @@ element) is an empty string, list or object.
 - [`pserde_t`](#pserde_t) — The state of one run.
 - [`pserde_save`](#pserde_save) — Saves `value`, described by `fn`, in `format` ("json", "xml" or a registered format) to `stream`.
 - [`pserde_load`](#pserde_load) — Loads `value`, described by `fn`, from a `format` document in `stream`.
+- [`pserde_save_buffer`](#pserde_save_buffer) — Saves `value` in `format` to the end of the string `out`, which is left unchanged on failure, or loads it from the document in `in`.
+- [`pserde_save_path`](#pserde_save_path) — Saves `value` in `format` to the file at `path`, replacing it, or loads it from there.
 - [`pserde_save_obj`](#pserde_save_obj) — Saves `value` into the object `out`, replacing its value but not its key, or loads it from the tree `in`.
 - [`pserde_release`](#pserde_release) — Frees what loading allocated in `value`: owned strings, arrays and trees.
 - [`pserde_last_error`](#pserde_last_error) — The message of the last failed run or init on this thread, or "".
@@ -229,6 +231,53 @@ loaded.
 **Errors**
 
 EINVAL (invalid values or unknown keys), ENOSYS, EOBJECT
+
+<a id="pserde_save_buffer"></a>
+
+## `pserde_save_buffer`
+
+```c
+int pserde_save_buffer(
+    const char *format, pstring_t *out, pserde_fn fn, const void *value
+);
+int pserde_load_buffer(
+    const char *format, const pstring_t *in, pserde_fn fn, void *value
+);
+```
+
+Saves `value` in `format` to the end of the string `out`, which is left
+unchanged on failure, or loads it from the document in `in`.
+
+```c
+pserde_save_buffer("json", &str, config_fields, &cfg);
+pserde_load_buffer("json", &str, config_fields, &cfg);
+```
+
+**Errors**
+
+the errors of `pserde_save` and `pserde_load`.
+
+<a id="pserde_save_path"></a>
+
+## `pserde_save_path`
+
+```c
+int pserde_save_path(
+    const char *format, const char *path, pserde_fn fn, const void *value
+);
+int pserde_load_path(
+    const char *format, const char *path, pserde_fn fn, void *value
+);
+```
+
+Saves `value` in `format` to the file at `path`, replacing it, or loads it
+from there. The file is only opened after `value` was saved in memory, so an
+invalid value doesn't change it.
+POSIX error codes.
+
+**Errors**
+
+the errors of `pserde_save` and `pserde_load`, ENOENT, other negated
 
 <a id="pserde_save_obj"></a>
 
@@ -457,12 +506,21 @@ bool pserde_int64_range(
     pserde_t *s, const char *name, int64_t min, int64_t max, int64_t *value
 );
 bool pserde_size(pserde_t *s, const char *name, size_t *value);
+bool pserde_int8(pserde_t *s, const char *name, int8_t *value);
+bool pserde_int16(pserde_t *s, const char *name, int16_t *value);
+bool pserde_int32(pserde_t *s, const char *name, int32_t *value);
+bool pserde_uint8(pserde_t *s, const char *name, uint8_t *value);
+bool pserde_uint16(pserde_t *s, const char *name, uint16_t *value);
+bool pserde_uint32(pserde_t *s, const char *name, uint32_t *value);
+bool pserde_uint64(pserde_t *s, const char *name, uint64_t *value);
 bool pserde_float(pserde_t *s, const char *name, float *value);
 bool pserde_double(pserde_t *s, const char *name, double *value);
 ```
 
 Scalars. Integers must fit the target type, and `_range` also checks
 bounds. A number is accepted for an integer only without a fraction.
+Formats store integers as `int64_t`, so larger values of `pserde_size` and
+`pserde_uint64` can't be saved (ERANGE) or loaded.
 
 Like every field function, these name their key with `name`, and `NULL`
 stands for the value itself, which is what a value callback (a list

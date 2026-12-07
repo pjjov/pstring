@@ -50,13 +50,18 @@ Tests whether \fBname\fR matches the shell\-style wildcard \fBpattern\fR:
 .IP \(bu 2
 \fB[a\-z]\fR matches one character in the given range,
 .IP \(bu 2
+\fB[[:digit:]]\fR matches one character of the given class,
+.IP \(bu 2
 \fB[!...]\fR or \fB[^...]\fR matches any character NOT in the set,
 .IP \(bu 2
 \fB\e\ex\fR matches the literal character \fBx\fR (unless \fBPSTRGLOB_NOESCAPE\fR).
 .PP
-Characters are single bytes here: \fB?\fR and sets don't match a whole UTF\-8
-character outside of ASCII. Use \fB*\fR or write such characters literally,
-for example as \fB{ž,š}\fR with \fBpstrbrace\fR instead of \fB[žš]\fR.
+Characters are UTF\-8, so \fB?\fR and sets match all bytes of \fBš\fR. Each byte
+that is not valid UTF\-8 is a separate character. The classes are those of
+\fB<ctype.h>\fR (\fBalnum\fR, \fBalpha\fR, \fBblank\fR, \fBcntrl\fR, \fBdigit\fR, \fBgraph\fR, \fBlower\fR,
+\fBprint\fR, \fBpunct\fR, \fBspace\fR, \fBupper\fR and \fBxdigit\fR) and only contain ASCII
+characters. Normalization is not applied: a letter followed by a combining
+accent is two characters.
 .PP
 Unlike \fBpstrglob\fR, this function never touches the filesystem, so it
 is safe to use as a general\-purpose wildcard matcher (e.g. for the
@@ -72,7 +77,13 @@ appending results to \fBdst\fR (which follows the same ownership rules as
 \fBpstrarray_t\fR elsewhere in pstring: initialize with \fB{0}\fR and free with
 \fBpstrarray_free\fR). Path components are separated by \fB/\fR on every
 platform; \fB\e\e\fR is additionally accepted as a separator on Windows.
-Wildcards match bytes, as described in \fBpstrglob_match\fR.
+.PP
+With \fBPSTRGLOB_RECURSIVE\fR, a component that is exactly \fB**\fR stands for any
+number of nested directories, including none. The components \fBsrc\fR, \fB**\fR
+and \fB*.c\fR match both \fBsrc/a.c\fR and \fBsrc/format/json/b.c\fR. As the last
+component, \fB**\fR matches all files and directories below. Links to
+directories are not followed, and hidden directories are skipped without
+\fBPSTRGLOB_PERIOD\fR. All results are sorted, even with \fBPSTRGLOB_NOSORT\fR.
 .PP
 If no matches are found, returns \fBPSTRING_ENOENT\fR unless
 \fBPSTRGLOB_NOCHECK\fR is set, in which case \fBpattern\fR itself is appended
@@ -93,11 +104,17 @@ to do with \fBpstrglob_match\fR's wildcards:
 .nf
 "file.{c,h}"     \-> ["file.c", "file.h"]
 "a{b,c{d,e}}f"   \-> ["abf", "acdf", "acef"]
-"img{01..03}.png"  (numeric ranges are not supported)
+"img{01..03}.png"  \-> ["img01.png", "img02.png", "img03.png"]
+"{c..a}"           \-> ["c", "b", "a"]
+"{0..10..5}"       \-> ["0", "5", "10"]
 .fi
 .RE
 .PP
-A \fB{...}\fR group is only expanded if it contains at least one
+A range consists of two integers or two ASCII letters, optionally
+followed by a step. If one of the integers starts with a zero, all of
+them are padded to the same width.
+.PP
+A \fB{...}\fR group is only expanded if it is a range or contains at least one
 top\-level comma; otherwise its braces are left as literal characters
 (matching the shell convention that \fB{lonely}\fR is not a valid brace
 expression). \fB\e\e{\fR, \fB\e\e}\fR and \fB\e\e,\fR are literal characters rather
@@ -105,6 +122,11 @@ than group/separator syntax. Multiple groups in the same pattern
 (adjacent or nested) all expand, and the results are the cross
 product of every group's alternatives.
 .PP
+The number of results grows exponentially with the number of groups, so
+patterns shouldn't come from an untrusted source.
+.PP
+than 256 groups).
+.PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM.
+EINVAL, ENOMEM, ERANGE (a range with more than 65536 items, or more

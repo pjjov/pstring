@@ -16,6 +16,12 @@ int pstrdec(pstring_t *dst, const pstring_t *src, const char *enc);\fR
 .fi
 .PP
 .nf
+\fBint pstrenc_register(
+    const char *name, pstrenc_fn *enc, pstrenc_fn *dec
+);\fR
+.fi
+.PP
+.nf
 \fBint pstrenc_hex(pstring_t *dst, const pstring_t *src);
 int pstrdec_hex(pstring_t *dst, const pstring_t *src);\fR
 .fi
@@ -87,6 +93,11 @@ PSTR_INLINE int pstrdec_html(pstring_t *dst, const pstring_t *src);\fR
 .fi
 .PP
 .nf
+\fBint pstrenc_shell(pstring_t *dst, const pstring_t *src);
+int pstrdec_shell(pstring_t *dst, const pstring_t *src);\fR
+.fi
+.PP
+.nf
 \fBconst char *pstr_read_utf8(
     const char *chr, const char *end, uint32_t *out
 );\fR
@@ -135,11 +146,35 @@ supported and pstrings need to be converted to UTF\-8 for them to work.
 Encoding/decoding function prototype.
 .SS pstrenc
 .PP
-Encodes/decodes \fBsrc\fR using the requested encoding format.
+Encodes/decodes \fBsrc\fR using the encoding named \fBenc\fR: "base32", "base64",
+"base64url", "cstring", "hex", "html", "json", "shell", "url", "xml" or one
+added with \fBpstrenc_register\fR.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM, EENCODE, EDECODE.
+EINVAL, ENOMEM, ENOSYS (unknown encoding), EENCODE, EDECODE.
+.SS pstrenc_register
+.PP
+Makes an encoding available by name to \fBpstrenc\fR, \fBpstrdec\fR and the \fB%!\fR
+option of formatting functions. One of \fBenc\fR and \fBdec\fR can be \fBNULL\fR if it
+isn't supported. A registered name replaces a built\-in one.
+.PP
+Both functions should add their result to the end of \fBdst\fR and leave it
+unchanged on failure. Names used with \fB%!\fR have to be shorter than 32 bytes.
+.PP
+.RS 4
+.nf
+pstrenc_register("rot13", rot13, rot13);
+pstrfmt(&str, "%!rot13%s", "Hello");
+.fi
+.RE
+.PP
+Register encodings before other threads use them: the registry has no lock.
+\fBname\fR must outlive its use.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM (too many encodings).
 .SS pstrenc_hex
 .PP
 Encodes/Decodes the bytes from \fBsrc\fR as a string of hexadecimal numbers.
@@ -262,6 +297,27 @@ Encodes/decodes \fBsrc\fR as a HTML string into \fBdst\fR.
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM, ENOENT, EENCODE, EDECODE.
+.SS pstrenc_shell
+.PP
+Encodes \fBsrc\fR as a single word of a POSIX shell command, quoting it if
+needed, so that it's passed to the command unchanged:
+.PP
+.RS 4
+.nf
+pstrfmt(&cmd, "rm \-\- %!shell%P", &path); // rm \-\- 'it'\e''s a file'
+.fi
+.RE
+.PP
+It doesn't stop a command from treating a word that starts with \fB\-\fR as an
+option. The quoting is not suitable for \fBcmd.exe\fR on Windows.
+.PP
+Decoding removes the quotes and escapes of one word. Nothing is expanded:
+unquoted whitespace and anything that a shell would expand or treat as an
+operator is an error. For that, see \fBpstrexpand\fR.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, EENCODE (\fBsrc\fR contains a null character), EDECODE.
 .SS pstr_read_utf8
 .PP
 Reads a UTF\-8 character and stores it in \fBout\fR if it's not \fBNULL\fR.

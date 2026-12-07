@@ -39,6 +39,16 @@ int pstrinserts(
 .fi
 .PP
 .nf
+\fBint pstrjoinsep(
+    pstring_t *dst, const pstring_t *srcs, size_t count, const pstring_t *sep
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrrepeat(pstring_t *dst, const pstring_t *src, size_t count);\fR
+.fi
+.PP
+.nf
 \fBint pstrrepl(
     pstring_t *str, const pstring_t *src, const pstring_t *dst, size_t max
 );
@@ -108,6 +118,28 @@ Concatenates \fBcount\fR pstrings from \fBsrcs\fR onto \fBdst\fR.
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM.
+.SS pstrjoinsep
+.PP
+Concatenates \fBcount\fR pstrings from \fBsrcs\fR onto \fBdst\fR, with \fBsep\fR between
+each two of them. On error, \fBdst\fR is left unchanged.
+.PP
+.RS 4
+.nf
+pstrjoinsep(&str, names.items, names.length, PSTR(", "));
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM.
+.SS pstrrepeat
+.PP
+Concatenates \fBsrc\fR onto the end of \fBdst\fR, \fBcount\fR times. \fBsrc\fR can be \fBdst\fR
+itself, but not a slice of it. On error, \fBdst\fR is left unchanged.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM.
 .SS pstrrepl
 .PP
 Replaces at most \fBmax\fR instances of substring \fBsrc\fR with \fBdst\fR.
@@ -115,7 +147,7 @@ If \fBmax\fR is zero, all instances of \fBsrc\fR will be replaced.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM.
+EINVAL (also if \fBsrc\fR is empty), ENOMEM.
 .SS pstrstrip
 .PP
 Removes leading and trailing characters from \fBstr\fR that are specified in

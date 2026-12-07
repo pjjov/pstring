@@ -21,11 +21,12 @@ an ASCII or UTF-8 encoding. For those, UTF-16 support is not explicitly
 supported and pstrings need to be converted to UTF-8 for them to work.
 
 - [`pstrenc_fn`](#pstrenc_fn) — Encoding/decoding function prototype.
-- [`pstrenc`](#pstrenc) — Encodes/decodes `src` using the requested encoding format.
+- [`pstrenc`](#pstrenc) — Encodes/decodes `src` using the encoding named `enc`: "base32", "base64", "base64url", "cstring", "hex", "html", "json", "shell", "url", "xml" or one added with `pstrenc_register`.
+- [`pstrenc_register`](#pstrenc_register) — Makes an encoding available by name to `pstrenc`, `pstrdec` and the `%!` option of formatting functions.
 - [`pstrenc_hex`](#pstrenc_hex) — Encodes/Decodes the bytes from `src` as a string of hexadecimal numbers.
 - [`pstrenc_url`](#pstrenc_url) — Encodes/decodes `src` as a URL compatible string.
 - [`pstrenc_base32`](#pstrenc_base32) — Encodes/decodes RFC 4648 base32 (the `A-Z2-7` alphabet, `=` padding).
-- [`pstrenc_base64`](#pstrenc_base64-2) — Encodes/decodes `src` as a Base64-encoded string.
+- [`pstrenc_base64`](#pstrenc_base64) — Encodes/decodes `src` as a Base64-encoded string.
 - [`pstrenc_base64url`](#pstrenc_base64url) — Encodes/decodes `src` as a URL-safe Base64-encoded string.
 - [`pstrenc_base64table`](#pstrenc_base64table) — Encodes/decodes `src` as a Base64-encoded string using the provided translation table.
 - [`pstrenc_cstring`](#pstrenc_cstring) — Encodes/decodes an escaped version of `src` into `dst`, which, if surrounded by quotes, is safe to use as a string literal in C source code.
@@ -35,6 +36,7 @@ supported and pstrings need to be converted to UTF-8 for them to work.
 - [`pstrenc_json`](#pstrenc_json) — Encodes/decodes `src` as a JSON string into `dst`.
 - [`pstrenc_xml`](#pstrenc_xml) — Encodes/decodes `src` as a XML string into `dst`.
 - [`pstrenc_html`](#pstrenc_html) — Encodes/decodes `src` as a HTML string into `dst`.
+- [`pstrenc_shell`](#pstrenc_shell) — Encodes `src` as a single word of a POSIX shell command, quoting it if needed, so that it's passed to the command unchanged:
 - [`pstr_read_utf8`](#pstr_read_utf8) — Reads a UTF-8 character and stores it in `out` if it's not `NULL`.
 - [`pstr_write_utf8`](#pstr_write_utf8) — Writes a UTF-8 character and stores it in `out`, returning the end of the written byte sequence.
 - [`pstr_read_utf16`](#pstr_read_utf16) — Reads one UTF-16 code unit sequence (one code unit, or a surrogate pair) starting at `chr` and stores the decoded codepoint in `out` if it's not `NULL`.
@@ -59,11 +61,42 @@ int pstrenc(pstring_t *dst, const pstring_t *src, const char *enc);
 int pstrdec(pstring_t *dst, const pstring_t *src, const char *enc);
 ```
 
-Encodes/decodes `src` using the requested encoding format.
+Encodes/decodes `src` using the encoding named `enc`: "base32", "base64",
+"base64url", "cstring", "hex", "html", "json", "shell", "url", "xml" or one
+added with `pstrenc_register`.
 
 **Errors**
 
-EINVAL, ENOMEM, EENCODE, EDECODE.
+EINVAL, ENOMEM, ENOSYS (unknown encoding), EENCODE, EDECODE.
+
+<a id="pstrenc_register"></a>
+
+## `pstrenc_register`
+
+```c
+int pstrenc_register(
+    const char *name, pstrenc_fn *enc, pstrenc_fn *dec
+);
+```
+
+Makes an encoding available by name to `pstrenc`, `pstrdec` and the `%!`
+option of formatting functions. One of `enc` and `dec` can be `NULL` if it
+isn't supported. A registered name replaces a built-in one.
+
+Both functions should add their result to the end of `dst` and leave it
+unchanged on failure. Names used with `%!` have to be shorter than 32 bytes.
+
+```c
+pstrenc_register("rot13", rot13, rot13);
+pstrfmt(&str, "%!rot13%s", "Hello");
+```
+
+Register encodings before other threads use them: the registry has no lock.
+`name` must outlive its use.
+
+**Errors**
+
+EINVAL, ENOMEM (too many encodings).
 
 <a id="pstrenc_hex"></a>
 
@@ -118,7 +151,7 @@ Crockford's own variant uses a different alphabet, not this one).
 
 EINVAL, ENOMEM, EENCODE, EDECODE.
 
-<a id="pstrenc_base64-2"></a>
+<a id="pstrenc_base64"></a>
 
 ## `pstrenc_base64`
 
@@ -296,6 +329,33 @@ Encodes/decodes `src` as a HTML string into `dst`.
 **Errors**
 
 EINVAL, ENOMEM, ENOENT, EENCODE, EDECODE.
+
+<a id="pstrenc_shell"></a>
+
+## `pstrenc_shell`
+
+```c
+int pstrenc_shell(pstring_t *dst, const pstring_t *src);
+int pstrdec_shell(pstring_t *dst, const pstring_t *src);
+```
+
+Encodes `src` as a single word of a POSIX shell command, quoting it if
+needed, so that it's passed to the command unchanged:
+
+```c
+pstrfmt(&cmd, "rm -- %!shell%P", &path); // rm -- 'it'\''s a file'
+```
+
+It doesn't stop a command from treating a word that starts with `-` as an
+option. The quoting is not suitable for `cmd.exe` on Windows.
+
+Decoding removes the quotes and escapes of one word. Nothing is expanded:
+unquoted whitespace and anything that a shell would expand or treat as an
+operator is an error. For that, see `pstrexpand`.
+
+**Errors**
+
+EINVAL, ENOMEM, EENCODE (`src` contains a null character), EDECODE.
 
 <a id="pstr_read_utf8"></a>
 

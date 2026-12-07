@@ -19,12 +19,19 @@ lowest to highest precedence:
 - `+ -`
 - `* / %`
 - unary `+ - ! ~`
+- `++ --` (before or after an identifier)
 - `( expr )`
 - integer literals: decimal, `0x`/`0X` hex, `0` + octal digits
 - identifiers, resolved via the `resolve`/`assign` callbacks
 
 Division and modulo by zero are reported as `PSTRING_ERANGE` rather
 than invoking undefined behaviour.
+
+Results that don't fit in 64 bits wrap around, while literals that are
+too large become the largest number.
+
+Operands of `&&`, `||` and `?:` that don't affect the result are not
+evaluated: they don't assign variables or divide by zero.
 
 - [`long`](#long) — Called for every bare identifier the expression references.
 - [`const`](#const) — Called when the expression assigns to an identifier (`x = 1`, `x += 2`, a leading/trailing `++`/`--`, ...).
@@ -74,7 +81,8 @@ Evaluates `expr` and writes the result to `*out`. `get`/`set` resolve
 and store variable references; either may be `NULL` per their
 documentation above. `user` is passed through to both unchanged.
 
-no `set` callback), ERANGE (division or modulo by zero), plus
+no `set` callback), ERANGE (division or modulo by zero, or an
+expression that is nested too deeply), plus
 whatever `get`/`set` themselves return.
 
 **Errors**

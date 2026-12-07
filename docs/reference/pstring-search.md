@@ -10,8 +10,10 @@ of a UTF-8 string, see `pstrnextcode`.
 - [`pstrpbrk`](#pstrpbrk) — Searches for a character in `str` that is also found in `set`, returning it's address if found and `NULL` otherwise.
 - [`pstrspn`](#pstrspn) — Returns the number of consecutive characters that appear at the start of `str` that are included in the `set`.
 - [`pstrstr`](#pstrstr) — Searches for `sub` inside `str`, returning the address of the first character of the first match, or `NULL` if not found.
+- [`pstrrstr`](#pstrrstr) — Searches for `sub` inside `str` from the end, returning the address of the first character of the last match, or `NULL` if not found.
+- [`pstrstrcount`](#pstrstrcount) — Returns the number of times `sub` appears in `str`, without overlapping: `aa` appears twice in `aaaaa`.
 - [`pstrtok`](#pstrtok) — Tokenizes input string `src` into a sequence of tokens separated by a character inside `set`.
-- [`pstrsplit`](#pstrsplit) — Tokenizes input string `src` into a sequence of tokens separated by a substring `sep`.
+- [`pstrsplit`](#pstrsplit) — Splits input string `src` into a sequence of tokens separated by a substring `sep`.
 
 <a id="pstrchr"></a>
 
@@ -84,6 +86,30 @@ char *pstrstr(const pstring_t *str, const pstring_t *sub);
 Searches for `sub` inside `str`, returning the address of the
 first character of the first match, or `NULL` if not found.
 
+<a id="pstrrstr"></a>
+
+## `pstrrstr`
+
+```c
+char *pstrrstr(const pstring_t *str, const pstring_t *sub);
+```
+
+Searches for `sub` inside `str` from the end, returning the address of the
+first character of the last match, or `NULL` if not found. An empty `sub`
+is found at the end of `str`.
+
+<a id="pstrstrcount"></a>
+
+## `pstrstrcount`
+
+```c
+size_t pstrstrcount(const pstring_t *str, const pstring_t *sub);
+```
+
+Returns the number of times `sub` appears in `str`, without overlapping:
+`aa` appears twice in `aaaaa`. An empty `sub` is never counted. To count
+characters instead, see `pstrcount`.
+
 <a id="pstrtok"></a>
 
 ## `pstrtok`
@@ -95,8 +121,8 @@ int pstrtok(pstring_t *dst, const pstring_t *src, const char *set);
 Tokenizes input string `src` into a sequence of tokens separated by
 a character inside `set`. If not found, `PSTRING_ENOENT` is returned.
 
-Tokens and state are stored in `dst`. To initialize `dst`,
-call this function with `NULL` passed for `set`.
+Tokens and state are stored in `dst`. To initialize `dst`, call this
+function with `NULL` passed for `set` or set it to `{ 0 }`.
 
 The next token is started at the first character not found in `set` and
 ends in the first character that is found in `set`, or the end of `src`.
@@ -121,17 +147,28 @@ int pstrsplits(
 );
 ```
 
-Tokenizes input string `src` into a sequence of tokens separated by
-a substring `sep`. If not found, `PSTRING_ENOENT` is returned.
+Splits input string `src` into a sequence of tokens separated by a
+substring `sep`. After the last one, `PSTRING_ENOENT` is returned and `dst`
+is left unchanged.
 
-Tokens and state are stored in `dst`. To initialize `dst`,
-call this function with `NULL` passed for `sep`.
+Tokens and state are stored in `dst`. To initialize `dst`, call this
+function with `NULL` passed for `sep` or set it to `{ 0 }`.
+
+```c
+pstring_t field = { 0 };
+while (pstrsplits(&field, &line, ",", 0) == PSTRING_OK)
+    pstrprintf("[%P]", &field); // ",a,,b," prints [][a][][b][]
+```
+
+Empty tokens are kept, so there is always one token more than there are
+separators, and an empty `src` contains a single empty token. Use `pstrtok`
+to skip them.
 
 If `sep` comes right after the end of `dst`, it is skipped before searching
-for the next token. This behaviour can be suprising when using  different
+for the next token. This behaviour can be surprising when using different
 separators between function calls.
 
 **Errors**
 
-EINVAL, ENOENT.
+EINVAL (also if `sep` is empty), ENOENT.
 

@@ -1,6 +1,7 @@
 # String formatting functions
 
-This module provides time and string formatting functions.
+This module provides time and string formatting functions, as well as
+functions for reading numbers from strings.
 
 Alongside standard formatting options, formatting functions offer extensions
 for commonly used types that are missing from the standard library and
@@ -39,6 +40,8 @@ additional encoding support:
 - [`pstrerrorf`](#pstrerrorf) — Prints a formatted string to standard error output.
 - [`pstrfprintf`](#pstrfprintf) — Prints a formatted string to given character stream.
 - [`pstrftime`](#pstrftime) — Concatenates a string formatted by `fmt` using date and time from `src`.
+- [`pstrtoint64`](#pstrtoint64) — Reads an integer from `str` and stores it in `out`.
+- [`pstrtodouble`](#pstrtodouble) — Reads a decimal number from `str` and stores it in `out`, like `pstrtoint64`.
 
 <a id="pstrfmt"></a>
 
@@ -121,4 +124,63 @@ Concatenates a string formatted by `fmt` using date and time from `src`.
 **Errors**
 
 EINVAL, ENOMEM.
+
+<a id="pstrtoint64"></a>
+
+## `pstrtoint64`
+
+```c
+int pstrtoint64(
+    int64_t *out, const pstring_t *str, size_t *length, int base
+);
+int pstrtouint64(
+    uint64_t *out, const pstring_t *str, size_t *length, int base
+);
+```
+
+Reads an integer from `str` and stores it in `out`.
+
+If `length` is `NULL`, all of `str` has to be a number. Otherwise, `str` can
+continue with other text, and the length of the number is stored in
+`length`:
+
+```c
+int64_t value;
+size_t length;
+pstrtoint64(&value, PSTR("42"), NULL, 10);      // 42
+pstrtoint64(&value, PSTR("42px"), NULL, 10);    // EINVAL
+pstrtoint64(&value, PSTR("42px"), &length, 10); // 42, length is 2
+```
+
+A number is an optional sign followed by digits. Whitespace is not skipped,
+see `pstrstrip`. `base` is between 2 and 36, or zero to recognize the
+prefixes used in C: `0x` for hexadecimal, `0b` for binary and `0` for octal.
+The first two are also accepted if `base` is 16 or 2.
+
+If the number is too large, `ERANGE` is returned and `out` is set to the
+nearest value. On other errors, `out` and `length` are left unchanged.
+
+**Errors**
+
+EINVAL (not a number), ERANGE.
+
+<a id="pstrtodouble"></a>
+
+## `pstrtodouble`
+
+```c
+int pstrtodouble(double *out, const pstring_t *str, size_t *length);
+```
+
+Reads a decimal number from `str` and stores it in `out`, like
+`pstrtoint64`. The fraction and exponent are optional. `inf`, `infinity` and
+`nan` are also accepted, ignoring case.
+
+The decimal point is always `.`, whatever the current locale is. A number
+that is too large gives `ERANGE` and an infinity, while one that is too
+close to zero is rounded.
+
+**Errors**
+
+EINVAL (not a number), ENOMEM, ERANGE.
 

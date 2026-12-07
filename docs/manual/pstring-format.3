@@ -1,6 +1,6 @@
 .TH "STRING FORMATTING FUNCTIONS" "3" "" "pstring 1.5" "pstring manual"
 .SH NAME
-String formatting functions \- This module provides time and string formatting functions.
+String formatting functions \- This module provides time and string formatting functions, as well as functions for reading numbers from strings.
 .SH SYNOPSIS
 .nf
 \fB#include <format.h>\fR
@@ -29,9 +29,23 @@ int pstrvfprintf(pf_stream_t *stream, const char *fmt, va_list args);\fR
 .nf
 \fBint pstrftime(pstring_t *dst, const char *fmt, struct tm *src);\fR
 .fi
+.PP
+.nf
+\fBint pstrtoint64(
+    int64_t *out, const pstring_t *str, size_t *length, int base
+);
+int pstrtouint64(
+    uint64_t *out, const pstring_t *str, size_t *length, int base
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrtodouble(double *out, const pstring_t *str, size_t *length);\fR
+.fi
 .SH DESCRIPTION
 .PP
-This module provides time and string formatting functions.
+This module provides time and string formatting functions, as well as
+functions for reading numbers from strings.
 .PP
 Alongside standard formatting options, formatting functions offer extensions
 for commonly used types that are missing from the standard library and
@@ -128,3 +142,45 @@ Concatenates a string formatted by \fBfmt\fR using date and time from \fBsrc\fR.
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM.
+.SS pstrtoint64
+.PP
+Reads an integer from \fBstr\fR and stores it in \fBout\fR.
+.PP
+If \fBlength\fR is \fBNULL\fR, all of \fBstr\fR has to be a number. Otherwise, \fBstr\fR can
+continue with other text, and the length of the number is stored in
+\fBlength\fR:
+.PP
+.RS 4
+.nf
+int64_t value;
+size_t length;
+pstrtoint64(&value, PSTR("42"), NULL, 10);      // 42
+pstrtoint64(&value, PSTR("42px"), NULL, 10);    // EINVAL
+pstrtoint64(&value, PSTR("42px"), &length, 10); // 42, length is 2
+.fi
+.RE
+.PP
+A number is an optional sign followed by digits. Whitespace is not skipped,
+see \fBpstrstrip\fR. \fBbase\fR is between 2 and 36, or zero to recognize the
+prefixes used in C: \fB0x\fR for hexadecimal, \fB0b\fR for binary and \fB0\fR for octal.
+The first two are also accepted if \fBbase\fR is 16 or 2.
+.PP
+If the number is too large, \fBERANGE\fR is returned and \fBout\fR is set to the
+nearest value. On other errors, \fBout\fR and \fBlength\fR are left unchanged.
+.PP
+\fBErrors\fR
+.PP
+EINVAL (not a number), ERANGE.
+.SS pstrtodouble
+.PP
+Reads a decimal number from \fBstr\fR and stores it in \fBout\fR, like
+\fBpstrtoint64\fR. The fraction and exponent are optional. \fBinf\fR, \fBinfinity\fR and
+\fBnan\fR are also accepted, ignoring case.
+.PP
+The decimal point is always \fB.\fR, whatever the current locale is. A number
+that is too large gives \fBERANGE\fR and an infinity, while one that is too
+close to zero is rounded.
+.PP
+\fBErrors\fR
+.PP
+EINVAL (not a number), ENOMEM, ERANGE.

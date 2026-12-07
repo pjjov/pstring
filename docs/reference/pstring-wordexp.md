@@ -1,10 +1,125 @@
-# wordexp
+# Customizable word expansion inspired by <wordexp.h>.
 
+Expands a string into words, like a POSIX shell does with the arguments of
+a command:
+
+```c
+pstrarray_t words = { 0 };
+int rc = pstrexpand(
+    &words, PSTR("~/src *.{c,h} \"$NAME\" $((1 + 2))"), PSTREXPAND_NOCMD,
+    NULL
+);
+if (rc == PSTRING_OK)
+    pstrarray_free(&words);
+```
+
+These steps are done in order:
+
+1. braces, `{a,b}` and `{1..3}` (see `pstrbrace`),
+2. tildes, variables, commands and arithmetic: `~user`, `$NAME`, `${NAME}`,
+   `$(command)`, `` `command` ``, `$((1 + 2))`, `$$` and `$?`,
+3. splitting into words at the characters from the `IFS` variable,
+4. filenames, `*.c` (see `pstrglob`). If there are no matches, the word is
+   left as it is.
+
+Nothing is expanded inside of single quotes, and only the second step is
+done inside of double quotes. `\` quotes a single character. To quote any
+string, see `pstrenc_shell`.
+
+`${...}` supports `${NAME:-word}`, `${NAME:=word}` (which doesn't assign
+anything), `${NAME:+word}`, `${NAME:?word}`, `${#NAME}` (in bytes),
+`${NAME#pattern}`, `${NAME##pattern}`, `${NAME%pattern}` and
+`${NAME%%pattern}`. Nothing is expanded inside of `word` and `pattern`.
+
+> By default, commands are run by the shell. Use `PSTREXPAND_NOCMD` for
+> strings from an untrusted source. They can still read environment
+> variables and list files.
+
+- [`pstrexpand_hook`](#pstrexpand_hook) — Kinds of expansions, passed to the callback as `kind`.
+- [`pstrexpand_flags`](#pstrexpand_flags) — Flags for the `pstrexpand` family of functions.
+- [`pstrexpand_error`](#pstrexpand_error) — Error codes of the default callback, which mirror <wordexp.h> codes.
 - [`pstrexpand_trim_t`](#pstrexpand_trim_t) — Payload passed as `src` to a callback invoked with kind == `PSTREXPAND_TRIM`, used by the `${var#pattern}` family of parameter-expansion operators.
-- [`pstrexpand_fn`](#pstrexpand_fn) — Callback used for the `wordexp` shell expansion.
-- [`pstrexpand`](#pstrexpand) — Performs word expansion using the default callback.
-- [`pstrexpand_with`](#pstrexpand_with) — Performs word expansion using the provided callback.
-- [`pstrexpand_default_cb`](#pstrexpand_default_cb) — Default callback used for `wordexp` shell expansion.
+- [`pstrexpand_fn`](#pstrexpand_fn) — Performs one expansion of the given `kind`, see `pstrexpand_hook` for the meaning of `dst` and `src`.
+- [`pstrexpand`](#pstrexpand) — Expands `src` and stores the resulting words in `dst`, which should be freed with `pstrarray_free`.
+- [`pstrexpand_default_cb`](#pstrexpand_default_cb) — The default callback.
+
+<a id="pstrexpand_hook"></a>
+
+## `pstrexpand_hook`
+
+```c
+enum pstrexpand_hook {
+
+    PSTREXPAND_NONE,
+
+    PSTREXPAND_NAMED,
+
+    PSTREXPAND_BRACE,
+
+    PSTREXPAND_CMD_PAREN,
+
+    PSTREXPAND_CMD_TICK,
+
+    PSTREXPAND_ARITHMETIC,
+
+    PSTREXPAND_TILDE,
+
+    PSTREXPAND_STATUS,
+
+    PSTREXPAND_PID,
+
+    PSTREXPAND_IFS,
+
+    PSTREXPAND_GLOB,
+
+    PSTREXPAND_TRIM,
+};
+```
+
+Kinds of expansions, passed to the callback as `kind`.
+
+Unless noted otherwise, `dst` is a `pstring_t *` that the result should be
+added to, and `src` is a `pstring_t *` slice with the text to expand, which
+is not null-terminated.
+
+<a id="pstrexpand_flags"></a>
+
+## `pstrexpand_flags`
+
+```c
+enum pstrexpand_flags {
+
+    PSTREXPAND_UNDEF = 0x1,
+
+    PSTREXPAND_REUSE = 0x2,
+
+    PSTREXPAND_NOCMD = 0x4,
+
+    PSTREXPAND_APPEND = 0x8,
+};
+```
+
+Flags for the `pstrexpand` family of functions. They are also passed to the
+callback, which is responsible for the first two.
+
+<a id="pstrexpand_error"></a>
+
+## `pstrexpand_error`
+
+```c
+enum pstrexpand_error {
+
+    PSTREXPAND_BADCHAR = -200,
+
+    PSTREXPAND_BADVAL = -201,
+
+    PSTREXPAND_CMDSUB = -202,
+
+    PSTREXPAND_SYNTAX = -203,
+};
+```
+
+Error codes of the default callback, which mirror <wordexp.h> codes.
 
 <a id="pstrexpand_trim_t"></a>
 
@@ -37,7 +152,17 @@ typedef int(pstrexpand_fn)(
 );
 ```
 
-Callback used for the `wordexp` shell expansion.
+Performs one expansion of the given `kind`, see `pstrexpand_hook` for the
+meaning of `dst` and `src`. Any result other than `PSTRING_OK` stops the
+expansion and is returned to the caller.
+
+```c
+static int expand(void *dst, void *src, int flags, int kind, void *user) {
+    if (kind == PSTREXPAND_NAMED)
+        return lookup(user, src, dst); // own variables
+    return pstrexpand_default_cb(dst, src, flags, kind, NULL);
+}
+```
 
 <a id="pstrexpand"></a>
 
@@ -47,21 +172,27 @@ Callback used for the `wordexp` shell expansion.
 int pstrexpand(
     pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb
 );
-```
-
-Performs word expansion using the default callback.
-
-<a id="pstrexpand_with"></a>
-
-## `pstrexpand_with`
-
-```c
 int pstrexpand_with(
     pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb, void *user
 );
 ```
 
-Performs word expansion using the provided callback.
+Expands `src` and stores the resulting words in `dst`, which should be
+freed with `pstrarray_free`. `src` is not modified.
+
+Without `PSTREXPAND_APPEND` and `PSTREXPAND_REUSE`, the previous contents of
+`dst` are overwritten without being freed. On error, `dst` is left
+unchanged.
+
+`cb` performs the expansions and receives `user`. For `pstrexpand`, it can be
+`NULL` to use `pstrexpand_default_cb`, and its `user` is always `NULL`.
+
+ERANGE, ENOSYS (unknown `${...}` operator), ENOENT (unknown user),
+`pstrexpand_error` codes, any error returned by `cb`.
+
+**Errors**
+
+EINVAL (also for unclosed quotes and unquoted operators), ENOMEM,
 
 <a id="pstrexpand_default_cb"></a>
 
@@ -73,5 +204,6 @@ int pstrexpand_default_cb(
 );
 ```
 
-Default callback used for `wordexp` shell expansion.
+The default callback. Variables come from the environment of the process,
+and commands are run by the shell. `user` is ignored.
 

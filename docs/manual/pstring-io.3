@@ -15,6 +15,10 @@ Streaming and file I/O for pstrings. \- The pf_stream_t object can be used as a 
 .fi
 .PP
 .nf
+\fBint pstrwriteatomic(const pstring_t *str, const char *path);\fR
+.fi
+.PP
+.nf
 \fBint pstrio_printf(pstring_t *dst, const char *fmt, ...);\fR
 .fi
 .PP
@@ -29,6 +33,10 @@ Streaming and file I/O for pstrings. \- The pf_stream_t object can be used as a 
 .nf
 \fBint pf_stream_putp(pf_stream_t *stream, const pstring_t *str);\fR
 .fi
+.PP
+.nf
+\fBint pstrgetline(pstring_t *out, pf_stream_t *stream);\fR
+.fi
 .SH DESCRIPTION
 .PP
 The \fBpf_stream_t\fR object can be used as a generic interface for interacting
@@ -38,18 +46,30 @@ in\-memory buffers, encoders and serializers.
 .SH REFERENCE
 .SS pstrreadall
 .PP
-Concatenates the contents of the file onto the end of \fBout\fR.
+Concatenates the contents of the file onto the end of \fBout\fR. The size of
+the file doesn't have to be known in advance, as with pipes and \fB/proc\fR.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM, EIO.
+EINVAL, ENOMEM, ENOENT, EIO, other negated POSIX error codes.
 .SS pstrwriteall
 .PP
-Writes the entire string \fBout\fR to the file at \fBpath\fR.
+Writes the entire string \fBstr\fR to the file at \fBpath\fR, replacing it.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, EIO.
+EINVAL, ENOENT, EIO, other negated POSIX error codes.
+.SS pstrwriteatomic
+.PP
+Writes the entire string \fBstr\fR to the file at \fBpath\fR like \fBpstrwriteall\fR,
+but never leaves a partially written file behind. The string is written to
+a temporary file in the same directory, which then replaces \fBpath\fR. If
+anything fails, the previous file is left unchanged. If \fBpath\fR is a symbolic
+link, the link is replaced and not the file it points to.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOENT, ENOMEM, EIO, other negated POSIX error codes.
 .SS pstrio_printf
 .PP
 Concatenates string formated by standard library functions to \fBdst\fR.
@@ -83,3 +103,27 @@ Writes a \fBpstring_t\fR to \fBstream\fR.
 \fBErrors\fR
 .PP
 EINVAL, EIO.
+.SS pstrgetline
+.PP
+Reads the next line from \fBstream\fR into \fBout\fR, replacing its contents. The
+line ending, \fB\en\fR or \fB\er\en\fR, is not included. The last line doesn't need
+to have one. If there are no more lines, \fBPSTRING_ENOENT\fR is returned.
+.PP
+.RS 4
+.nf
+pstring_t line = { 0 };
+while ((rc = pstrgetline(&line, &stream)) == PSTRING_OK)
+    pstrprintf("%P\en", &line);
+pstrfree(&line);
+.fi
+.RE
+.PP
+Bytes are read one at a time, so nothing after the line is consumed. Streams
+from \fBpf_stream_from_fd\fR make a system call for each of them; prefer
+\fBpf_stream_fopen\fR and \fBpf_stream_from_file\fR, which are buffered.
+.PP
+After an error, \fBout\fR contains the part of the line that was read.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, ENOENT, stream error codes.

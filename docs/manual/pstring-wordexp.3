@@ -1,9 +1,64 @@
-.TH "WORDEXP" "3" "" "pstring 1.5" "pstring manual"
+.TH "CUSTOMIZABLE WORD EXPANSION INSPIRED BY <WORDEXP.H>." "3" "" "pstring 1.5" "pstring manual"
 .SH NAME
-wordexp \- API reference
+Customizable word expansion inspired by <wordexp.h>. \- Expands a string into words, like a POSIX shell does with the arguments of a command: c pstrarray_t words = { 0 }; int rc = pstrexpand( &words, PSTR("~/src .{c,h} \e"$NAME\e" $((1 + 2))"), PSTREXPAND_NOCMD, NULL ); if (rc == PSTRING_OK) pstrarray_free(&words);  These steps are done in order: 1.
 .SH SYNOPSIS
 .nf
 \fB#include <wordexp.h>\fR
+.fi
+.PP
+.nf
+\fBenum pstrexpand_hook {
+
+    PSTREXPAND_NONE,
+
+    PSTREXPAND_NAMED,
+
+    PSTREXPAND_BRACE,
+
+    PSTREXPAND_CMD_PAREN,
+
+    PSTREXPAND_CMD_TICK,
+
+    PSTREXPAND_ARITHMETIC,
+
+    PSTREXPAND_TILDE,
+
+    PSTREXPAND_STATUS,
+
+    PSTREXPAND_PID,
+
+    PSTREXPAND_IFS,
+
+    PSTREXPAND_GLOB,
+
+    PSTREXPAND_TRIM,
+};\fR
+.fi
+.PP
+.nf
+\fBenum pstrexpand_flags {
+
+    PSTREXPAND_UNDEF = 0x1,
+
+    PSTREXPAND_REUSE = 0x2,
+
+    PSTREXPAND_NOCMD = 0x4,
+
+    PSTREXPAND_APPEND = 0x8,
+};\fR
+.fi
+.PP
+.nf
+\fBenum pstrexpand_error {
+
+    PSTREXPAND_BADCHAR = \-200,
+
+    PSTREXPAND_BADVAL = \-201,
+
+    PSTREXPAND_CMDSUB = \-202,
+
+    PSTREXPAND_SYNTAX = \-203,
+};\fR
 .fi
 .PP
 .nf
@@ -24,11 +79,8 @@ wordexp \- API reference
 .nf
 \fBint pstrexpand(
     pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb
-);\fR
-.fi
-.PP
-.nf
-\fBint pstrexpand_with(
+);
+int pstrexpand_with(
     pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb, void *user
 );\fR
 .fi
@@ -38,7 +90,64 @@ wordexp \- API reference
     void *dst, void *src, int flags, int kind, void *user
 );\fR
 .fi
+.SH DESCRIPTION
+.PP
+Expands a string into words, like a POSIX shell does with the arguments of
+a command:
+.PP
+.RS 4
+.nf
+pstrarray_t words = { 0 };
+int rc = pstrexpand(
+    &words, PSTR("~/src *.{c,h} \e"$NAME\e" $((1 + 2))"), PSTREXPAND_NOCMD,
+    NULL
+);
+if (rc == PSTRING_OK)
+    pstrarray_free(&words);
+.fi
+.RE
+.PP
+These steps are done in order:
+.IP 1. 4
+braces, \fB{a,b}\fR and \fB{1..3}\fR (see \fBpstrbrace\fR),
+.IP 2. 4
+tildes, variables, commands and arithmetic: \fB~user\fR, \fB$NAME\fR, \fB${NAME}\fR,
+\fB$(command)\fR, \fB`command`\fR, \fB$((1 + 2))\fR, \fB$$\fR and \fB$?\fR,
+.IP 3. 4
+splitting into words at the characters from the \fBIFS\fR variable,
+.IP 4. 4
+filenames, \fB*.c\fR (see \fBpstrglob\fR). If there are no matches, the word is
+left as it is.
+.PP
+Nothing is expanded inside of single quotes, and only the second step is
+done inside of double quotes. \fB\e\fR quotes a single character. To quote any
+string, see \fBpstrenc_shell\fR.
+.PP
+\fB${...}\fR supports \fB${NAME:\-word}\fR, \fB${NAME:=word}\fR (which doesn't assign
+anything), \fB${NAME:+word}\fR, \fB${NAME:?word}\fR, \fB${#NAME}\fR (in bytes),
+\fB${NAME#pattern}\fR, \fB${NAME##pattern}\fR, \fB${NAME%pattern}\fR and
+\fB${NAME%%pattern}\fR. Nothing is expanded inside of \fBword\fR and \fBpattern\fR.
+.RS 4
+.PP
+By default, commands are run by the shell. Use \fBPSTREXPAND_NOCMD\fR for
+strings from an untrusted source. They can still read environment
+variables and list files.
+.RE
 .SH REFERENCE
+.SS pstrexpand_hook
+.PP
+Kinds of expansions, passed to the callback as \fBkind\fR.
+.PP
+Unless noted otherwise, \fBdst\fR is a \fBpstring_t *\fR that the result should be
+added to, and \fBsrc\fR is a \fBpstring_t *\fR slice with the text to expand, which
+is not null\-terminated.
+.SS pstrexpand_flags
+.PP
+Flags for the \fBpstrexpand\fR family of functions. They are also passed to the
+callback, which is responsible for the first two.
+.SS pstrexpand_error
+.PP
+Error codes of the default callback, which mirror <wordexp.h> codes.
 .SS pstrexpand_trim_t
 .PP
 Payload passed as \fBsrc\fR to a callback invoked with kind ==
@@ -50,13 +159,38 @@ the start); \fBgreedy\fR distinguishes the doubled \fB##\fR/\fB%%\fR form
 (longest match) from the single \fB#\fR/\fB%\fR form (shortest match).
 .SS pstrexpand_fn
 .PP
-Callback used for the \fBwordexp\fR shell expansion.
+Performs one expansion of the given \fBkind\fR, see \fBpstrexpand_hook\fR for the
+meaning of \fBdst\fR and \fBsrc\fR. Any result other than \fBPSTRING_OK\fR stops the
+expansion and is returned to the caller.
+.PP
+.RS 4
+.nf
+static int expand(void *dst, void *src, int flags, int kind, void *user) {
+    if (kind == PSTREXPAND_NAMED)
+        return lookup(user, src, dst); // own variables
+    return pstrexpand_default_cb(dst, src, flags, kind, NULL);
+}
+.fi
+.RE
 .SS pstrexpand
 .PP
-Performs word expansion using the default callback.
-.SS pstrexpand_with
+Expands \fBsrc\fR and stores the resulting words in \fBdst\fR, which should be
+freed with \fBpstrarray_free\fR. \fBsrc\fR is not modified.
 .PP
-Performs word expansion using the provided callback.
+Without \fBPSTREXPAND_APPEND\fR and \fBPSTREXPAND_REUSE\fR, the previous contents of
+\fBdst\fR are overwritten without being freed. On error, \fBdst\fR is left
+unchanged.
+.PP
+\fBcb\fR performs the expansions and receives \fBuser\fR. For \fBpstrexpand\fR, it can be
+\fBNULL\fR to use \fBpstrexpand_default_cb\fR, and its \fBuser\fR is always \fBNULL\fR.
+.PP
+ERANGE, ENOSYS (unknown \fB${...}\fR operator), ENOENT (unknown user),
+\fBpstrexpand_error\fR codes, any error returned by \fBcb\fR.
+.PP
+\fBErrors\fR
+.PP
+EINVAL (also for unclosed quotes and unquoted operators), ENOMEM,
 .SS pstrexpand_default_cb
 .PP
-Default callback used for \fBwordexp\fR shell expansion.
+The default callback. Variables come from the environment of the process,
+and commands are run by the shell. \fBuser\fR is ignored.

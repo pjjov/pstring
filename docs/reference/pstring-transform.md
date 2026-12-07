@@ -9,6 +9,8 @@ parts of the string.
 - [`pstrinsertc`](#pstrinsertc) — Inserts `chr` character `count` times into `dst` at index `at`.
 - [`pstrremove`](#pstrremove) — Removes characters from `str` in the specified range.
 - [`pstrjoin`](#pstrjoin) — Concatenates `count` pstrings from `srcs` onto `dst`.
+- [`pstrjoinsep`](#pstrjoinsep) — Concatenates `count` pstrings from `srcs` onto `dst`, with `sep` between each two of them.
+- [`pstrrepeat`](#pstrrepeat) — Concatenates `src` onto the end of `dst`, `count` times.
 - [`pstrrepl`](#pstrrepl) — Replaces at most `max` instances of substring `src` with `dst`.
 - [`pstrstrip`](#pstrstrip) — Removes leading and trailing characters from `str` that are specified in `chars`.
 - [`pstrdedent`](#pstrdedent) — Removes leading whitespace up to `count`, assuming that `\t` character is equivalent to `tab` blank characters (defaults to 4 instead).
@@ -106,6 +108,42 @@ Concatenates `count` pstrings from `srcs` onto `dst`.
 
 EINVAL, ENOMEM.
 
+<a id="pstrjoinsep"></a>
+
+## `pstrjoinsep`
+
+```c
+int pstrjoinsep(
+    pstring_t *dst, const pstring_t *srcs, size_t count, const pstring_t *sep
+);
+```
+
+Concatenates `count` pstrings from `srcs` onto `dst`, with `sep` between
+each two of them. On error, `dst` is left unchanged.
+
+```c
+pstrjoinsep(&str, names.items, names.length, PSTR(", "));
+```
+
+**Errors**
+
+EINVAL, ENOMEM.
+
+<a id="pstrrepeat"></a>
+
+## `pstrrepeat`
+
+```c
+int pstrrepeat(pstring_t *dst, const pstring_t *src, size_t count);
+```
+
+Concatenates `src` onto the end of `dst`, `count` times. `src` can be `dst`
+itself, but not a slice of it. On error, `dst` is left unchanged.
+
+**Errors**
+
+EINVAL, ENOMEM.
+
 <a id="pstrrepl"></a>
 
 ## `pstrrepl`
@@ -125,7 +163,7 @@ If `max` is zero, all instances of `src` will be replaced.
 
 **Errors**
 
-EINVAL, ENOMEM.
+EINVAL (also if `src` is empty), ENOMEM.
 
 <a id="pstrstrip"></a>
 

@@ -38,7 +38,14 @@ is not noticable most of the time, but can cause obscure bugs if misused.
 - [`pstrdup`](#pstrdup) — Copies the contents of `str` into `out`, like `pstrnew`.
 - [`pstralloc`](#pstralloc) — Initializes `out` and reserves `capacity` bytes.
 - [`pstrfree`](#pstrfree) — Frees all resources used by `str`, if it is owned.
-- [`pstrarray_free`](#pstrarray_free) — Frees all strings in array `a`, if they are owned.
+- [`pstrarray_free`](#pstrarray_free) — Frees all strings in `array`, if they are owned, and the array itself.
+- [`pstrarray_reserve`](#pstrarray_reserve) — Makes room for `count` more strings in `array`.
+- [`pstrarray_push`](#pstrarray_push) — Adds `str` to the end of `array` without copying its contents.
+- [`pstrarray_add`](#pstrarray_add) — Adds an owned copy of `str` to the end of `array`.
+- [`pstrarray_split`](#pstrarray_split) — Adds the parts of `src` separated by `sep` to the end of `array`.
+- [`pstrarray_find`](#pstrarray_find) — Returns the first string in `array` that is equal to `str`, or `NULL`.
+- [`pstrcmp_fn`](#pstrcmp_fn) — Compares two strings, like `pstrcmp`.
+- [`pstrarray_sort`](#pstrarray_sort) — Sorts the strings in `array` using `cmp`, or `pstrcmp` if it's `NULL`.
 - [`pstrdump`](#pstrdump) — Copies the contents of `str` to `buffer` as a null-terminated string.
 - [`pstrterm`](#pstrterm) — Ensures that `str` is null-terminated by copying it's content to a new buffer and appending '\0', if it's not currently null-terminated.
 - [`pstrterms`](#pstrterms) — Ensures that `str` is null-terminated by copying it's content to the given buffer and appending '\0', if it's not currently null-terminated.
@@ -57,7 +64,7 @@ is not noticable most of the time, but can cause obscure bugs if misused.
 - [`pstrclear`](#pstrclear) — Removes all characters from `str`, setting it's length to 0.
 - [`pstrequal`](#pstrequal) — Checks if `left` and `right` pstring are equal.
 - [`pstrequals`](#pstrequals) — Checks if `left` pstring and `right` string are equal.
-- [`pstrcmp`](#pstrcmp) — Compares `left` and `right` lexicographically, returning: - a positive number if `left` should appear before `right`.
+- [`pstrcmp`](#pstrcmp) — Compares `left` and `right` lexicographically, returning: - a negative number if `left` should appear before `right`.
 - [`pstrcpy`](#pstrcpy) — Copies the contents of `src` into `dst`
 - [`pstrhash`](#pstrhash) — Returns a non-unique integer value representing the contents of `str`.
 - [`pstrdistance`](#pstrdistance) — Returns Damerau–Levenshtein distance between `left` and `right`.
@@ -348,7 +355,121 @@ Frees all resources used by `str`, if it is owned.
 void pstrarray_free(pstrarray_t *array);
 ```
 
-Frees all strings in array `a`, if they are owned.
+Frees all strings in `array`, if they are owned, and the array itself.
+
+<a id="pstrarray_reserve"></a>
+
+## `pstrarray_reserve`
+
+```c
+int pstrarray_reserve(pstrarray_t *array, size_t count);
+```
+
+Makes room for `count` more strings in `array`.
+
+An array initialized with `{ 0 }` is allocated when needed, using its
+`allocator` or the standard one if it's `NULL`. If `items` points to a
+buffer provided by the user, with no `allocator`, the array can't grow and
+`ERANGE` is returned if it's too small.
+
+**Errors**
+
+EINVAL, ENOMEM, ERANGE.
+
+<a id="pstrarray_push"></a>
+
+## `pstrarray_push`
+
+```c
+int pstrarray_push(pstrarray_t *array, const pstring_t *str);
+```
+
+Adds `str` to the end of `array` without copying its contents. The array
+becomes the owner of an owned string, which shouldn't be used or freed
+afterwards. A slice is added as a slice. On error, nothing changes.
+
+**Errors**
+
+EINVAL, ENOMEM, ERANGE.
+
+<a id="pstrarray_add"></a>
+
+## `pstrarray_add`
+
+```c
+int pstrarray_add(pstrarray_t *array, const pstring_t *str);
+int pstrarray_adds(pstrarray_t *array, const char *str, size_t length);
+```
+
+Adds an owned copy of `str` to the end of `array`.
+
+**Errors**
+
+EINVAL, ENOMEM, ERANGE.
+
+<a id="pstrarray_split"></a>
+
+## `pstrarray_split`
+
+```c
+int pstrarray_split(
+    pstrarray_t *array, const pstring_t *src, const pstring_t *sep
+);
+```
+
+Adds the parts of `src` separated by `sep` to the end of `array`. They are
+slices of `src`, which has to outlive them. Empty parts are included, like
+in `pstrsplit`. On error, nothing is added.
+
+```c
+pstrarray_t fields = { 0 };
+pstrarray_split(&fields, &line, PSTR(","));
+```
+
+**Errors**
+
+EINVAL (also if `sep` is empty), ENOMEM, ERANGE.
+
+<a id="pstrarray_find"></a>
+
+## `pstrarray_find`
+
+```c
+pstring_t *pstrarray_find(
+    const pstrarray_t *array, const pstring_t *str
+);
+```
+
+Returns the first string in `array` that is equal to `str`, or `NULL`.
+
+<a id="pstrcmp_fn"></a>
+
+## `pstrcmp_fn`
+
+```c
+typedef int(pstrcmp_fn)(const pstring_t *left, const pstring_t *right);
+```
+
+Compares two strings, like `pstrcmp`.
+
+<a id="pstrarray_sort"></a>
+
+## `pstrarray_sort`
+
+```c
+int pstrarray_sort(pstrarray_t *array, pstrcmp_fn *cmp);
+```
+
+Sorts the strings in `array` using `cmp`, or `pstrcmp` if it's `NULL`. Equal
+strings stay in the same order.
+
+```c
+pstrarray_sort(&names, pstrcasecmp);
+```
+
+**Errors**
+
+EINVAL, ENOMEM.
 
 <a id="pstrdump"></a>
 
@@ -615,8 +736,8 @@ int pstrcmps(const pstring_t *left, const char *right, size_t length);
 ```
 
 Compares `left` and `right` lexicographically, returning:
-- a positive number if `left` should appear before `right`.
-- a negative number if `left` should appear after `right`.
+- a negative number if `left` should appear before `right`.
+- a positive number if `left` should appear after `right`.
 - `0` if they are equal.
 
 <a id="pstrcpy"></a>
@@ -688,9 +809,22 @@ EINVAL.
 int pstrprefix(
     const pstring_t *str, const char *prefix, size_t length
 );
+int pstrprefixb(
+    const pstring_t *str, const char *prefix, size_t length
+);
+int pstrprefixp(const pstring_t *str, const pstring_t *prefix);
 ```
 
 Checks if `str` starts with a `prefix`.
+
+If `length` is `0`, `strlen` is used to calculate it. In the `pstrprefixb`
+variant, it means that `prefix` is empty, so it doesn't have to be
+null-terminated. The `pstrprefixp` variant takes a `pstring_t` instead.
+Every string starts with an empty one.
+
+**Errors**
+
+EINVAL.
 
 <a id="pstrsuffix"></a>
 
@@ -700,9 +834,22 @@ Checks if `str` starts with a `prefix`.
 int pstrsuffix(
     const pstring_t *str, const char *suffix, size_t length
 );
+int pstrsuffixb(
+    const pstring_t *str, const char *suffix, size_t length
+);
+int pstrsuffixp(const pstring_t *str, const pstring_t *suffix);
 ```
 
 Checks if `str` ends with a `suffix`.
+
+If `length` is `0`, `strlen` is used to calculate it. In the `pstrsuffixb`
+variant, it means that `suffix` is empty, so it doesn't have to be
+null-terminated. The `pstrsuffixp` variant takes a `pstring_t` instead.
+Every string ends with an empty one.
+
+**Errors**
+
+EINVAL.
 
 <a id="pstrenv"></a>
 

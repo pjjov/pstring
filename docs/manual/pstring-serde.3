@@ -64,6 +64,24 @@ Serialization of C values through callbacks. \- A pserde_fn describes the fields
 .fi
 .PP
 .nf
+\fBint pserde_save_buffer(
+    const char *format, pstring_t *out, pserde_fn fn, const void *value
+);
+int pserde_load_buffer(
+    const char *format, const pstring_t *in, pserde_fn fn, void *value
+);\fR
+.fi
+.PP
+.nf
+\fBint pserde_save_path(
+    const char *format, const char *path, pserde_fn fn, const void *value
+);
+int pserde_load_path(
+    const char *format, const char *path, pserde_fn fn, void *value
+);\fR
+.fi
+.PP
+.nf
 \fBint pserde_save_obj(pstrobj_t *out, pserde_fn fn, const void *value);
 int pserde_load_obj(const pstrobj_t *in, pserde_fn fn, void *value);\fR
 .fi
@@ -144,6 +162,13 @@ bool pserde_int64_range(
     pserde_t *s, const char *name, int64_t min, int64_t max, int64_t *value
 );
 bool pserde_size(pserde_t *s, const char *name, size_t *value);
+bool pserde_int8(pserde_t *s, const char *name, int8_t *value);
+bool pserde_int16(pserde_t *s, const char *name, int16_t *value);
+bool pserde_int32(pserde_t *s, const char *name, int32_t *value);
+bool pserde_uint8(pserde_t *s, const char *name, uint8_t *value);
+bool pserde_uint16(pserde_t *s, const char *name, uint16_t *value);
+bool pserde_uint32(pserde_t *s, const char *name, uint32_t *value);
+bool pserde_uint64(pserde_t *s, const char *name, uint64_t *value);
 bool pserde_float(pserde_t *s, const char *name, float *value);
 bool pserde_double(pserde_t *s, const char *name, double *value);\fR
 .fi
@@ -401,6 +426,31 @@ loaded.
 \fBErrors\fR
 .PP
 EINVAL (invalid values or unknown keys), ENOSYS, EOBJECT
+.SS pserde_save_buffer
+.PP
+Saves \fBvalue\fR in \fBformat\fR to the end of the string \fBout\fR, which is left
+unchanged on failure, or loads it from the document in \fBin\fR.
+.PP
+.RS 4
+.nf
+pserde_save_buffer("json", &str, config_fields, &cfg);
+pserde_load_buffer("json", &str, config_fields, &cfg);
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+the errors of \fBpserde_save\fR and \fBpserde_load\fR.
+.SS pserde_save_path
+.PP
+Saves \fBvalue\fR in \fBformat\fR to the file at \fBpath\fR, replacing it, or loads it
+from there. The file is only opened after \fBvalue\fR was saved in memory, so an
+invalid value doesn't change it.
+POSIX error codes.
+.PP
+\fBErrors\fR
+.PP
+the errors of \fBpserde_save\fR and \fBpserde_load\fR, ENOENT, other negated
 .SS pserde_save_obj
 .PP
 Saves \fBvalue\fR into the object \fBout\fR, replacing its value but not its
@@ -510,6 +560,8 @@ return true in other modes.
 .PP
 Scalars. Integers must fit the target type, and \fB_range\fR also checks
 bounds. A number is accepted for an integer only without a fraction.
+Formats store integers as \fBint64_t\fR, so larger values of \fBpserde_size\fR and
+\fBpserde_uint64\fR can't be saved (ERANGE) or loaded.
 .PP
 Like every field function, these name their key with \fBname\fR, and \fBNULL\fR
 stands for the value itself, which is what a value callback (a list

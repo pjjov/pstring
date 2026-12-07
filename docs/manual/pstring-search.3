@@ -30,6 +30,14 @@ size_t pstrrcspn(const pstring_t *str, const char *set);\fR
 .fi
 .PP
 .nf
+\fBchar *pstrrstr(const pstring_t *str, const pstring_t *sub);\fR
+.fi
+.PP
+.nf
+\fBsize_t pstrstrcount(const pstring_t *str, const pstring_t *sub);\fR
+.fi
+.PP
+.nf
 \fBint pstrtok(pstring_t *dst, const pstring_t *src, const char *set);\fR
 .fi
 .PP
@@ -85,13 +93,23 @@ Otherwise, the result can end in the middle of a UTF\-8 character.
 .PP
 Searches for \fBsub\fR inside \fBstr\fR, returning the address of the
 first character of the first match, or \fBNULL\fR if not found.
+.SS pstrrstr
+.PP
+Searches for \fBsub\fR inside \fBstr\fR from the end, returning the address of the
+first character of the last match, or \fBNULL\fR if not found. An empty \fBsub\fR
+is found at the end of \fBstr\fR.
+.SS pstrstrcount
+.PP
+Returns the number of times \fBsub\fR appears in \fBstr\fR, without overlapping:
+\fBaa\fR appears twice in \fBaaaaa\fR. An empty \fBsub\fR is never counted. To count
+characters instead, see \fBpstrcount\fR.
 .SS pstrtok
 .PP
 Tokenizes input string \fBsrc\fR into a sequence of tokens separated by
 a character inside \fBset\fR. If not found, \fBPSTRING_ENOENT\fR is returned.
 .PP
-Tokens and state are stored in \fBdst\fR. To initialize \fBdst\fR,
-call this function with \fBNULL\fR passed for \fBset\fR.
+Tokens and state are stored in \fBdst\fR. To initialize \fBdst\fR, call this
+function with \fBNULL\fR passed for \fBset\fR or set it to \fB{ 0 }\fR.
 .PP
 The next token is started at the first character not found in \fBset\fR and
 ends in the first character that is found in \fBset\fR, or the end of \fBsrc\fR.
@@ -104,16 +122,29 @@ can split UTF\-8 characters. Use \fBpstrsplit\fR for other separators.
 EINVAL, ENOENT.
 .SS pstrsplit
 .PP
-Tokenizes input string \fBsrc\fR into a sequence of tokens separated by
-a substring \fBsep\fR. If not found, \fBPSTRING_ENOENT\fR is returned.
+Splits input string \fBsrc\fR into a sequence of tokens separated by a
+substring \fBsep\fR. After the last one, \fBPSTRING_ENOENT\fR is returned and \fBdst\fR
+is left unchanged.
 .PP
-Tokens and state are stored in \fBdst\fR. To initialize \fBdst\fR,
-call this function with \fBNULL\fR passed for \fBsep\fR.
+Tokens and state are stored in \fBdst\fR. To initialize \fBdst\fR, call this
+function with \fBNULL\fR passed for \fBsep\fR or set it to \fB{ 0 }\fR.
+.PP
+.RS 4
+.nf
+pstring_t field = { 0 };
+while (pstrsplits(&field, &line, ",", 0) == PSTRING_OK)
+    pstrprintf("[%P]", &field); // ",a,,b," prints [][a][][b][]
+.fi
+.RE
+.PP
+Empty tokens are kept, so there is always one token more than there are
+separators, and an empty \fBsrc\fR contains a single empty token. Use \fBpstrtok\fR
+to skip them.
 .PP
 If \fBsep\fR comes right after the end of \fBdst\fR, it is skipped before searching
-for the next token. This behaviour can be suprising when using  different
+for the next token. This behaviour can be surprising when using different
 separators between function calls.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, ENOENT.
+EINVAL (also if \fBsep\fR is empty), ENOENT.

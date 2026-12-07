@@ -41,6 +41,14 @@ int pstrrpad(pstring_t *str, size_t width, char chr);\fR
 .fi
 .PP
 .nf
+\fBint pstrtruncwidth(pstring_t *str, size_t width, const char *suffix);\fR
+.fi
+.PP
+.nf
+\fBint pstrwordwrap(pstring_t *str, size_t width);\fR
+.fi
+.PP
+.nf
 \fBint pstrcode_width(uint32_t code);\fR
 .fi
 .PP
@@ -170,6 +178,41 @@ On error, \fBstr\fR is left unchanged.
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM.
+.SS pstrtruncwidth
+.PP
+Shortens \fBstr\fR to at most \fBwidth\fR columns without splitting a grapheme
+cluster. If anything was removed, \fBsuffix\fR is added to the end. It's included
+in the width, and left out if it doesn't fit. \fBsuffix\fR can be \fBNULL\fR.
+.PP
+.RS 4
+.nf
+pstrtruncwidth(&title, 10, "…"); // "Hello, wo…"
+.fi
+.RE
+.PP
+If \fBstr\fR is a slice, the memory it points to is only modified to add
+\fBsuffix\fR, and \fBENOMEM\fR is returned if there isn't enough of it. On error,
+\fBstr\fR is left unchanged.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM.
+.SS pstrwordwrap
+.PP
+Breaks the lines of \fBstr\fR that are wider than \fBwidth\fR columns, in place, by
+replacing the spaces and tabs between two words with a newline.
+.PP
+Newlines that are already present and the indentation of the first line of
+each paragraph are kept. Words are never split, so a word that is wider than
+\fBwidth\fR gets a line of its own and text written without spaces is not
+wrapped. Tabs are counted as one column.
+.PP
+The result is never longer than \fBstr\fR. If \fBstr\fR is a slice, the memory it
+points to is modified, so it can't be a string literal.
+.PP
+\fBErrors\fR
+.PP
+EINVAL (also if \fBwidth\fR is zero).
 .SS pstrcode_width
 .PP
 Returns the number of columns the codepoint \fBcode\fR takes up in a terminal:

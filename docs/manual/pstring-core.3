@@ -132,6 +132,39 @@ Core functions for interacting with pstrings \- The pstring_t structure describe
 .fi
 .PP
 .nf
+\fBint pstrarray_reserve(pstrarray_t *array, size_t count);\fR
+.fi
+.PP
+.nf
+\fBint pstrarray_push(pstrarray_t *array, const pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBint pstrarray_add(pstrarray_t *array, const pstring_t *str);
+int pstrarray_adds(pstrarray_t *array, const char *str, size_t length);\fR
+.fi
+.PP
+.nf
+\fBint pstrarray_split(
+    pstrarray_t *array, const pstring_t *src, const pstring_t *sep
+);\fR
+.fi
+.PP
+.nf
+\fBpstring_t *pstrarray_find(
+    const pstrarray_t *array, const pstring_t *str
+);\fR
+.fi
+.PP
+.nf
+\fBtypedef int(pstrcmp_fn)(const pstring_t *left, const pstring_t *right);\fR
+.fi
+.PP
+.nf
+\fBint pstrarray_sort(pstrarray_t *array, pstrcmp_fn *cmp);\fR
+.fi
+.PP
+.nf
 \fBint pstrdump(const pstring_t *str, char *buffer, size_t size);\fR
 .fi
 .PP
@@ -242,13 +275,21 @@ PSTR_INLINE int pstrrshift(pstring_t *str, size_t count);\fR
 .nf
 \fBint pstrprefix(
     const pstring_t *str, const char *prefix, size_t length
-);\fR
+);
+int pstrprefixb(
+    const pstring_t *str, const char *prefix, size_t length
+);
+int pstrprefixp(const pstring_t *str, const pstring_t *prefix);\fR
 .fi
 .PP
 .nf
 \fBint pstrsuffix(
     const pstring_t *str, const char *suffix, size_t length
-);\fR
+);
+int pstrsuffixb(
+    const pstring_t *str, const char *suffix, size_t length
+);
+int pstrsuffixp(const pstring_t *str, const pstring_t *suffix);\fR
 .fi
 .PP
 .nf
@@ -378,7 +419,71 @@ EINVAL, ENOMEM.
 Frees all resources used by \fBstr\fR, if it is owned.
 .SS pstrarray_free
 .PP
-Frees all strings in array \fBa\fR, if they are owned.
+Frees all strings in \fBarray\fR, if they are owned, and the array itself.
+.SS pstrarray_reserve
+.PP
+Makes room for \fBcount\fR more strings in \fBarray\fR.
+.PP
+An array initialized with \fB{ 0 }\fR is allocated when needed, using its
+\fBallocator\fR or the standard one if it's \fBNULL\fR. If \fBitems\fR points to a
+buffer provided by the user, with no \fBallocator\fR, the array can't grow and
+\fBERANGE\fR is returned if it's too small.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, ERANGE.
+.SS pstrarray_push
+.PP
+Adds \fBstr\fR to the end of \fBarray\fR without copying its contents. The array
+becomes the owner of an owned string, which shouldn't be used or freed
+afterwards. A slice is added as a slice. On error, nothing changes.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, ERANGE.
+.SS pstrarray_add
+.PP
+Adds an owned copy of \fBstr\fR to the end of \fBarray\fR.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, ERANGE.
+.SS pstrarray_split
+.PP
+Adds the parts of \fBsrc\fR separated by \fBsep\fR to the end of \fBarray\fR. They are
+slices of \fBsrc\fR, which has to outlive them. Empty parts are included, like
+in \fBpstrsplit\fR. On error, nothing is added.
+.PP
+.RS 4
+.nf
+pstrarray_t fields = { 0 };
+pstrarray_split(&fields, &line, PSTR(","));
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL (also if \fBsep\fR is empty), ENOMEM, ERANGE.
+.SS pstrarray_find
+.PP
+Returns the first string in \fBarray\fR that is equal to \fBstr\fR, or \fBNULL\fR.
+.SS pstrcmp_fn
+.PP
+Compares two strings, like \fBpstrcmp\fR.
+.SS pstrarray_sort
+.PP
+Sorts the strings in \fBarray\fR using \fBcmp\fR, or \fBpstrcmp\fR if it's \fBNULL\fR. Equal
+strings stay in the same order.
+.PP
+.RS 4
+.nf
+pstrarray_sort(&names, pstrcasecmp);
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM.
 .SS pstrdump
 .PP
 Copies the contents of \fBstr\fR to \fBbuffer\fR as a null\-terminated string.
@@ -501,9 +606,9 @@ If \fBlength\fR is zero, \fBright\fR is treated as a null\-terminated string.
 .PP
 Compares \fBleft\fR and \fBright\fR lexicographically, returning:
 .IP \(bu 2
-a positive number if \fBleft\fR should appear before \fBright\fR.
+a negative number if \fBleft\fR should appear before \fBright\fR.
 .IP \(bu 2
-a negative number if \fBleft\fR should appear after \fBright\fR.
+a positive number if \fBleft\fR should appear after \fBright\fR.
 .IP \(bu 2
 \fB0\fR if they are equal.
 .SS pstrcpy
@@ -540,9 +645,27 @@ EINVAL.
 .SS pstrprefix
 .PP
 Checks if \fBstr\fR starts with a \fBprefix\fR.
+.PP
+If \fBlength\fR is \fB0\fR, \fBstrlen\fR is used to calculate it. In the \fBpstrprefixb\fR
+variant, it means that \fBprefix\fR is empty, so it doesn't have to be
+null\-terminated. The \fBpstrprefixp\fR variant takes a \fBpstring_t\fR instead.
+Every string starts with an empty one.
+.PP
+\fBErrors\fR
+.PP
+EINVAL.
 .SS pstrsuffix
 .PP
 Checks if \fBstr\fR ends with a \fBsuffix\fR.
+.PP
+If \fBlength\fR is \fB0\fR, \fBstrlen\fR is used to calculate it. In the \fBpstrsuffixb\fR
+variant, it means that \fBsuffix\fR is empty, so it doesn't have to be
+null\-terminated. The \fBpstrsuffixp\fR variant takes a \fBpstring_t\fR instead.
+Every string ends with an empty one.
+.PP
+\fBErrors\fR
+.PP
+EINVAL.
 .SS pstrenv
 .PP
 Gets the value of the environment variable \fBname\fR and slices it as \fBout\fR.
