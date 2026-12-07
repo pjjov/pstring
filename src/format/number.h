@@ -13,12 +13,9 @@
    whatever the locale. */
 
 #include <pstring/core.h>
+#include <pstring/format.h>
 #include <pstring/object.h>
 
-#include <allocator.h>
-#include <allocator_std.h>
-
-#include <errno.h>
 #include <locale.h>
 #include <math.h>
 #include <stdio.h>
@@ -77,38 +74,19 @@ static inline int pstr__parse_number(
     pstrobj_t *out, const char *text, size_t len
 ) {
     int kind = pstr__number_kind(text, len);
-    char small[64];
-    char *buf = small;
-    int rc;
+    const char *chr = text;
+    int64_t integer;
+    double value;
 
     if (kind == 0)
         return PSTRING_EINVAL;
 
-    if (len >= sizeof(small) && !(buf = allocate(&standard_allocator, len + 1)))
-        return PSTRING_ENOMEM;
+    if (kind == 1 && !pstr__read_int64(&integer, &chr, text + len, 10))
+        return pstrobj_set_int64(out, integer);
 
-    memcpy(buf, text, len);
-    buf[len] = '\0';
-
-    errno = 0;
-    long long integer = kind == 1 ? strtoll(buf, NULL, 10) : 0;
-
-    if (kind == 1 && errno != ERANGE) {
-        rc = pstrobj_set_int64(out, (int64_t)integer);
-    } else {
-        char point = pstr__decimal_point();
-        char *dot = strchr(buf, '.');
-
-        if (dot)
-            *dot = point;
-
-        rc = pstrobj_set_double(out, strtod(buf, NULL));
-    }
-
-    if (buf != small)
-        deallocate(&standard_allocator, buf, len + 1);
-
-    return rc;
+    chr = text;
+    int rc = pstr__read_double(&value, &chr, text + len);
+    return rc && rc != PSTRING_ERANGE ? rc : pstrobj_set_double(out, value);
 }
 
 /* Writes the shortest text that reads back as `value`, always with a

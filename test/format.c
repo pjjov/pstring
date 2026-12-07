@@ -1,0 +1,193 @@
+/*  pstring - fully-featured string library for C
+
+    SPDX-FileCopyrightText: 2026 Предраг Јовановић
+    SPDX-License-Identifier: Apache-2.0
+*/
+
+#include <cpolyfill/assert.h>
+#include <cpolyfill/test.h>
+
+#include <locale.h>
+#include <math.h>
+#include <string.h>
+
+#include <pstring/pstring.h>
+
+int test_format_int64(int seed, int rep) {
+    static const struct {
+        const char *text;
+        int base;
+        int result;
+        int64_t value;
+    } cases[] = {
+        { "0", 10, 0, 0 },
+        { "42", 10, 0, 42 },
+        { "+42", 10, 0, 42 },
+        { "-42", 10, 0, -42 },
+        { "007", 10, 0, 7 },
+        { "9223372036854775807", 10, 0, INT64_MAX },
+        { "-9223372036854775808", 10, 0, INT64_MIN },
+        { "9223372036854775808", 10, PSTRING_ERANGE, INT64_MAX },
+        { "-9223372036854775809", 10, PSTRING_ERANGE, INT64_MIN },
+        { "99999999999999999999999", 10, PSTRING_ERANGE, INT64_MAX },
+        { "ff", 16, 0, 255 },
+        { "0xFF", 16, 0, 255 },
+        { "0xFF", 0, 0, 255 },
+        { "-0x10", 0, 0, -16 },
+        { "0b101", 0, 0, 5 },
+        { "0b101", 2, 0, 5 },
+        { "0b1", 16, 0, 0xB1 },
+        { "017", 0, 0, 15 },
+        { "0", 0, 0, 0 },
+        { "Zz", 36, 0, 35 * 36 + 35 },
+        { "", 10, PSTRING_EINVAL, -1 },
+        { "-", 10, PSTRING_EINVAL, -1 },
+        { "+-1", 10, PSTRING_EINVAL, -1 },
+        { " 1", 10, PSTRING_EINVAL, -1 },
+        { "1 ", 10, PSTRING_EINVAL, -1 },
+        { "0x", 0, PSTRING_EINVAL, -1 },
+        { "0xg", 16, PSTRING_EINVAL, -1 },
+        { "08", 0, PSTRING_EINVAL, -1 },
+        { "12a", 10, PSTRING_EINVAL, -1 },
+        { "1", 1, PSTRING_EINVAL, -1 },
+        { "1", 37, PSTRING_EINVAL, -1 },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        pstring_t str;
+        int64_t value = -1;
+        PF_ASSERT_ALWAYS_EQ(pstrwrap(&str, (char *)cases[i].text, 0, 0), 0);
+        PF_ASSERT_ALWAYS_EQ(
+            pstrtoint64(&value, &str, NULL, cases[i].base), cases[i].result
+        );
+        PF_ASSERT_ALWAYS(value == cases[i].value);
+    }
+
+    /* text after the number, also outside of the slice */
+    pstring_t slice;
+    size_t length = 99;
+    int64_t value;
+    PF_ASSERT_ALWAYS_EQ(pstrslice(&slice, PSTR("a12345"), 1, 3), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrtoint64(&value, &slice, NULL, 10), 0);
+    PF_ASSERT_ALWAYS(value == 12);
+    PF_ASSERT_ALWAYS_EQ(pstrtoint64(&value, PSTR("-7px"), &length, 10), 0);
+    PF_ASSERT_ALWAYS(value == -7 && length == 2);
+    PF_ASSERT_ALWAYS_EQ(pstrtoint64(&value, PSTR("0xyz"), &length, 0), 0);
+    PF_ASSERT_ALWAYS(value == 0 && length == 1);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrtoint64(&value, PSTR("px"), &length, 10), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(value == 0 && length == 1);
+
+    return 0;
+}
+
+int test_format_uint64(int seed, int rep) {
+    uint64_t value = 1;
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrtouint64(&value, PSTR("18446744073709551615"), NULL, 10), 0
+    );
+    PF_ASSERT_ALWAYS(value == UINT64_MAX);
+
+    value = 1;
+    PF_ASSERT_ALWAYS_EQ(
+        pstrtouint64(&value, PSTR("18446744073709551616"), NULL, 10),
+        PSTRING_ERANGE
+    );
+    PF_ASSERT_ALWAYS(value == UINT64_MAX);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrtouint64(&value, PSTR("-1"), NULL, 10), PSTRING_ERANGE
+    );
+    PF_ASSERT_ALWAYS(value == 0);
+    PF_ASSERT_ALWAYS_EQ(pstrtouint64(&value, PSTR("-0"), NULL, 10), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrtouint64(&value, PSTR("+8"), NULL, 10), 0);
+    PF_ASSERT_ALWAYS(value == 8);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrtouint64(&value, PSTR("-"), NULL, 10), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(value == 8);
+
+    return 0;
+}
+
+static void check_doubles(void) {
+    static const struct {
+        const char *text;
+        int result;
+        double value;
+    } cases[] = {
+        { "0", 0, 0.0 },
+        { "1.5", 0, 1.5 },
+        { "-1.25e2", 0, -125.0 },
+        { "+.5", 0, 0.5 },
+        { "5.", 0, 5.0 },
+        { "1E+3", 0, 1000.0 },
+        { "0.1", 0, 0.1 },
+        { "1.7976931348623157e308", 0, 1.7976931348623157e308 },
+        { "5e-324", 0, 5e-324 },
+        { "1e-999", 0, 0.0 },
+        { "1e999", PSTRING_ERANGE, INFINITY },
+        { "-1e999", PSTRING_ERANGE, -INFINITY },
+        { "-Infinity", 0, -INFINITY },
+        { "inf", 0, INFINITY },
+        { "", PSTRING_EINVAL, 7.0 },
+        { ".", PSTRING_EINVAL, 7.0 },
+        { "-", PSTRING_EINVAL, 7.0 },
+        { "e5", PSTRING_EINVAL, 7.0 },
+        { "1e", PSTRING_EINVAL, 7.0 },
+        { "1,5", PSTRING_EINVAL, 7.0 },
+        { "0x10", PSTRING_EINVAL, 7.0 },
+        { " 1", PSTRING_EINVAL, 7.0 },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        pstring_t str;
+        double value = 7.0;
+        PF_ASSERT_ALWAYS_EQ(pstrwrap(&str, (char *)cases[i].text, 0, 0), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrtodouble(&value, &str, NULL), cases[i].result);
+        PF_ASSERT_ALWAYS(value == cases[i].value);
+    }
+}
+
+int test_format_double(int seed, int rep) {
+    double value = 0;
+    size_t length;
+
+    check_doubles();
+
+    PF_ASSERT_ALWAYS_EQ(pstrtodouble(&value, PSTR("NaN"), NULL), 0);
+    PF_ASSERT_ALWAYS(isnan(value));
+    PF_ASSERT_ALWAYS_EQ(pstrtodouble(&value, PSTR("2.5em"), &length), 0);
+    PF_ASSERT_ALWAYS(value == 2.5 && length == 3);
+
+    /* longer than the buffer on the stack */
+    pstring_t str = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&str, "1.", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrinsertc(&str, 2, 500, '0'), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&str, "e1", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrtodouble(&value, &str, NULL), 0);
+    PF_ASSERT_ALWAYS(value == 10.0);
+    pstrfree(&str);
+
+    /* locales with a decimal comma, if one is installed */
+    static const char *const locales[] = {
+        "de_DE.UTF-8",
+        "sr_RS.UTF-8",
+        "fr_FR.UTF-8",
+    };
+    for (size_t i = 0; i < sizeof(locales) / sizeof(locales[0]); i++)
+        if (setlocale(LC_NUMERIC, locales[i]))
+            check_doubles();
+    setlocale(LC_NUMERIC, "C");
+
+    return 0;
+}
+
+const pf_test_t suite_format[] = {
+    { test_format_int64, "/pstring/format/int64" },
+    { test_format_uint64, "/pstring/format/uint64" },
+    { test_format_double, "/pstring/format/double" },
+    { 0 },
+};

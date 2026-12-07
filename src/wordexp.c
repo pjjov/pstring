@@ -1047,14 +1047,20 @@ static int arith_get(long long *out, const pstring_t *name, void *user) {
     if (rc)
         return rc;
 
-    char buf[64];
-    const char *cstr = pstrterms(&value, buf, sizeof(buf));
-    if (!cstr)
-        return PSTRING_ENOMEM;
+    pstrstrip(&value, NULL);
+    if (pstrlen(&value) == 0) {
+        *out = 0;
+        return PSTRING_OK;
+    }
 
-    char *stop;
-    *out = strtoll(cstr, &stop, 0);
-    return *stop == '\0' ? PSTRING_OK : PSTREXPAND_BADVAL;
+    int64_t number;
+    const char *chr = pstrbuf(&value);
+    rc = pstr__read_int64(&number, &chr, pstrend(&value), 0);
+    if ((rc && rc != PSTRING_ERANGE) || chr != pstrend(&value))
+        return PSTREXPAND_BADVAL;
+
+    *out = number;
+    return PSTRING_OK;
 }
 
 static int default_expand_arithmetic(pstring_t *out, pstring_t *expr) {

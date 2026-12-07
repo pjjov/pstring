@@ -221,6 +221,17 @@ int test_eval_errors(int seed, int rep) {
     return 0;
 }
 
+int test_eval_slice(int seed, int rep) {
+    long long out = 0;
+    pstring_t slice;
+
+    /* digits after the end of the slice are not a part of it */
+    PF_ASSERT_ALWAYS_EQ(pstrslice(&slice, PSTR("1+2345"), 0, 3), 0);
+    PF_ASSERT_ALWAYS_EQ(pstreval(&out, &slice, NULL, NULL, NULL), 0);
+    PF_ASSERT_ALWAYS(out == 3);
+    return 0;
+}
+
 const pf_test_t suite_eval[] = {
     { test_eval_literals, "/pstring/eval/literals" },
     { test_eval_arithmetic, "/pstring/eval/arithmetic" },
@@ -233,5 +244,6 @@ const pf_test_t suite_eval[] = {
     { test_eval_incdec, "/pstring/eval/incdec" },
     { test_eval_no_callbacks, "/pstring/eval/no_callbacks" },
     { test_eval_errors, "/pstring/eval/errors" },
+    { test_eval_slice, "/pstring/eval/slice" },
     { 0 },
 };

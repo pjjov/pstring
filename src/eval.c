@@ -7,6 +7,7 @@
 
 #include <pstring/core.h>
 #include <pstring/eval.h>
+#include <pstring/format.h>
 
 #include <cpolyfill/ctype.h>
 
@@ -148,10 +149,9 @@ static long long eval_primary(struct eval_state *e) {
     }
 
     if (e->p < e->end && (pf_isdigit((unsigned char)*e->p))) {
-        char *stop;
-        long long v = strtoll(e->p, &stop, 0);
-        e->p = stop;
-        return v;
+        uint64_t v = 0;
+        pstr__read_uint64(&v, &e->p, e->end, 0);
+        return v > LLONG_MAX ? LLONG_MAX : (long long)v;
     }
 
     if (e->p < e->end && is_ident_start(*e->p)) {

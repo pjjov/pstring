@@ -35,6 +35,7 @@ src = encoding_src + format_src + files(
     'glob.c',
     'global.c',
     'io.c',
+    'number.c',
     'object.c',
     'pattern.c',
     'search.c',

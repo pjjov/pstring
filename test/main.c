@@ -14,6 +14,7 @@ extern const pf_test_t suite_encoding[];
 extern const pf_test_t suite_casing[];
 extern const pf_test_t suite_io[];
 extern const pf_test_t suite_eval[];
+extern const pf_test_t suite_format[];
 extern const pf_test_t suite_glob[];
 extern const pf_test_t suite_object[];
 extern const pf_test_t suite_pattern[];
@@ -29,6 +30,7 @@ int main(int argc, char *argv[]) {
         { "encoding", 1, suite_encoding },
         { "io", 1, suite_io },
         { "eval", 1, suite_eval },
+        { "format", 1, suite_format },
         { "glob", 1, suite_glob },
         { "object", 1, suite_object },
         { "wordexp", 1, suite_wordexp },

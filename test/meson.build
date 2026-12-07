@@ -36,6 +36,7 @@ endif
 test_src = files(
     'encoding.c',
     'eval.c',
+    'format.c',
     'glob.c',
     'io.c',
     'main.c',
