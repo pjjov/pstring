@@ -119,9 +119,15 @@ PSTR_API int pstrglob(
 
         "file.{c,h}"     -> ["file.c", "file.h"]
         "a{b,c{d,e}}f"   -> ["abf", "acdf", "acef"]
-        "img{01..03}.png"  (numeric ranges are not supported)
+        "img{01..03}.png"  -> ["img01.png", "img02.png", "img03.png"]
+        "{c..a}"           -> ["c", "b", "a"]
+        "{0..10..5}"       -> ["0", "5", "10"]
 
-    A `{...}` group is only expanded if it contains at least one
+    A range consists of two integers or two ASCII letters, optionally
+    followed by a step. If one of the integers starts with a zero, all of
+    them are padded to the same width.
+
+    A `{...}` group is only expanded if it is a range or contains at least one
     top-level comma; otherwise its braces are left as literal characters
     (matching the shell convention that `{lonely}` is not a valid brace
     expression). `\\{`, `\\}` and `\\,` are literal characters rather
@@ -129,7 +135,11 @@ PSTR_API int pstrglob(
     (adjacent or nested) all expand, and the results are the cross
     product of every group's alternatives.
 
-    Errors: EINVAL, ENOMEM.
+    The number of results grows exponentially with the number of groups, so
+    patterns shouldn't come from an untrusted source.
+
+    Errors: EINVAL, ENOMEM, ERANGE (a range with more than 65536 items, or more
+    than 256 groups).
 */
 PSTR_API int pstrbrace(
     pstrarray_t *dst, const pstring_t *pattern, allocator_t *alloc

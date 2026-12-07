@@ -6,6 +6,7 @@
 */
 
 #include <pstring/core.h>
+#include <pstring/format.h>
 #include <pstring/glob.h>
 #include <pstring/transform.h>
 #include <pstring/unicode.h>
@@ -704,17 +705,130 @@ static int brace_split(
     return PSTR_ARRAY_PUSH(segs, &span, 1) ? PSTRTHROW_ENOMEM : PSTRING_OK;
 }
 
-/** The recursive core of `pstrbrace`: expands every brace group found
-    in [start,end), appending each resulting combination (as an owned,
-    `alloc`-allocated string) to `out`.
+#define MAX_RANGE 65536
+#define MAX_BRACE_DEPTH 256
+#define MAX_NUMBER_WIDTH 32
 
-    Scans left to right for the first unescaped `{`. If none is found,
-    the whole range is literal. Otherwise, it looks for that `{`'s
-    matching `}`: if there isn't one, or the pair has no top-level
-    comma (so it isn't a valid brace expression), the `{` itself is
-    literal and the scan simply continues right after it -- which is
-    what lets an invalid outer pair like in `"{a{b,c}}"` still fall
-    through to expanding the valid inner `{b,c}` pair, matching the
+/** The contents of a range such as `{01..10..3}`. */
+typedef struct {
+    int64_t first;
+    int64_t last;
+    uint64_t step;
+    int width; /* including the sign */
+    bool zeros;
+    bool letters;
+} brace_range_t;
+
+static bool range_number(
+    const char **p, const char *end, int64_t *value, brace_range_t *range
+) {
+    const char *start = *p;
+    if (pstr__read_int64(value, p, end, 10) || *p - start > MAX_NUMBER_WIDTH)
+        return false;
+
+    const char *digits = start + (*start == '-' || *start == '+');
+    if (*digits == '0' && *p - digits > 1)
+        range->zeros = true;
+    if (*p - start > range->width)
+        range->width = (int)(*p - start);
+    return true;
+}
+
+static bool range_dots(const char **p, const char *end) {
+    if (end - *p < 3 || (*p)[0] != '.' || (*p)[1] != '.')
+        return false;
+    *p += 2;
+    return true;
+}
+
+/** Reads the range in [p,end), the text between two braces. Anything that's
+    not entirely a range is not one, and its braces are literal. */
+static bool brace_read_range(
+    brace_range_t *range, const char *p, const char *end
+) {
+    *range = (brace_range_t) { .step = 1 };
+
+    if (end - p >= 4 && pf_isalpha((unsigned char)p[0]) && p[1] == '.'
+        && p[2] == '.' && pf_isalpha((unsigned char)p[3])) {
+        range->letters = true;
+        range->first = p[0];
+        range->last = p[3];
+        p += 4;
+    } else if (
+        !range_number(&p, end, &range->first, range) || !range_dots(&p, end)
+        || !range_number(&p, end, &range->last, range)
+    ) {
+        return false;
+    }
+
+    if (p < end) {
+        int64_t step;
+        if (!range_dots(&p, end) || pstr__read_int64(&step, &p, end, 10)
+            || p != end)
+            return false;
+
+        /* only the order of both ends decides the direction */
+        range->step = step < 0 ? 0 - (uint64_t)step : (uint64_t)step;
+        if (range->step == 0)
+            range->step = 1;
+    }
+
+    return true;
+}
+
+static int brace_push(pstrglob_words_t *out, pstring_t *item, int rc) {
+    if (!rc && PSTR_ARRAY_PUSH(out, item, 1))
+        rc = PSTRTHROW_ENOMEM;
+    if (rc)
+        pstrfree(item);
+    return rc;
+}
+
+static int brace_expand_numbers(
+    const brace_range_t *range, pstrglob_words_t *out
+) {
+    bool down = range->last < range->first;
+    uint64_t first = (uint64_t)range->first;
+    uint64_t last = (uint64_t)range->last;
+    uint64_t count = (down ? first - last : last - first) / range->step;
+
+    if (count >= MAX_RANGE)
+        return PSTRTHROW(PSTRING_ERANGE, "brace range is too large");
+
+    int rc = PSTRING_OK;
+    for (uint64_t i = 0; !rc && i <= count; i++) {
+        uint64_t offset = i * range->step;
+        long long value = (int64_t)(down ? first - offset : first + offset);
+        char text[MAX_NUMBER_WIDTH + 1];
+
+        if (range->letters)
+            snprintf(text, sizeof(text), "%c", (int)value);
+        else
+            snprintf(
+                text,
+                sizeof(text),
+                "%0*lld",
+                range->zeros ? range->width : 1,
+                value
+            );
+
+        pstring_t item = { 0 };
+        rc = brace_push(out, &item, pstrcats(&item, text, 0));
+    }
+
+    return rc;
+}
+
+/** The recursive core of `pstrbrace`: expands every brace group found
+    in [start,end), appending each resulting combination (as an owned
+    string) to `out`.
+
+    Scans left to right for the first unescaped `{` that starts a valid
+    group: it has a matching `}` and either a top-level comma or a range
+    between them. If none is found, the whole range is literal. Any other
+    `{` is literal too, and the scan simply continues right after it --
+    which is what lets an invalid outer pair like in `"{a{b,c}}"` still
+    fall through to expanding the valid inner `{b,c}` pair, matching the
     common shell behavior for that case. When a valid pair is found,
     its top-level comma-separated segments are each expanded
     recursively (a segment may itself contain further groups), the
@@ -727,110 +841,72 @@ static int brace_expand_range(
     const char *start,
     const char *end,
     allocator_t *alloc,
-    pstrglob_words_t *out
+    pstrglob_words_t *out,
+    int depth
 ) {
+    const char *close = NULL;
     const char *p = start;
-    while (p < end) {
-        if (*p == '\\' && p + 1 < end) {
-            p += 2;
-            continue;
-        }
-        if (*p == '{')
-            break;
-        p++;
-    }
-
-    if (p == end) {
-        pstring_t item = { 0 };
-        int rc = brace_copy_literal(&item, start, end);
-        if (!rc)
-            rc = PSTR_ARRAY_PUSH(out, &item, 1) ? PSTRTHROW_ENOMEM : PSTRING_OK;
-        if (rc)
-            pstrfree(&item);
-        return rc;
-    }
-
+    brace_range_t range;
     int hasComma = 0;
-    const char *close = brace_find_close(p + 1, end, &hasComma);
 
-    if (!close || !hasComma) {
-        pstrglob_words_t tail;
-        PSTR_ARRAY_WITH_ALLOCATOR(&tail, alloc);
+    if (depth > MAX_BRACE_DEPTH)
+        return PSTRTHROW(PSTRING_ERANGE, "too many brace groups");
 
-        int rc = brace_expand_range(p + 1, end, alloc, &tail);
-        if (rc) {
-            free_words(&tail);
-            return rc;
+    for (; p < end; p++) {
+        if (*p == '\\' && p + 1 < end) {
+            p++;
+        } else if (*p == '{') {
+            close = brace_find_close(p + 1, end, &hasComma);
+            if (close && (hasComma || brace_read_range(&range, p + 1, close)))
+                break;
+            close = NULL;
+        }
+    }
+
+    if (!close) {
+        pstring_t item = { 0 };
+        return brace_push(out, &item, brace_copy_literal(&item, start, end));
+    }
+
+    pstrglob_words_t alternatives, suffixes;
+    PSTR_ARRAY_WITH_ALLOCATOR(&alternatives, alloc);
+    PSTR_ARRAY_WITH_ALLOCATOR(&suffixes, alloc);
+    int rc;
+
+    if (hasComma) {
+        brace_spans_t segs;
+        PSTR_ARRAY_WITH_ALLOCATOR(&segs, alloc);
+        rc = brace_split(p + 1, close, &segs);
+
+        for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&segs); i++) {
+            brace_span_t *seg = PSTR_ARRAY_SLOT(&segs, i);
+            rc = brace_expand_range(
+                seg->start, seg->end, alloc, &alternatives, depth + 1
+            );
         }
 
-        for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&tail); i++) {
+        PSTR_ARRAY_FREE(&segs); /* brace_span_t elements aren't owned */
+    } else {
+        rc = brace_expand_numbers(&range, &alternatives);
+    }
+
+    if (!rc)
+        rc = brace_expand_range(close + 1, end, alloc, &suffixes, depth + 1);
+
+    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&alternatives); i++) {
+        for (size_t k = 0; !rc && k < PSTR_ARRAY_LEN(&suffixes); k++) {
             pstring_t item = { 0 };
             rc = brace_copy_literal(&item, start, p);
             if (!rc)
-                rc = pstrcatc(&item, '{');
+                rc = pstrcat(&item, PSTR_ARRAY_SLOT(&alternatives, i));
             if (!rc)
-                rc = pstrcat(&item, PSTR_ARRAY_SLOT(&tail, i));
-            if (!rc)
-                rc = PSTR_ARRAY_PUSH(out, &item, 1) ? PSTRTHROW_ENOMEM
-                                                    : PSTRING_OK;
-            if (rc)
-                pstrfree(&item);
+                rc = pstrcat(&item, PSTR_ARRAY_SLOT(&suffixes, k));
+            rc = brace_push(out, &item, rc);
         }
-
-        free_words(&tail);
-        return rc;
     }
 
-    brace_spans_t segs;
-    PSTR_ARRAY_WITH_ALLOCATOR(&segs, alloc);
-    int rc = brace_split(p + 1, close, &segs);
-    if (rc) {
-        PSTR_ARRAY_FREE(&segs);
-        return rc;
-    }
-
-    pstrglob_words_t suffixes;
-    PSTR_ARRAY_WITH_ALLOCATOR(&suffixes, alloc);
-    rc = brace_expand_range(close + 1, end, alloc, &suffixes);
-    if (rc) {
-        PSTR_ARRAY_FREE(&segs);
-        free_words(&suffixes);
-        return rc;
-    }
-
-    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&segs); i++) {
-        brace_span_t *seg = PSTR_ARRAY_SLOT(&segs, i);
-
-        pstrglob_words_t segAlts;
-        PSTR_ARRAY_WITH_ALLOCATOR(&segAlts, alloc);
-        rc = brace_expand_range(seg->start, seg->end, alloc, &segAlts);
-        if (rc) {
-            free_words(&segAlts);
-            break;
-        }
-
-        for (size_t j = 0; !rc && j < PSTR_ARRAY_LEN(&segAlts); j++) {
-            for (size_t k = 0; !rc && k < PSTR_ARRAY_LEN(&suffixes); k++) {
-                pstring_t item = { 0 };
-                rc = brace_copy_literal(&item, start, p);
-                if (!rc)
-                    rc = pstrcat(&item, PSTR_ARRAY_SLOT(&segAlts, j));
-                if (!rc)
-                    rc = pstrcat(&item, PSTR_ARRAY_SLOT(&suffixes, k));
-                if (!rc)
-                    rc = PSTR_ARRAY_PUSH(out, &item, 1) ? PSTRTHROW_ENOMEM
-                                                        : PSTRING_OK;
-                if (rc)
-                    pstrfree(&item);
-            }
-        }
-
-        free_words(&segAlts);
-    }
-
+    free_words(&alternatives);
     free_words(&suffixes);
-    PSTR_ARRAY_FREE(&segs); /* brace_span_t elements aren't owned */
-
     return rc;
 }
 
@@ -845,7 +921,7 @@ int pstrbrace(pstrarray_t *dst, const pstring_t *pattern, allocator_t *alloc) {
     PSTR_ARRAY_WITH_ALLOCATOR(&words, alloc);
 
     int rc = brace_expand_range(
-        pstrbuf(pattern), pstrend(pattern), alloc, &words
+        pstrbuf(pattern), pstrend(pattern), alloc, &words, 0
     );
 
     if (rc) {

@@ -420,6 +420,78 @@ int test_brace_multiple_groups(int seed, int rep) {
     return 0;
 }
 
+int test_brace_range(int seed, int rep) {
+    static const char *const cases[][2] = {
+        { "{1..3}", "1 2 3" },
+        { "{3..1}", "3 2 1" },
+        { "a{1..2}b{x,y}", "a1bx a1by a2bx a2by" },
+        { "{08..11}", "08 09 10 11" },
+        { "{1..010..4}", "001 005 009" },
+        { "{-1..1}", "-1 0 1" },
+        { "{-01..1}", "-01 000 001" },
+        { "{0..10..5}", "0 5 10" },
+        { "{10..0..-5}", "10 5 0" },
+        { "{1..2..0}", "1 2" },
+        { "{5..5}", "5" },
+        { "{a..e..2}", "a c e" },
+        { "{c..a}", "c b a" },
+        { "{{1..2},x}", "1 2 x" },
+        { "{9223372036854775806..9223372036854775807}",
+          "9223372036854775806 9223372036854775807" },
+        /* not ranges */
+        { "{1..}", "{1..}" },
+        { "{..2}", "{..2}" },
+        { "{1...2}", "{1...2}" },
+        { "{1..a}", "{1..a}" },
+        { "{1..2..}", "{1..2..}" },
+        { "{1..2..x}", "{1..2..x}" },
+        { "{aa..bb}", "{aa..bb}" },
+        { "\\{1..2}", "{1..2}" },
+        { "{1.2}", "{1.2}" },
+    };
+    pstring_t joined = { 0 };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        pstrarray_t out = { 0 };
+        pstring_t pattern = wrap(cases[i][0]);
+
+        pstrclear(&joined);
+        PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &pattern, NULL), 0);
+        PF_ASSERT_ALWAYS_EQ(
+            pstrjoinsep(&joined, out.items, out.length, PSTR(" ")), 0
+        );
+        PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&joined), cases[i][1]);
+        pstrarray_free(&out);
+    }
+
+    pstrarray_t out = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, PSTR("{1..65536}"), NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 65536);
+    pstrarray_free(&out);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrbrace(&out, PSTR("{1..65537}"), NULL), PSTRING_ERANGE
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrbrace(
+            &out, PSTR("{-9223372036854775808..9223372036854775807}"), NULL
+        ),
+        PSTRING_ERANGE
+    );
+
+    /* deep nesting doesn't overflow the stack */
+    pstrclear(&joined);
+    PF_ASSERT_ALWAYS_EQ(pstrrepeat(&joined, PSTR("{"), 5000), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &joined, NULL), 0);
+    PF_ASSERT_ALWAYS(out.length == 1 && pstrequal(&out.items[0], &joined));
+    pstrarray_free(&out);
+    pstrclear(&joined);
+    PF_ASSERT_ALWAYS_EQ(pstrrepeat(&joined, PSTR("{1..1}"), 5000), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrbrace(&out, &joined, NULL), PSTRING_ERANGE);
+
+    pstrfree(&joined);
+    return 0;
+}
+
 int test_brace_errors(int seed, int rep) {
     pstrarray_t out = { 0 };
     PF_ASSERT_ALWAYS(PSTRTHROW_EINVAL == pstrbrace(NULL, &PSTRWRAP("{a,b}"), NULL));
@@ -445,6 +517,7 @@ const pf_test_t suite_glob[] = {
     { test_brace_no_comma, "/pstring/glob/brace_no_comma" },
     { test_brace_escape, "/pstring/glob/brace_escape" },
     { test_brace_multiple_groups, "/pstring/glob/brace_multiple_groups" },
+    { test_brace_range, "/pstring/glob/brace_range" },
     { test_brace_errors, "/pstring/glob/brace_errors" },
     { 0 },
 };
