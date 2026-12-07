@@ -1,0 +1,10 @@
+/*  pstring - fully-featured string library for C
+
+    SPDX-FileCopyrightText: 2026 Предраг Јовановић
+    SPDX-License-Identifier: Apache-2.0
+*/
+
+#include <pstring/@HEADER@>
+
+/* an empty file is not valid C */
+typedef int pstring_test_header;

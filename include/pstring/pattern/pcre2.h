@@ -151,7 +151,7 @@ PSTR_INLINE int pstrexpr_pcre2_exec(
 ) {
     (void)user;
 
-    pcre2_code *code = prog;
+    pcre2_code *code = (pcre2_code *)prog;
     pcre2_match_data *data = pcre2_match_data_create_from_pattern(code, NULL);
     if (!data)
         return PSTRING_ENOMEM;

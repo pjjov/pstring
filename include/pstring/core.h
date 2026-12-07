@@ -59,18 +59,23 @@ typedef struct pf_exception_t pf_exception_t;
 #define PSTRING_SSO_SIZE (sizeof(struct pstring_base) + PSTRING_SSO_EXTEND - 2)
 #define PSTRING_BLEND(x, y, mask) ((x) ^ (((x) ^ (y)) & (mask)))
 
+/* Declared separately, since C++ doesn't allow it inside of the union. */
+struct pstring_base {
+    size_t length;
+    size_t capacity;
+    allocator_t *allocator;
+};
+
+struct pstring_sso {
+    char buffer[PSTRING_SSO_SIZE + 1];
+    unsigned char length;
+};
+
 typedef struct pstring_t {
     char *buffer;
     union {
-        struct pstring_base {
-            size_t length;
-            size_t capacity;
-            allocator_t *allocator;
-        } base;
-        struct pstring_sso {
-            char buffer[PSTRING_SSO_SIZE + 1];
-            unsigned char length;
-        } sso;
+        struct pstring_base base;
+        struct pstring_sso sso;
     };
 } pstring_t;
 
@@ -397,8 +402,33 @@ PSTR_API int pstrrange(
 
 /** Returns a reference to `pstring_t` that is initialized as a slice of `str`,
     which is assumed to be a null-terminated statically allocated string/array.
+
+    In C++, the reference is only valid until the end of the full expression.
+    Use it for arguments and `PSTRWRAP` for variables.
 */
 #define PSTR(str) (&PSTRWRAP((str)))
+
+#ifdef __cplusplus
+/* C++ has neither compound literals nor nested designated initializers. */
+PSTR_INLINE pstring_t pstr__literal(const char *str, size_t length) {
+    pstring_t out = pstring_t();
+    out.buffer = const_cast<char *>(str);
+    out.base.length = length;
+    out.base.capacity = length;
+    out.base.allocator = 0;
+    return out;
+}
+
+struct pstr__temporary {
+    pstring_t str;
+    pstring_t *get() { return &str; }
+};
+
+    #undef PSTRWRAP
+    #undef PSTR
+    #define PSTRWRAP(str) (pstr__literal((str), sizeof((str)) - 1))
+    #define PSTR(str) (pstr__temporary { PSTRWRAP(str) }.get())
+#endif
 
 /** Reserves space to fit additional `count` items in `str`
     Errors: EINVAL, ENOMEM.

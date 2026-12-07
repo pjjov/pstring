@@ -73,8 +73,8 @@ PSTR_INLINE int pstrexpr_posix_compile(
 
     /* regcomp wants a null-terminated string */
     size_t length = pstrlen(pattern);
-    char *source = allocate(alloc, length + 1);
-    regex_t *re = zallocate(alloc, sizeof(*re));
+    char *source = (char *)allocate(alloc, length + 1);
+    regex_t *re = (regex_t *)zallocate(alloc, sizeof(*re));
     if (!source || !re) {
         deallocate(alloc, source, length + 1);
         deallocate(alloc, re, sizeof(*re));
@@ -117,12 +117,12 @@ PSTR_INLINE int pstrexpr_posix_exec(
 ) {
     (void)user;
 
-    regex_t *re = prog;
+    regex_t *re = (regex_t *)prog;
     regmatch_t stack[PSTREXPR_POSIX_STACK];
     regmatch_t *match = stack;
 
     if (nspans > PSTREXPR_POSIX_STACK) {
-        match = malloc(nspans * sizeof(*match));
+        match = (regmatch_t *)malloc(nspans * sizeof(*match));
         if (!match)
             return PSTRING_ENOMEM;
     }
@@ -137,7 +137,7 @@ PSTR_INLINE int pstrexpr_posix_exec(
     match[0].rm_eo = (regoff_t)length;
     rc = regexec(re, subject, nspans, match, eflags | REG_STARTEND);
 #else
-    copy = malloc(length - start + 1);
+    copy = (char *)malloc(length - start + 1);
     if (!copy) {
         if (match != stack)
             free(match);

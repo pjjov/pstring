@@ -10,7 +10,7 @@ project(
 
 subdir('src')
 
-install_headers(
+headers = files(
     'include/pstring/casing.h',
     'include/pstring/core.h',
     'include/pstring/encoding.h',
@@ -26,6 +26,10 @@ install_headers(
     'include/pstring/transform.h',
     'include/pstring/unicode.h',
     'include/pstring/wordexp.h',
+)
+
+install_headers(
+    headers,
     subdir: 'pstring',
 )
 

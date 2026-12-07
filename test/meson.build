@@ -66,3 +66,46 @@ test(
     args: ['--tap'],
     protocol: 'tap',
 )
+
+# Every header has to compile on its own, without compiler extensions.
+fs = import('fs')
+header_src = []
+
+foreach header : headers
+    name = fs.name(header)
+    header_src += configure_file(
+        input: 'header.c.in',
+        output: 'header-' + fs.replace_suffix(name, '.c'),
+        configuration: { 'HEADER': name },
+    )
+endforeach
+
+static_library(
+    'pstring-test-headers',
+    sources: header_src,
+    dependencies: pstring_dep,
+    override_options: ['c_std=c11', 'warning_level=3'],
+    build_by_default: true,
+    install: false,
+)
+
+# The headers can also be used from C++11, adapters included.
+if add_languages('cpp', native: false, required: false)
+    cplusplus_args = []
+
+    if cc.has_header('regex.h') and not onig_dep.found()
+        cplusplus_args += '-DPSTRING_TEST_POSIX'
+    endif
+
+    test(
+        'c++',
+        executable(
+            'pstring-test-cplusplus',
+            sources: 'cplusplus.cpp',
+            cpp_args: test_args + cplusplus_args,
+            dependencies: test_deps,
+            override_options: ['cpp_std=c++11', 'warning_level=3'],
+            install: false,
+        ),
+    )
+endif
