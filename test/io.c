@@ -113,9 +113,42 @@ int test_io_format(int seed, int rep) {
     return 0;
 }
 
+int test_io_files(int seed, int rep) {
+    const char *path = "pstring-test-files.tmp";
+    pstring_t str = { 0 };
+    remove(path);
+
+    PF_ASSERT_ALWAYS(PSTRING_ENOENT == pstrreadall(&str, path));
+    PF_ASSERT_ALWAYS(pstrwriteall(PSTR("x"), "missing-directory/file") < 0);
+
+    PF_ASSERT_ALWAYS_EQ(pstrwriteall(PSTR("a\r\n\0b"), path), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&str, ">", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrreadall(&str, path), 0);
+    PF_ASSERT_ALWAYS(pstrequal(&str, PSTR(">a\r\n\0b")));
+
+    PF_ASSERT_ALWAYS_EQ(pstrwriteall(PSTR(""), path), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrreadall(&str, path), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 6);
+
+#ifdef __linux__
+    /* errors that only show up when the file is flushed */
+    PF_ASSERT_ALWAYS(pstrwriteall(PSTR("x"), "/dev/full") < 0);
+
+    /* files that don't report their size */
+    pstrclear(&str);
+    PF_ASSERT_ALWAYS_EQ(pstrreadall(&str, "/proc/self/status"), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&str) > 0);
+#endif
+
+    PF_ASSERT_ALWAYS_EQ(remove(path), 0);
+    pstrfree(&str);
+    return 0;
+}
+
 const pf_test_t suite_io[] = {
     { test_io_read, "/pstring/io/read" },
     { test_io_write, "/pstring/io/write" },
     { test_io_format, "/pstring/io/format" },
+    { test_io_files, "/pstring/io/files" },
     { 0 },
 };

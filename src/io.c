@@ -35,44 +35,28 @@ int pstrreadall(pstring_t *out, const char *path) {
     if (!out || !path)
         return PSTRTHROW_EINVAL;
 
-    FILE *file = fopen(path, "r");
-    if (!file)
-        return PSTRTHROW_EIO;
+    void *data;
+    size_t length;
+    int rc = pf_read_file(path, &data, &length, &standard_allocator);
+    if (rc)
+        return PSTRTHROW(rc, NULL);
 
-    fseek(file, 0L, SEEK_END);
-    size_t length = ftell(file);
-    fseek(file, 0L, SEEK_SET);
-
-    if (pstrreserve(out, length)) {
-        fclose(file);
-        return PSTRTHROW_ENOMEM;
+    rc = length > 0 && pstrreserve(out, length) ? PSTRING_ENOMEM : PSTRING_OK;
+    if (rc == PSTRING_OK && length > 0) {
+        memcpy(pstrend(out), data, length);
+        pstr__setlen(out, pstrlen(out) + length);
     }
 
-    if (length != fread(pstrend(out), sizeof(char), length, file)) {
-        fclose(file);
-        return PSTRTHROW_EIO;
-    }
-
-    fclose(file);
-    pstr__setlen(out, pstrlen(out) + length);
-    return PSTRING_OK;
+    pf_read_file_free(data, length, &standard_allocator);
+    return rc;
 }
 
 int pstrwriteall(const pstring_t *str, const char *path) {
     if (!str || !path)
         return PSTRTHROW_EINVAL;
 
-    FILE *file = fopen(path, "w");
-    if (!file)
-        return PSTRTHROW_EIO;
-
-    size_t written = fwrite(pstrbuf(str), sizeof(char), pstrlen(str), file);
-    fclose(file);
-
-    if (written != pstrlen(str))
-        return PSTRTHROW_EIO;
-
-    return PSTRING_OK;
+    int rc = pf_write_file(path, pstrbuf(str), pstrlen(str), 0);
+    return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
 }
 
 int pf_stream_putp(pf_stream_t *stream, const pstring_t *str) {

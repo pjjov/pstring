@@ -42,13 +42,14 @@ enum pstream_origin {
     PSTR_SEEK_END,
 };
 
-/** Concatenates the contents of the file onto the end of `out`.
-    Errors: EINVAL, ENOMEM, EIO.
+/** Concatenates the contents of the file onto the end of `out`. The size of
+    the file doesn't have to be known in advance, as with pipes and `/proc`.
+    Errors: EINVAL, ENOMEM, ENOENT, EIO, other negated POSIX error codes.
 */
 PSTR_API int pstrreadall(pstring_t *out, const char *path);
 
-/** Writes the entire string `out` to the file at `path`.
-    Errors: EINVAL, EIO.
+/** Writes the entire string `str` to the file at `path`, replacing it.
+    Errors: EINVAL, ENOENT, EIO, other negated POSIX error codes.
 */
 PSTR_API int pstrwriteall(const pstring_t *str, const char *path);
 
