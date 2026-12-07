@@ -253,8 +253,64 @@ PSTR_API int pstralloc(pstring_t *out, size_t capacity, allocator_t *alloc);
 /** Frees all resources used by `str`, if it is owned. */
 PSTR_API void pstrfree(pstring_t *str);
 
-/** Frees all strings in array `a`, if they are owned. */
+/** Frees all strings in `array`, if they are owned, and the array itself. */
 PSTR_API void pstrarray_free(pstrarray_t *array);
+
+/** Makes room for `count` more strings in `array`.
+
+    An array initialized with `{ 0 }` is allocated when needed, using its
+    `allocator` or the standard one if it's `NULL`. If `items` points to a
+    buffer provided by the user, with no `allocator`, the array can't grow and
+    `ERANGE` is returned if it's too small.
+
+    Errors: EINVAL, ENOMEM, ERANGE.
+*/
+PSTR_API int pstrarray_reserve(pstrarray_t *array, size_t count);
+
+/** Adds `str` to the end of `array` without copying its contents. The array
+    becomes the owner of an owned string, which shouldn't be used or freed
+    afterwards. A slice is added as a slice. On error, nothing changes.
+    Errors: EINVAL, ENOMEM, ERANGE.
+*/
+PSTR_API int pstrarray_push(pstrarray_t *array, const pstring_t *str);
+
+/** Adds an owned copy of `str` to the end of `array`.
+    Errors: EINVAL, ENOMEM, ERANGE.
+*/
+PSTR_API int pstrarray_add(pstrarray_t *array, const pstring_t *str);
+PSTR_API int pstrarray_adds(pstrarray_t *array, const char *str, size_t length);
+
+/** Adds the parts of `src` separated by `sep` to the end of `array`. They are
+    slices of `src`, which has to outlive them. Empty parts are included, like
+    in `pstrsplit`. On error, nothing is added.
+
+    ```c
+    pstrarray_t fields = { 0 };
+    pstrarray_split(&fields, &line, PSTR(","));
+    ```
+    Errors: EINVAL (also if `sep` is empty), ENOMEM, ERANGE.
+*/
+PSTR_API int pstrarray_split(
+    pstrarray_t *array, const pstring_t *src, const pstring_t *sep
+);
+
+/** Returns the first string in `array` that is equal to `str`, or `NULL`. */
+PSTR_API pstring_t *pstrarray_find(
+    const pstrarray_t *array, const pstring_t *str
+);
+
+/** Compares two strings, like `pstrcmp`. */
+typedef int(pstrcmp_fn)(const pstring_t *left, const pstring_t *right);
+
+/** Sorts the strings in `array` using `cmp`, or `pstrcmp` if it's `NULL`. Equal
+    strings stay in the same order.
+
+    ```c
+    pstrarray_sort(&names, pstrcasecmp);
+    ```
+    Errors: EINVAL, ENOMEM.
+*/
+PSTR_API int pstrarray_sort(pstrarray_t *array, pstrcmp_fn *cmp);
 
 /** Copies the contents of `str` to `buffer` as a null-terminated string.
     Errors: EINVAL, ENOMEM.

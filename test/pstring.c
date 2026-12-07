@@ -619,6 +619,69 @@ int test_pstring_distance(int seed, int rep) {
     return 0;
 }
 
+/* Ignores everything except for the first character. */
+static int compare_first(const pstring_t *left, const pstring_t *right) {
+    return pstrget(left, 0) - pstrget(right, 0);
+}
+
+int test_pstring_array(int seed, int rep) {
+    pstrarray_t array = { 0 };
+    pstring_t owned = { 0 }, joined = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&owned, t_long, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_push(&array, &owned), 0);
+    PF_ASSERT_ALWAYS(pstrbuf(&array.items[0]) == pstrbuf(&owned));
+    PF_ASSERT_ALWAYS_EQ(pstrarray_push(&array, PSTR("slice")), 0);
+    PF_ASSERT_ALWAYS(!pstrowned(&array.items[1]));
+
+    PF_ASSERT_ALWAYS_EQ(pstrarray_adds(&array, "copy", 0), 0);
+    PF_ASSERT_ALWAYS(pstrowned(&array.items[2]));
+    for (int i = 0; i < 20; i++)
+        PF_ASSERT_ALWAYS_EQ(pstrarray_add(&array, &array.items[2]), 0);
+    PF_ASSERT_ALWAYS(array.length == 23);
+    PF_ASSERT_ALWAYS(pstrequals(&array.items[22], "copy", 0));
+
+    PF_ASSERT_ALWAYS(&array.items[2] == pstrarray_find(&array, PSTR("copy")));
+    PF_ASSERT_ALWAYS_NULL(pstrarray_find(&array, PSTR("missing")));
+    pstrarray_free(&array);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrarray_split(&array, PSTR("b2,a1,,b1,c,a2,"), PSTR(",")), 0
+    );
+    PF_ASSERT_ALWAYS(array.length == 7);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_sort(&array, compare_first), 0);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrjoinsep(&joined, array.items, array.length, PSTR(",")), 0
+    );
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&joined), ",,a1,a2,b2,b1,c");
+
+    pstrclear(&joined);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_sort(&array, NULL), 0);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrjoinsep(&joined, array.items, array.length, PSTR(",")), 0
+    );
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&joined), ",,a1,a2,b1,b2,c");
+    pstrarray_free(&array);
+
+    /* a buffer that can't grow */
+    pstring_t items[2];
+    pstrarray_t fixed = { .items = items, .capacity = 2 };
+    PF_ASSERT_ALWAYS_EQ(
+        pstrarray_split(&fixed, PSTR("a,b,c"), PSTR(",")), PSTRING_ERANGE
+    );
+    PF_ASSERT_ALWAYS(fixed.length == 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_split(&fixed, PSTR("a,b"), PSTR(",")), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_push(&fixed, PSTR("c")), PSTRING_ERANGE);
+    PF_ASSERT_ALWAYS(fixed.length == 2);
+    pstrarray_free(&fixed);
+
+    PF_ASSERT_ALWAYS_EQ(pstrarray_reserve(NULL, 1), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_reserve(&array, SIZE_MAX), PSTRING_ENOMEM);
+
+    pstrfree(&joined);
+    return 0;
+}
+
 const pf_test_t suite_pstring[] = {
     { test_pstring_new, "/pstring/new" },
     { test_pstring_alloc, "/pstring/alloc" },
@@ -642,5 +705,6 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_insert_remove, "/pstring/insert_remove" },
     { test_pstring_indent, "/pstring/indent" },
     { test_pstring_distance, "/pstring/distance" },
+    { test_pstring_array, "/pstring/array" },
     { 0 },
 };

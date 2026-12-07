@@ -19,6 +19,7 @@
 */
 
 #include <pstring/core.h>
+#include <pstring/search.h>
 #include <pstring/transform.h>
 
 #include <allocator.h>
@@ -234,6 +235,147 @@ void pstrarray_free(pstrarray_t *array) {
     }
 
     *array = (pstrarray_t) { 0 };
+}
+
+int pstrarray_reserve(pstrarray_t *array, size_t count) {
+    if (!array)
+        return PSTRTHROW_EINVAL;
+
+    if (count <= array->capacity - array->length)
+        return PSTRING_OK;
+    if (array->items && !array->allocator)
+        return PSTRTHROW(PSTRING_ERANGE, "array is too small");
+    if (count > SIZE_MAX / 4 / sizeof(pstring_t) - array->length)
+        return PSTRTHROW_ENOMEM;
+
+    allocator_t *alloc = array->allocator;
+    if (!alloc)
+        alloc = &standard_allocator;
+
+    size_t capacity = (array->length + count) * 2;
+    size_t old = array->capacity * sizeof(pstring_t);
+    size_t size = capacity * sizeof(pstring_t);
+    pstring_t *items = array->items ? reallocate(alloc, array->items, old, size)
+                                    : allocate(alloc, size);
+
+    if (!items)
+        return PSTRTHROW_ENOMEM;
+
+    array->items = items;
+    array->capacity = capacity;
+    array->allocator = alloc;
+    return PSTRING_OK;
+}
+
+int pstrarray_push(pstrarray_t *array, const pstring_t *str) {
+    if (!array || !str)
+        return PSTRTHROW_EINVAL;
+
+    /* `str` could be in the array */
+    pstring_t item = *str;
+    int res = pstrarray_reserve(array, 1);
+    if (res)
+        return res;
+
+    array->items[array->length++] = item;
+    return PSTRING_OK;
+}
+
+int pstrarray_add(pstrarray_t *array, const pstring_t *str) {
+    if (!array || !str)
+        return PSTRTHROW_EINVAL;
+
+    pstring_t src = *str;
+    int res = pstrarray_reserve(array, 1);
+    if (res)
+        return res;
+
+    if (pstrdup(&array->items[array->length], &src, array->allocator))
+        return PSTRING_ENOMEM;
+
+    array->length++;
+    return PSTRING_OK;
+}
+
+int pstrarray_adds(pstrarray_t *array, const char *str, size_t length) {
+    pstring_t tmp;
+    if (pstrwrap(&tmp, (char *)str, length, length))
+        return PSTRING_EINVAL;
+    return pstrarray_add(array, &tmp);
+}
+
+int pstrarray_split(
+    pstrarray_t *array, const pstring_t *src, const pstring_t *sep
+) {
+    if (!array || !src || !sep || pstrlen(sep) == 0)
+        return PSTRTHROW_EINVAL;
+
+    int res = pstrarray_reserve(array, pstrstrcount(src, sep) + 1);
+    if (res)
+        return res;
+
+    pstring_t part = { 0 };
+    while (pstrsplit(&part, src, sep) == PSTRING_OK)
+        array->items[array->length++] = part;
+
+    return PSTRING_OK;
+}
+
+pstring_t *pstrarray_find(const pstrarray_t *array, const pstring_t *str) {
+    if (!array || !str)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
+
+    for (size_t i = 0; i < array->length; i++)
+        if (pstrequal(&array->items[i], str))
+            return &array->items[i];
+
+    return NULL;
+}
+
+/* Merges the sorted halves of `items`, using `tmp` for the left one. */
+static void merge(
+    pstring_t *items, size_t half, size_t count, pstring_t *tmp, pstrcmp_fn *cmp
+) {
+    size_t left = 0, right = half, out = 0;
+    memcpy(tmp, items, half * sizeof(*tmp));
+
+    while (left < half) {
+        if (right < count && cmp(&items[right], &tmp[left]) < 0)
+            items[out++] = items[right++];
+        else
+            items[out++] = tmp[left++];
+    }
+}
+
+static void merge_sort(
+    pstring_t *items, size_t count, pstring_t *tmp, pstrcmp_fn *cmp
+) {
+    if (count < 2)
+        return;
+
+    size_t half = count / 2;
+    merge_sort(items, half, tmp, cmp);
+    merge_sort(&items[half], count - half, tmp, cmp);
+
+    if (cmp(&items[half], &items[half - 1]) < 0)
+        merge(items, half, count, tmp, cmp);
+}
+
+int pstrarray_sort(pstrarray_t *array, pstrcmp_fn *cmp) {
+    if (!array)
+        return PSTRTHROW_EINVAL;
+    if (array->length < 2)
+        return PSTRING_OK;
+
+    /* `qsort` is not stable and can't be passed `cmp` */
+    size_t size = array->length / 2 * sizeof(pstring_t);
+    pstring_t *tmp = allocate(&standard_allocator, size);
+    if (!tmp)
+        return PSTRTHROW_ENOMEM;
+
+    merge_sort(array->items, array->length, tmp, cmp ? cmp : pstrcmp);
+    deallocate(&standard_allocator, tmp, size);
+    return PSTRING_OK;
 }
 
 int pstrdump(const pstring_t *str, char *buffer, size_t size) {

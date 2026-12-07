@@ -243,11 +243,17 @@ static int glob_cmp(const void *a, const void *b) {
     return pstrcmp((const pstring_t *)a, (const pstring_t *)b);
 }
 
+static void free_words(pstrglob_words_t *words) {
+    for (size_t i = 0; i < PSTR_ARRAY_LEN(words); i++)
+        pstrfree(PSTR_ARRAY_SLOT(words, i));
+    PSTR_ARRAY_FREE(words);
+}
+
 /** Hands the (owned) contents of `words` over to `dst`, following the
     same rule `pstrglob` and `pstrbrace` both document: if `dst` is a
     fresh, zeroed array, it just takes ownership of `words`'s backing
     storage directly; otherwise (the caller is accumulating results
-    across several calls) each item is copied over one at a time and
+    across several calls) the items are moved to the end of it and
     `words`'s own backing storage is freed. Always consumes `words`. */
 static int merge_words_into(
     pstrarray_t *dst, pstrglob_words_t *words, allocator_t *alloc
@@ -263,29 +269,14 @@ static int merge_words_into(
         return PSTRING_OK;
     }
 
-    for (size_t i = 0; i < added; i++) {
-        if (dst->length >= dst->capacity) {
-            size_t newCap = dst->capacity ? dst->capacity * 2 : 4;
-            pstring_t *grown = reallocate(
-                alloc,
-                dst->items,
-                dst->capacity * sizeof(pstring_t),
-                newCap * sizeof(pstring_t)
-            );
-            if (!grown) {
-                for (; i < added; i++)
-                    pstrfree(&slots[i]);
-                deallocate(
-                    alloc, slots, PSTR_ARRAY_CAP(words) * sizeof(pstring_t)
-                );
-                return PSTRTHROW_ENOMEM;
-            }
-            dst->items = grown;
-            dst->capacity = newCap;
-        }
-
-        dst->items[dst->length++] = slots[i];
+    int rc = pstrarray_reserve(dst, added);
+    if (rc) {
+        free_words(words);
+        return rc;
     }
+
+    memcpy(&dst->items[dst->length], slots, added * sizeof(pstring_t));
+    dst->length += added;
 
     deallocate(alloc, slots, PSTR_ARRAY_CAP(words) * sizeof(pstring_t));
     return PSTRING_OK;
@@ -452,9 +443,7 @@ int pstrglob(
     }
 
     if (rc) {
-        for (size_t i = 0; i < PSTR_ARRAY_LEN(&words); i++)
-            pstrfree(PSTR_ARRAY_SLOT(&words, i));
-        PSTR_ARRAY_FREE(&words);
+        free_words(&words);
         return rc;
     }
 
@@ -551,12 +540,6 @@ static int brace_split(
 
     brace_span_t span = { segStart, end };
     return PSTR_ARRAY_PUSH(segs, &span, 1) ? PSTRTHROW_ENOMEM : PSTRING_OK;
-}
-
-static void free_words(pstrglob_words_t *words) {
-    for (size_t i = 0; i < PSTR_ARRAY_LEN(words); i++)
-        pstrfree(PSTR_ARRAY_SLOT(words, i));
-    PSTR_ARRAY_FREE(words);
 }
 
 /** The recursive core of `pstrbrace`: expands every brace group found
