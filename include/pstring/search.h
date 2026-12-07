@@ -77,6 +77,18 @@ PSTR_API size_t pstrrcspn(const pstring_t *str, const char *set);
 */
 PSTR_API char *pstrstr(const pstring_t *str, const pstring_t *sub);
 
+/** Searches for `sub` inside `str` from the end, returning the address of the
+    first character of the last match, or `NULL` if not found. An empty `sub`
+    is found at the end of `str`.
+*/
+PSTR_API char *pstrrstr(const pstring_t *str, const pstring_t *sub);
+
+/** Returns the number of times `sub` appears in `str`, without overlapping:
+    `aa` appears twice in `aaaaa`. An empty `sub` is never counted. To count
+    characters instead, see `pstrcount`.
+*/
+PSTR_API size_t pstrstrcount(const pstring_t *str, const pstring_t *sub);
+
 /** Tokenizes input string `src` into a sequence of tokens separated by
     a character inside `set`. If not found, `PSTRING_ENOENT` is returned.
 

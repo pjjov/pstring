@@ -161,6 +161,64 @@ int pstrjoin(pstring_t *dst, const pstring_t *srcs, size_t count) {
     return PSTRING_OK;
 }
 
+int pstrjoinsep(
+    pstring_t *dst, const pstring_t *srcs, size_t count, const pstring_t *sep
+) {
+    if (!dst || !sep || (!srcs && count > 0))
+        return PSTRTHROW_EINVAL;
+
+    if (count == 0)
+        return PSTRING_OK;
+
+    size_t slen = pstrlen(sep);
+    if (slen > 0 && count - 1 > SIZE_MAX / 4 / slen)
+        return PSTRTHROW_ENOMEM;
+
+    size_t req = slen * (count - 1);
+    for (size_t i = 0; i < count; i++)
+        req += pstrlen(&srcs[i]);
+
+    if (pstrreserve(dst, req))
+        return PSTRING_ENOMEM;
+
+    char *out = pstrend(dst);
+    for (size_t i = 0; i < count; i++) {
+        if (i > 0 && slen > 0) {
+            memcpy(out, pstrbuf(sep), slen);
+            out += slen;
+        }
+
+        if (pstrlen(&srcs[i]) > 0) {
+            memcpy(out, pstrbuf(&srcs[i]), pstrlen(&srcs[i]));
+            out += pstrlen(&srcs[i]);
+        }
+    }
+
+    pstr__setlen(dst, pstrlen(dst) + req);
+    return PSTRING_OK;
+}
+
+int pstrrepeat(pstring_t *dst, const pstring_t *src, size_t count) {
+    if (!dst || !src)
+        return PSTRTHROW_EINVAL;
+
+    size_t slen = pstrlen(src);
+    if (slen == 0 || count == 0)
+        return PSTRING_OK;
+
+    if (count > SIZE_MAX / 4 / slen)
+        return PSTRTHROW_ENOMEM;
+    if (pstrreserve(dst, slen * count))
+        return PSTRING_ENOMEM;
+
+    char *out = pstrend(dst);
+    for (size_t i = 0; i < count; i++)
+        memcpy(&out[i * slen], pstrbuf(src), slen);
+
+    pstr__setlen(dst, pstrlen(dst) + slen * count);
+    return PSTRING_OK;
+}
+
 int pstrrepl(
     pstring_t *str, const pstring_t *src, const pstring_t *dst, size_t max
 ) {

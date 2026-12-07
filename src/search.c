@@ -38,6 +38,47 @@ char *pstrstr(const pstring_t *str, const pstring_t *sub) {
     return NULL;
 }
 
+char *pstrrstr(const pstring_t *str, const pstring_t *sub) {
+    if (!str || !sub)
+        return PSTRTHROW_NULL(PSTRING_EINVAL);
+
+    size_t length = pstrlen(sub);
+    if (length > pstrlen(str))
+        return NULL;
+    if (length == 0)
+        return pstrend(str);
+
+    /* only the positions where `sub` can start */
+    char *match;
+    pstring_t search;
+    pstrslice(&search, str, 0, pstrlen(str) - length + 1);
+
+    while ((match = pstrrchr(&search, pstrbuf(sub)[0]))) {
+        if (0 == memcmp(match, pstrbuf(sub), length))
+            return match;
+        pstrrange(&search, NULL, pstrbuf(&search), match);
+    }
+
+    return NULL;
+}
+
+size_t pstrstrcount(const pstring_t *str, const pstring_t *sub) {
+    if (pstrlen(str) == 0 || pstrlen(sub) == 0)
+        return 0;
+
+    size_t count = 0;
+    const char *match;
+    pstring_t search;
+    pstrslice(&search, str, 0, pstrlen(str));
+
+    while ((match = pstrstr(&search, sub))) {
+        pstrrange(&search, NULL, match + pstrlen(sub), pstrend(str));
+        count++;
+    }
+
+    return count;
+}
+
 /* Where the next token of `src` starts: at the end of the token in `dst`, or at
    the start of `src` if `dst` was just initialized. Tokens are never SSO. */
 static const char *token_end(const pstring_t *dst, const pstring_t *src) {

@@ -463,6 +463,63 @@ int test_pstring_split(int seed, int rep) {
     return 0;
 }
 
+int test_pstring_rsubstring(int seed, int rep) {
+    pstring_t str = PSTRWRAP("abcabcab");
+    const char *buf = pstrbuf(&str);
+
+    PF_ASSERT_ALWAYS(&buf[3] == pstrrstr(&str, PSTR("abc")));
+    PF_ASSERT_ALWAYS(&buf[6] == pstrrstr(&str, PSTR("ab")));
+    PF_ASSERT_ALWAYS(&buf[7] == pstrrstr(&str, PSTR("b")));
+    PF_ASSERT_ALWAYS(&buf[0] == pstrrstr(&str, &str));
+    PF_ASSERT_ALWAYS(&buf[8] == pstrrstr(&str, PSTR("")));
+    PF_ASSERT_ALWAYS_NULL(pstrrstr(&str, PSTR("abca ")));
+    PF_ASSERT_ALWAYS_NULL(pstrrstr(&str, PSTR("abcabcabc")));
+    PF_ASSERT_ALWAYS_NULL(pstrrstr(NULL, NULL));
+
+    PF_ASSERT_ALWAYS(3 == pstrstrcount(&str, PSTR("ab")));
+    PF_ASSERT_ALWAYS(2 == pstrstrcount(PSTR("aaaaa"), PSTR("aa")));
+    PF_ASSERT_ALWAYS(0 == pstrstrcount(&str, PSTR("")));
+    PF_ASSERT_ALWAYS(0 == pstrstrcount(PSTR(""), PSTR("a")));
+    PF_ASSERT_ALWAYS(0 == pstrstrcount(NULL, NULL));
+    return 0;
+}
+
+int test_pstring_joinsep(int seed, int rep) {
+    pstring_t src[3] = { PSTRWRAP("a"), PSTRWRAP(""), PSTRWRAP("c") };
+    pstring_t out = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(pstrjoinsep(&out, NULL, 0, PSTR(", ")), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&out) == 0);
+    PF_ASSERT_ALWAYS_EQ(pstrjoinsep(&out, src, 1, PSTR(", ")), 0);
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&out), "a");
+    PF_ASSERT_ALWAYS_EQ(pstrjoinsep(&out, src, 3, PSTR(", ")), 0);
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&out), "aa, , c");
+    PF_ASSERT_ALWAYS_EQ(pstrjoinsep(&out, src, 3, PSTR("")), 0);
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&out), "aa, , cac");
+    PF_ASSERT_ALWAYS_EQ(pstrjoinsep(&out, src, 3, NULL), PSTRING_EINVAL);
+
+    pstrfree(&out);
+    return 0;
+}
+
+int test_pstring_repeat(int seed, int rep) {
+    pstring_t out = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(pstrrepeat(&out, PSTR("ab"), 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrrepeat(&out, PSTR(""), SIZE_MAX), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&out) == 0);
+    PF_ASSERT_ALWAYS_EQ(pstrrepeat(&out, PSTR("ab"), 3), 0);
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&out), "ababab");
+    PF_ASSERT_ALWAYS_EQ(pstrrepeat(&out, &out, 9), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&out) == 60);
+    PF_ASSERT_ALWAYS(pstrstrcount(&out, PSTR("ab")) == 30);
+    PF_ASSERT_ALWAYS_EQ(pstrrepeat(&out, PSTR("ab"), SIZE_MAX), PSTRING_ENOMEM);
+    PF_ASSERT_ALWAYS(pstrlen(&out) == 60);
+
+    pstrfree(&out);
+    return 0;
+}
+
 /* Splits `text` by "::" and writes the tokens to `out` as "[a][b]". */
 static void split_all(pstring_t *out, const char *text) {
     pstring_t src, token = { 0 };
@@ -576,6 +633,9 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_breakset, "/pstring/breakset" },
     { test_pstring_strip, "/pstring/strip" },
     { test_pstring_substring, "/pstring/substring" },
+    { test_pstring_rsubstring, "/pstring/rsubstring" },
+    { test_pstring_joinsep, "/pstring/joinsep" },
+    { test_pstring_repeat, "/pstring/repeat" },
     { test_pstring_replace, "/pstring/replace" },
     { test_pstring_split, "/pstring/split" },
     { test_pstring_split_empty, "/pstring/split_empty" },

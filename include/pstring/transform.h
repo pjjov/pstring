@@ -73,6 +73,24 @@ PSTR_API int pstrremove(pstring_t *str, size_t from, size_t to);
 */
 PSTR_API int pstrjoin(pstring_t *dst, const pstring_t *srcs, size_t count);
 
+/** Concatenates `count` pstrings from `srcs` onto `dst`, with `sep` between
+    each two of them. On error, `dst` is left unchanged.
+
+    ```c
+    pstrjoinsep(&str, names.items, names.length, PSTR(", "));
+    ```
+    Errors: EINVAL, ENOMEM.
+*/
+PSTR_API int pstrjoinsep(
+    pstring_t *dst, const pstring_t *srcs, size_t count, const pstring_t *sep
+);
+
+/** Concatenates `src` onto the end of `dst`, `count` times. `src` can be `dst`
+    itself, but not a slice of it. On error, `dst` is left unchanged.
+    Errors: EINVAL, ENOMEM.
+*/
+PSTR_API int pstrrepeat(pstring_t *dst, const pstring_t *src, size_t count);
+
 /** Replaces at most `max` instances of substring `src` with `dst`.
     If `max` is zero, all instances of `src` will be replaced.
     Errors: EINVAL (also if `src` is empty), ENOMEM.
