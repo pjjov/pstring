@@ -27,8 +27,6 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "simd.h"
-
 #if !defined(PSTRING_NO_AVX) && defined(__AVX2__)
     #include <immintrin.h>
     #define PSTRING_AVX

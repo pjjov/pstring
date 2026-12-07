@@ -164,6 +164,16 @@ PSTR_API int pstrcode_ispunct(uint32_t code);
 
 #endif /* PSTRING_NO_UNICODE_TABLES */
 
+/* Reads a codepoint at `*chr`, which must be before `end`. Returns false if
+   it was replaced, because it's not valid. */
+PSTR_API int pstr__read_code(const char **chr, const char *end, uint32_t *code);
+
+/* Finds the end of `out` in `str`, where the next item starts. Returns ENOENT
+   if there are no more items. */
+PSTR_API int pstr__next_start(
+    const char **chr, const pstring_t *out, const pstring_t *str
+);
+
 #ifdef __cplusplus
 }
 #endif

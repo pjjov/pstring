@@ -14,9 +14,6 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "simd.h"
-#include "unicode.h"
-
 #define REPLACEMENT "\xEF\xBF\xBD"
 
 /* Returns the length of the invalid sequence at `chr`: the longest one that

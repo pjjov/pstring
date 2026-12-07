@@ -15,8 +15,6 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "simd.h"
-#include "unicode.h"
 #include "unicode_table.h"
 
 #define EMOJI_SELECTOR 0xFE0F
