@@ -588,6 +588,35 @@ int test_pstring_insert_remove(int seed, int rep) {
     return 0;
 }
 
+/* Every byte in every position of a vector, against sets of one byte. */
+int test_pstring_set_bytes(int seed, int rep) {
+    char buffer[67];
+    pstring_t str;
+
+    PF_ASSERT_ALWAYS_EQ(pstrwrapb(&str, buffer, 67, 67), 0);
+
+    for (int member = 1; member < 256; member++) {
+        char set[] = { (char)member, '\0' };
+
+        for (int other = 0; other < 256; other++) {
+            size_t at = (size_t)(member + other) % 67;
+
+            if (other == member)
+                continue;
+
+            memset(buffer, other, sizeof(buffer));
+            PF_ASSERT_ALWAYS_NULL(pstrpbrk(&str, set));
+            PF_ASSERT_ALWAYS_NULL(pstrrpbrk(&str, set));
+
+            buffer[at] = (char)member;
+            PF_ASSERT_ALWAYS(pstrpbrk(&str, set) == &buffer[at]);
+            PF_ASSERT_ALWAYS(pstrrpbrk(&str, set) == &buffer[at]);
+        }
+    }
+
+    return 0;
+}
+
 int test_pstring_indent(int seed, int rep) {
     const char *base = "\tHello\n    world!\n\t \n \n    ";
     const char *indent = "  \tHello\n      world!\n  \t \n   \n      ";
@@ -721,6 +750,7 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_split, "/pstring/split" },
     { test_pstring_split_empty, "/pstring/split_empty" },
     { test_pstring_insert_remove, "/pstring/insert_remove" },
+    { test_pstring_set_bytes, "/pstring/set_bytes" },
     { test_pstring_indent, "/pstring/indent" },
     { test_pstring_distance, "/pstring/distance" },
     { test_pstring_array, "/pstring/array" },

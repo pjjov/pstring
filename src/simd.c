@@ -58,16 +58,18 @@
 /** A character set is compiled once per call into two representations:
 
     - `map`, a 256-bit bitmap used by the scalar tail, and
-    - `nib`, a 16-byte table used by the vectorised `pshufb` lookup.
+    - `low` and `high`, 16-byte tables used by the vectorised `pshufb`
+      lookup, for bytes below 0x80 and for the others.
 
-    For `nib`, entry `i` holds a bitmask of every high nibble `h` such that the
-    byte `(h << 4) | i` is a member of the set. Testing a vector of bytes is
-    then two shuffles and an AND, independent of how large the set is. The
-    previous implementation broadcast and compared once per set character,
-    so a 20-character set cost 20 vector compares per block. */
+    Entry `i` of `low` holds a bitmask of every high nibble `h` such that the
+    byte `(h << 4) | i` is a member of the set, and `high` does the same for
+    `((h + 8) << 4) | i`. Both lookups give 0 for an index with the top bit
+    set, so a byte only finds its row in the table that covers it. Testing a
+    vector of bytes then takes three lookups, however large the set is. */
 typedef struct pstr_set {
     unsigned char map[32];
-    unsigned char nib[16];
+    unsigned char low[16];
+    unsigned char high[16];
 } pstr_set_t;
 
 static void pstr__set_build(pstr_set_t *s, const char *set, size_t length) {
@@ -76,7 +78,9 @@ static void pstr__set_build(pstr_set_t *s, const char *set, size_t length) {
     for (size_t i = 0; i < length; i++) {
         unsigned char c = (unsigned char)set[i];
         s->map[c >> 3] |= (unsigned char)(1u << (c & 7));
-        s->nib[c & 0x0F] |= (unsigned char)(1u << (c >> 4));
+
+        unsigned char *table = c < 0x80 ? s->low : s->high;
+        table[c & 0x0F] |= (unsigned char)(1u << ((c >> 4) & 7));
     }
 }
 
@@ -118,8 +122,12 @@ static void pstr__flip_avx(char *dst, const char *src, char first) {
 }
 
 static uint32_t pstr__match_set_avx(const char *buffer, const pstr_set_t *s) {
-    __m128i half = _mm_loadu_si128((const __m128i *)s->nib);
-    __m256i table = _mm256_broadcastsi128_si256(half);
+    __m256i low = _mm256_broadcastsi128_si256(
+        _mm_loadu_si128((const __m128i *)s->low)
+    );
+    __m256i high = _mm256_broadcastsi128_si256(
+        _mm_loadu_si128((const __m128i *)s->high)
+    );
     __m256i bits = _mm256_setr_epi8(
         /* clang-format off */
         1, 2, 4, 8, 16, 32, 64, (char)128, 1, 2, 4, 8, 16, 32, 64, (char)128,
@@ -128,12 +136,15 @@ static uint32_t pstr__match_set_avx(const char *buffer, const pstr_set_t *s) {
     );
 
     __m256i vec = _mm256_loadu_si256((const __m256i *)buffer);
-    __m256i lo = _mm256_and_si256(vec, _mm256_set1_epi8(0x0F));
+    __m256i lo = _mm256_and_si256(vec, _mm256_set1_epi8((char)0x8F));
     __m256i hi = _mm256_and_si256(
         _mm256_srli_epi16(vec, 4), _mm256_set1_epi8(0x0F)
     );
 
-    __m256i rows = _mm256_shuffle_epi8(table, lo);
+    __m256i flipped = _mm256_xor_si256(lo, _mm256_set1_epi8((char)0x80));
+    __m256i rows = _mm256_or_si256(
+        _mm256_shuffle_epi8(low, lo), _mm256_shuffle_epi8(high, flipped)
+    );
     __m256i cols = _mm256_shuffle_epi8(bits, hi);
     __m256i test = _mm256_and_si256(rows, cols);
 
@@ -176,16 +187,20 @@ static void pstr__flip_sse(char *dst, const char *src, char first) {
 
 #ifdef PSTRING_SSSE3
 static uint32_t pstr__match_set_sse(const char *buffer, const pstr_set_t *s) {
-    __m128i table = _mm_loadu_si128((const __m128i *)s->nib);
+    __m128i low = _mm_loadu_si128((const __m128i *)s->low);
+    __m128i high = _mm_loadu_si128((const __m128i *)s->high);
     __m128i bits = _mm_setr_epi8(
         1, 2, 4, 8, 16, 32, 64, (char)128, 1, 2, 4, 8, 16, 32, 64, (char)128
     );
 
     __m128i vec = _mm_loadu_si128((const __m128i *)buffer);
-    __m128i lo = _mm_and_si128(vec, _mm_set1_epi8(0x0F));
+    __m128i lo = _mm_and_si128(vec, _mm_set1_epi8((char)0x8F));
     __m128i hi = _mm_and_si128(_mm_srli_epi16(vec, 4), _mm_set1_epi8(0x0F));
 
-    __m128i rows = _mm_shuffle_epi8(table, lo);
+    __m128i flipped = _mm_xor_si128(lo, _mm_set1_epi8((char)0x80));
+    __m128i rows = _mm_or_si128(
+        _mm_shuffle_epi8(low, lo), _mm_shuffle_epi8(high, flipped)
+    );
     __m128i cols = _mm_shuffle_epi8(bits, hi);
     __m128i test = _mm_and_si128(rows, cols);
 
@@ -259,20 +274,6 @@ void pstrdetect(void) {
 /** Mask covering the `size` low bits, avoiding the undefined `1 << 32`. */
 static inline uint32_t pstr__width_mask(size_t size) {
     return size >= 32 ? UINT32_MAX : (uint32_t)((1u << size) - 1);
-}
-
-/** Index of the lowest set bit. `x` must be non-zero. */
-static inline int pstr__first_bit(uint32_t x) {
-#if defined(__GNUC__) || defined(__clang__)
-    return __builtin_ctz(x);
-#else
-    int n = 0;
-    while (!(x & 1u)) {
-        x >>= 1;
-        n++;
-    }
-    return n;
-#endif
 }
 
 /** Index of the highest set bit, i.e. the last matching byte in a block.
