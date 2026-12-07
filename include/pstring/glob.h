@@ -38,9 +38,9 @@ typedef struct pstring_t pstring_t;
 typedef struct pstrarray_t pstrarray_t;
 
 enum pstrglob_flag {
-    /** Match a leading `.` in a filename only when the pattern's
-        corresponding component also starts with a literal `.` -- the same
-        convention shells use to hide dotfiles from a bare `*`. */
+    /** Let wildcards match a leading `.` in a filename. Without it, the
+        pattern's corresponding component has to start with a literal `.`
+        too -- the convention shells use to hide dotfiles from a bare `*`. */
     PSTRGLOB_PERIOD = 1,
     /** Skip the final `qsort` of results within each directory. Matches
         are still produced in directory-listing order. */
@@ -54,6 +54,12 @@ enum pstrglob_flag {
     PSTRGLOB_NOESCAPE = 8,
     /** Append a trailing `/` to results that are themselves directories. */
     PSTRGLOB_MARK = 16,
+    /** Ignore the case of ASCII letters. Other letters have to match
+        exactly. */
+    PSTRGLOB_NOCASE = 32,
+    /** In `pstrglob`, let a `**` component match any number of nested
+        directories, including none. Without it, `**` is the same as `*`. */
+    PSTRGLOB_RECURSIVE = 64,
 };
 
 /** Tests whether `name` matches the shell-style wildcard `pattern`:
@@ -61,12 +67,16 @@ enum pstrglob_flag {
     - `?` matches exactly one character,
     - `[abc]` matches one of `a`, `b`, or `c`,
     - `[a-z]` matches one character in the given range,
+    - `[[:digit:]]` matches one character of the given class,
     - `[!...]` or `[^...]` matches any character NOT in the set,
     - `\\x` matches the literal character `x` (unless `PSTRGLOB_NOESCAPE`).
 
-    Characters are single bytes here: `?` and sets don't match a whole UTF-8
-    character outside of ASCII. Use `*` or write such characters literally,
-    for example as `{ž,š}` with `pstrbrace` instead of `[žš]`.
+    Characters are UTF-8, so `?` and sets match all bytes of `š`. Each byte
+    that is not valid UTF-8 is a separate character. The classes are those of
+    `<ctype.h>` (`alnum`, `alpha`, `blank`, `cntrl`, `digit`, `graph`, `lower`,
+    `print`, `punct`, `space`, `upper` and `xdigit`) and only contain ASCII
+    characters. Normalization is not applied: a letter followed by a combining
+    accent is two characters.
 
     Unlike `pstrglob`, this function never touches the filesystem, so it
     is safe to use as a general-purpose wildcard matcher (e.g. for the
@@ -83,7 +93,13 @@ PSTR_API int pstrglob_match(
     `pstrarray_t` elsewhere in pstring: initialize with `{0}` and free with
     `pstrarray_free`). Path components are separated by `/` on every
     platform; `\\` is additionally accepted as a separator on Windows.
-    Wildcards match bytes, as described in `pstrglob_match`.
+
+    With `PSTRGLOB_RECURSIVE`, a component that is exactly `**` stands for any
+    number of nested directories, including none. The components `src`, `**`
+    and `*.c` match both `src/a.c` and `src/format/json/b.c`. As the last
+    component, `**` matches all files and directories below. Links to
+    directories are not followed, and hidden directories are skipped without
+    `PSTRGLOB_PERIOD`. All results are sorted, even with `PSTRGLOB_NOSORT`.
 
     If no matches are found, returns `PSTRING_ENOENT` unless
     `PSTRGLOB_NOCHECK` is set, in which case `pattern` itself is appended

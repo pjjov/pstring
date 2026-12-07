@@ -71,6 +71,79 @@ int test_glob_match_errors(int seed, int rep) {
     return 0;
 }
 
+int test_glob_match_classes(int seed, int rep) {
+#define MATCH(pattern, name) pstrglob_match(pattern, PSTR(name), 0)
+    PF_ASSERT_ALWAYS(MATCH("v[[:digit:]]", "v1"));
+    PF_ASSERT_ALWAYS(!MATCH("v[[:digit:]]", "vx"));
+    PF_ASSERT_ALWAYS(MATCH("[[:alpha:]_][[:alnum:]_]*", "_a9"));
+    PF_ASSERT_ALWAYS(MATCH("[![:space:]]", "a"));
+    PF_ASSERT_ALWAYS(!MATCH("[![:space:]]", " "));
+    PF_ASSERT_ALWAYS(MATCH("[x[:upper:]0-3]", "2"));
+    PF_ASSERT_ALWAYS(!MATCH("[[:bogus:]]", "b"));
+    PF_ASSERT_ALWAYS(!MATCH("[[:alpha:]]", "š"));
+
+    /* not classes */
+    PF_ASSERT_ALWAYS(MATCH("[[:]", ":"));
+    PF_ASSERT_ALWAYS(MATCH("[[:]", "["));
+    PF_ASSERT_ALWAYS(MATCH("[]a]", "]"));
+    PF_ASSERT_ALWAYS(MATCH("[a-]", "-"));
+    PF_ASSERT_ALWAYS(MATCH("a[", "a["));
+    PF_ASSERT_ALWAYS(MATCH("[abc", "[abc"));
+    PF_ASSERT_ALWAYS(!MATCH("[.]a", ".a"));
+    return 0;
+}
+
+int test_glob_match_unicode(int seed, int rep) {
+    PF_ASSERT_ALWAYS(MATCH("?", "š"));
+    PF_ASSERT_ALWAYS(!MATCH("??", "š"));
+    PF_ASSERT_ALWAYS(MATCH("*?", "š"));
+    PF_ASSERT_ALWAYS(!MATCH("*??", "š"));
+    PF_ASSERT_ALWAYS(MATCH("[žš]ta", "šta"));
+    PF_ASSERT_ALWAYS(MATCH("[а-я]", "ж"));
+    PF_ASSERT_ALWAYS(!MATCH("[а-я]", "Ж"));
+    PF_ASSERT_ALWAYS(MATCH("[!a]", "😀"));
+    PF_ASSERT_ALWAYS(MATCH("*š*", "ašb"));
+
+    /* invalid bytes are separate characters */
+    PF_ASSERT_ALWAYS(MATCH("??", "\xC5\xC5"));
+    PF_ASSERT_ALWAYS(MATCH("[\xC5]", "\xC5"));
+    PF_ASSERT_ALWAYS(!MATCH("[\xC5]", "\xC6"));
+    PF_ASSERT_ALWAYS(!MATCH("*\xA1", "š"));
+#undef MATCH
+    return 0;
+}
+
+int test_glob_match_nocase(int seed, int rep) {
+    int flags = PSTRGLOB_NOCASE;
+    PF_ASSERT_ALWAYS(pstrglob_match("*.JPG", PSTR("a.jpg"), flags));
+    PF_ASSERT_ALWAYS(pstrglob_match("[a-c]x", PSTR("BX"), flags));
+    PF_ASSERT_ALWAYS(!pstrglob_match("[!a-c]x", PSTR("BX"), flags));
+    PF_ASSERT_ALWAYS(!pstrglob_match("@", PSTR("`"), flags));
+    PF_ASSERT_ALWAYS(!pstrglob_match("Š", PSTR("š"), flags));
+    PF_ASSERT_ALWAYS(!pstrglob_match("*.JPG", PSTR("a.jpg"), 0));
+    return 0;
+}
+
+int test_glob_match_backtrack(int seed, int rep) {
+    pstring_t name = { 0 }, pattern = { 0 };
+
+    PF_ASSERT_ALWAYS(pstrglob_match("*a*b*c", PSTR("xaxbxbcxc"), 0));
+    PF_ASSERT_ALWAYS(!pstrglob_match("*a*b*c", PSTR("xaxcxb"), 0));
+    PF_ASSERT_ALWAYS(pstrglob_match("**a**", PSTR("a"), 0));
+    PF_ASSERT_ALWAYS(pstrglob_match("***", PSTR(""), 0));
+
+    /* would never end if every `*` was retried */
+    PF_ASSERT_ALWAYS_EQ(pstrrepeat(&name, PSTR("a"), 2000), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrrepeat(&pattern, PSTR("a*"), 100), 0);
+    PF_ASSERT_ALWAYS(pstrglob_match(pstrbuf(&pattern), &name, 0));
+    PF_ASSERT_ALWAYS_EQ(pstrcatc(&pattern, 'b'), 0);
+    PF_ASSERT_ALWAYS(!pstrglob_match(pstrbuf(&pattern), &name, 0));
+
+    pstrfree(&name);
+    pstrfree(&pattern);
+    return 0;
+}
+
 static void make_tree(const char *root) {
     char path[512];
     MKDIR(root);
@@ -156,6 +229,75 @@ int test_glob_filesystem(int seed, int rep) {
     PF_ASSERT_ALWAYS(array_contains(&dst, pattern));
     pstrarray_free(&dst);
 
+    remove_tree(root);
+    return 0;
+}
+
+/* Globs `root/pattern` and writes the results to `out`, without `root/`. */
+static void glob_all(
+    pstring_t *out, const char *root, const char *pattern, int flags
+) {
+    pstring_t full = { 0 };
+    pstrarray_t found = { 0 };
+
+    pstrclear(out);
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&full, "%s/%s", root, pattern), 0);
+    int rc = pstrglob(&found, &full, flags, NULL);
+    PF_ASSERT_ALWAYS(rc == PSTRING_OK || rc == PSTRING_ENOENT);
+
+    for (size_t i = 0; i < found.length; i++)
+        PF_ASSERT_ALWAYS_EQ(
+            pstrfmt(out, "%s ", pstrbuf(&found.items[i]) + strlen(root) + 1), 0
+        );
+
+    pstrarray_free(&found);
+    pstrfree(&full);
+}
+
+int test_glob_recursive(int seed, int rep) {
+    char root[64];
+    char path[128];
+    pstring_t out = { 0 };
+    int flags = PSTRGLOB_RECURSIVE;
+
+    snprintf(root, sizeof(root), "pstring-glob-recursive-%d", getpid());
+    make_tree(root);
+
+#define EXPECT(pattern, flags, expected)      \
+    glob_all(&out, root, pattern, flags);     \
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&out), expected)
+
+    EXPECT("**/*.c", flags, "a.c b.c sub/d.c ");
+    EXPECT("**/*.c", 0, "sub/d.c ");
+    EXPECT("**", flags, "a.c b.c c.h sub sub/d.c ");
+    EXPECT("**", flags | PSTRGLOB_MARK, "a.c b.c c.h sub/ sub/d.c ");
+    EXPECT("**/d.c", flags, "sub/d.c ");
+    EXPECT("sub/**/d.c", flags, "sub/d.c ");
+    EXPECT("**/**/**/d.c", flags, "sub/d.c ");
+    EXPECT("**/sub/**/d.c", flags, "sub/d.c ");
+    EXPECT("**/*.nomatch", flags, "");
+    EXPECT("*/", PSTRGLOB_MARK, "sub/ ");
+
+    EXPECT("SUB/D.C", PSTRGLOB_NOCASE, "sub/d.c ");
+    EXPECT("s\\ub/d.c", 0, "sub/d.c ");
+
+    /* found through both `**` */
+    snprintf(path, sizeof(path), "%s/sub/sub", root);
+    PF_ASSERT_ALWAYS_EQ(MKDIR(path), 0);
+    EXPECT("**/sub/**", flags, "sub/d.c sub/sub ");
+    PF_ASSERT_ALWAYS_EQ(rmdir(path), 0);
+
+#ifndef _WIN32
+    /* links that lead to their own directory */
+    snprintf(path, sizeof(path), "%s/sub/loop", root);
+    PF_ASSERT_ALWAYS_EQ(symlink("..", path), 0);
+    EXPECT("**/*.c", flags, "a.c b.c sub/d.c ");
+    EXPECT("sub/**", flags, "sub/d.c sub/loop ");
+    remove(path);
+#endif
+#undef EXPECT
+
+    pstrfree(&out);
     remove_tree(root);
     return 0;
 }
@@ -291,8 +433,13 @@ const pf_test_t suite_glob[] = {
     { test_glob_match_period, "/pstring/glob/match_period" },
     { test_glob_match_escape, "/pstring/glob/match_escape" },
     { test_glob_match_errors, "/pstring/glob/match_errors" },
+    { test_glob_match_classes, "/pstring/glob/match_classes" },
+    { test_glob_match_unicode, "/pstring/glob/match_unicode" },
+    { test_glob_match_nocase, "/pstring/glob/match_nocase" },
+    { test_glob_match_backtrack, "/pstring/glob/match_backtrack" },
     { test_glob_filesystem, "/pstring/glob/filesystem" },
     { test_glob_errors, "/pstring/glob/errors" },
+    { test_glob_recursive, "/pstring/glob/recursive" },
     { test_brace_basic, "/pstring/glob/brace_basic" },
     { test_brace_nested, "/pstring/glob/brace_nested" },
     { test_brace_no_comma, "/pstring/glob/brace_no_comma" },

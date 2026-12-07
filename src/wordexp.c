@@ -1098,13 +1098,19 @@ static int default_expand_trim(pstring_t *out, const pstrexpand_trim_t *req) {
     long step = req->greedy ? -1 : 1;
 
     for (long n = start; n != stop; n += step) {
+        /* don't split a UTF-8 character */
+        long at = req->suffix ? len - n : n;
+        if (at > 0 && at < len
+            && ((unsigned char)pstrbuf(value)[at] & 0xC0) == 0x80)
+            continue;
+
         pstring_t piece;
         if (req->suffix)
             pstrrange(&piece, value, pstrend(value) - n, pstrend(value));
         else
             pstrrange(&piece, value, pstrbuf(value), pstrbuf(value) + n);
 
-        int rc = pstrglob_match(pattern, &piece, 0);
+        int rc = pstrglob_match(pattern, &piece, PSTRGLOB_PERIOD);
         if (rc < 0)
             return rc;
         if (rc == PSTRING_TRUE) {

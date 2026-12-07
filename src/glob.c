@@ -8,7 +8,9 @@
 #include <pstring/core.h>
 #include <pstring/glob.h>
 #include <pstring/transform.h>
+#include <pstring/unicode.h>
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,110 +18,187 @@
 #include <allocator.h>
 #include <allocator_std.h>
 
+#include <cpolyfill/ctype.h>
 #include <cpolyfill/dirent.h>
 #include <cpolyfill/fs.h>
+#include <cpolyfill/platform.h>
 
 #define PSTR_ARRAY_DEFAULT_ALLOCATOR NULL
 #include "array.h"
 
-/** ### pstrglob_match
+/* Reads the character at `*chr`, which must be before `end`. Bytes that are
+   not valid UTF-8 are separate characters, different from all others. */
+static uint32_t next_char(const char **chr, const char *end) {
+    const char *start = *chr;
+    uint32_t code;
 
-    A small backtracking matcher. `*` is handled by trying the shortest
-    possible expansion first and only backtracking (advancing the amount
-    of text `*` consumes) when the remainder of the pattern fails, which
-    keeps the common case (few wildcards) close to linear instead of
-    paying for exponential blowup on adversarial input. */
+    if (!pstr__read_code(chr, end, &code)) {
+        *chr = start + 1;
+        return 0x110000 + (unsigned char)*start;
+    }
+
+    return code;
+}
+
+/* The character with the opposite case, or `c` if it's not an ASCII letter. */
+static uint32_t flip_case(uint32_t c) {
+    return (c | 0x20) >= 'a' && (c | 0x20) <= 'z' ? c ^ 0x20 : c;
+}
+
+static int match_class(const char *name, size_t length, uint32_t c) {
+    static const struct {
+        const char *name;
+        bool (*test)(int c);
+    } classes[] = {
+        { "alnum", pf_isalnum }, { "alpha", pf_isalpha },
+        { "blank", pf_isblank }, { "cntrl", pf_iscntrl },
+        { "digit", pf_isdigit }, { "graph", pf_isgraph },
+        { "lower", pf_islower }, { "print", pf_isprint },
+        { "punct", pf_ispunct }, { "space", pf_isspace },
+        { "upper", pf_isupper }, { "xdigit", pf_isxdigit },
+    };
+
+    if (c >= 0x80)
+        return 0;
+
+    for (size_t i = 0; i < sizeof(classes) / sizeof(classes[0]); i++)
+        if (strlen(classes[i].name) == length
+            && 0 == memcmp(classes[i].name, name, length))
+            return classes[i].test((int)c);
+
+    return 0;
+}
+
+/* Returns the end of a class such as `[:alpha:]` that starts at `p`. */
+static const char *class_end(const char *p, const char *end) {
+    if (end - p < 4 || p[0] != '[' || p[1] != ':')
+        return NULL;
+
+    for (const char *c = p + 2; end - c >= 2; c++) {
+        if (c[0] == ':' && c[1] == ']')
+            return c + 2;
+        if (*c < 'a' || *c > 'z')
+            break;
+    }
+
+    return NULL;
+}
+
+/* Returns the `]` that closes the set which starts at `set`. */
+static const char *set_end(const char *set, const char *end) {
+    const char *p = set;
+
+    while (p < end) {
+        const char *next = class_end(p, end);
+        if (next)
+            p = next;
+        else if (*p == ']' && p > set) /* literal if it's the first one */
+            return p;
+        else
+            p++;
+    }
+
+    return NULL;
+}
+
+static int match_set(const char *set, const char *end, uint32_t c) {
+    while (set < end) {
+        const char *next = class_end(set, end);
+
+        if (next) {
+            if (match_class(set + 2, (size_t)(next - set) - 4, c))
+                return 1;
+            set = next;
+            continue;
+        }
+
+        uint32_t low = next_char(&set, end);
+        uint32_t high = low;
+
+        if (end - set >= 2 && *set == '-') {
+            set++;
+            high = next_char(&set, end);
+        }
+
+        if (low <= high ? c >= low && c <= high : c >= high && c <= low)
+            return 1;
+    }
+
+    return 0;
+}
+
+/* Matches the character `c` with the part of the pattern at `*p`, which is
+   not a `*`, and moves `*p` after it. */
+static int match_char(const char **p, const char *end, uint32_t c, int flags) {
+    uint32_t other = flags & PSTRGLOB_NOCASE ? flip_case(c) : c;
+
+    if (**p == '?') {
+        (*p)++;
+        return 1;
+    }
+
+    if (**p == '[') {
+        const char *set = *p + 1;
+        int negate = set < end && (*set == '!' || *set == '^');
+        set += negate;
+
+        /* without an end, it's a literal bracket */
+        const char *close = set_end(set, end);
+        if (close) {
+            *p = close + 1;
+            return (match_set(set, close, c) || match_set(set, close, other))
+                != negate;
+        }
+    }
+
+    if (**p == '\\' && !(flags & PSTRGLOB_NOESCAPE) && end - *p >= 2)
+        (*p)++;
+
+    uint32_t expected = next_char(p, end);
+    return expected == c || expected == other;
+}
+
+/* Only the last `*` has to be tried with more characters: if what comes after
+   it matches anywhere, it also matches with the shortest text for the ones
+   before. The time is at most the product of both lengths. */
 static int glob_match_here(
     const char *p, const char *pend, const char *s, const char *send, int flags
 ) {
-    while (p < pend) {
-        if (*p == '*') {
-            /* collapse consecutive '*' -- avoids redundant backtracking */
-            while (p < pend && *p == '*')
-                p++;
+    const char *star = NULL; /* pattern after the last `*` */
+    const char *retry = NULL;
 
-            if (p == pend)
-                return PSTRING_TRUE; /* trailing '*' matches the rest */
-
-            for (const char *cursor = s; cursor <= send; cursor++) {
-                if (glob_match_here(p, pend, cursor, send, flags))
-                    return PSTRING_TRUE;
-            }
-            return PSTRING_FALSE;
-        }
-
-        if (s == send)
-            return PSTRING_FALSE;
-
-        if (*p == '?') {
-            p++;
-            s++;
+    while (s < send) {
+        if (p < pend && *p == '*') {
+            star = ++p;
+            retry = s;
             continue;
         }
 
-        if (*p == '[' && p + 1 < pend) {
-            const char *set = p + 1;
-            int negate = 0;
+        if (p < pend) {
+            const char *nextP = p, *nextS = s;
+            uint32_t c = next_char(&nextS, send);
 
-            if (set < pend && (*set == '!' || *set == '^')) {
-                negate = 1;
-                set++;
-            }
-
-            const char *setStart = set;
-            const char *close = set;
-
-            /* a ']' as the very first set character is literal */
-            if (close < pend && *close == ']')
-                close++;
-            while (close < pend && *close != ']')
-                close++;
-
-            if (close >= pend) {
-                /* unterminated '[' -- treat as a literal bracket */
-                if (*s != '[')
-                    return PSTRING_FALSE;
-                p++;
-                s++;
+            if (match_char(&nextP, pend, c, flags)) {
+                p = nextP;
+                s = nextS;
                 continue;
             }
-
-            int found = 0;
-            for (const char *c = setStart; c < close; c++) {
-                if (c + 2 < close && c[1] == '-') {
-                    unsigned char lo = (unsigned char)c[0];
-                    unsigned char hi = (unsigned char)c[2];
-                    unsigned char ch = (unsigned char)*s;
-                    if (lo <= hi ? (ch >= lo && ch <= hi)
-                                 : (ch >= hi && ch <= lo)) {
-                        found = 1;
-                    }
-                    c += 2;
-                } else if (*c == *s) {
-                    found = 1;
-                }
-            }
-
-            if (found == negate)
-                return PSTRING_FALSE;
-
-            p = close + 1;
-            s++;
-            continue;
         }
 
-        if (*p == '\\' && !(flags & PSTRGLOB_NOESCAPE) && p + 1 < pend) {
-            p++;
-        }
-
-        if (*p != *s)
+        if (!star)
             return PSTRING_FALSE;
+        if (star == pend)
+            return PSTRING_TRUE;
 
-        p++;
-        s++;
+        next_char(&retry, send);
+        s = retry;
+        p = star;
     }
 
-    return s == send ? PSTRING_TRUE : PSTRING_FALSE;
+    while (p < pend && *p == '*')
+        p++;
+
+    return p == pend ? PSTRING_TRUE : PSTRING_FALSE;
 }
 
 int pstrglob_match(const char *pattern, const pstring_t *name, int flags) {
@@ -132,10 +211,10 @@ int pstrglob_match(const char *pattern, const pstring_t *name, int flags) {
     const char *send = pstrend(name);
 
     if (!(flags & PSTRGLOB_PERIOD) && s < send && *s == '.') {
-        /* a bare leading '*'/'?' in the pattern must not match a dotfile,
+        /* a leading wildcard in the pattern must not match a dotfile,
            matching the historical shell convention; an explicit leading
            '.' in the pattern is unaffected since it matches literally */
-        if (p < pend && (*p == '*' || *p == '?'))
+        if (p < pend && (*p == '*' || *p == '?' || *p == '['))
             return PSTRING_FALSE;
     }
 
@@ -144,10 +223,18 @@ int pstrglob_match(const char *pattern, const pstring_t *name, int flags) {
 
 /* ---- filesystem walking ------------------------------------------ */
 
+#define MAX_PATH_LENGTH 4096
+
 typedef PSTR_ARRAY(pstring_t) pstrglob_words_t;
 
+static void free_words(pstrglob_words_t *words) {
+    for (size_t i = 0; i < PSTR_ARRAY_LEN(words); i++)
+        pstrfree(PSTR_ARRAY_SLOT(words, i));
+    PSTR_ARRAY_FREE(words);
+}
+
 static int is_separator(char c) {
-#ifdef PSTRGLOB_WINDOWS
+#if PF_OS_WINDOWS
     return c == '/' || c == '\\';
 #else
     return c == '/';
@@ -166,12 +253,64 @@ static int needs_separator(const char *prefix) {
     return len > 0 && !is_separator(prefix[len - 1]);
 }
 
-static int has_wildcard(const char *s, size_t len) {
-    for (size_t i = 0; i < len; i++)
+/* Checks if a component can't be used as a name without listing files. */
+static int has_wildcard(const char *s, size_t len, int flags) {
+    for (size_t i = 0; i < len; i++) {
         if (s[i] == '*' || s[i] == '?' || s[i] == '[')
             return 1;
+        if ((flags & PSTRGLOB_NOCASE) && pf_isalpha((unsigned char)s[i]))
+            return 1;
+    }
     return 0;
 }
+
+/* Removes the escapes of a component without wildcards. */
+static void unescape(char *component, int flags) {
+    if (flags & PSTRGLOB_NOESCAPE)
+        return;
+
+    char *out = component;
+    for (const char *p = component; *p; p++) {
+        if (*p == '\\' && p[1])
+            p++;
+        *out++ = *p;
+    }
+    *out = '\0';
+}
+
+/* Adds the path `dir/name` to `out`. */
+static int add_path(
+    const char *dir,
+    const char *name,
+    int flags,
+    allocator_t *alloc,
+    pstrglob_words_t *out
+) {
+    char full[MAX_PATH_LENGTH];
+    int n = snprintf(
+        full, sizeof(full), "%s%s%s", dir, needs_separator(dir) ? "/" : "", name
+    );
+    if (n < 0 || (size_t)n >= sizeof(full))
+        return PSTRTHROW(PSTRING_ENOMEM, NULL);
+
+    if ((flags & PSTRGLOB_MARK) && needs_separator(full) && pf_is_dir(full)
+        && n + 1 < (int)sizeof(full)) {
+        full[n++] = '/';
+        full[n] = '\0';
+    }
+
+    pstring_t item;
+    if (pstrnew(&item, full, 0, alloc))
+        return PSTRTHROW(PSTRING_ENOMEM, NULL);
+    if (PSTR_ARRAY_PUSH(out, &item, 1)) {
+        pstrfree(&item);
+        return PSTRTHROW(PSTRING_ENOMEM, NULL);
+    }
+
+    return PSTRING_OK;
+}
+
+static int glob_cmp(const void *a, const void *b);
 
 /** Lists the immediate children of `dir` (an allocator-owned,
     null-terminated path; "" means the current directory) whose name
@@ -185,68 +324,38 @@ static int glob_list_dir(
     pstrglob_words_t *out
 ) {
     struct pf_dirent *entry;
-    int matched = 0;
     pf_dir_t *dp;
+    int rc = PSTRING_OK;
 
     if (!(dp = pf_opendir(dir[0] ? dir : ".")))
         return PSTRING_OK;
 
-    while ((entry = pf_readdir(dp))) {
+    while (!rc && (entry = pf_readdir(dp))) {
         if (0 == strcmp(entry->d_name, ".") || 0 == strcmp(entry->d_name, ".."))
             continue;
 
         pstring_t name;
         pstrwrap(&name, entry->d_name, 0, 0);
 
-        if (!pstrglob_match(pattern, &name, flags))
-            continue;
-
-        char full[4096];
-        int n = snprintf(
-            full,
-            sizeof(full),
-            "%s%s%s",
-            dir,
-            needs_separator(dir) ? "/" : "",
-            entry->d_name
-        );
-        if (n < 0 || (size_t)n >= sizeof(full)) {
-            pf_closedir(dp);
-            return PSTRTHROW(PSTRING_ENOMEM, NULL);
-        }
-
-        if ((flags & PSTRGLOB_MARK) && pf_is_dir(full)
-            && n + 1 < (int)sizeof(full)) {
-            full[n++] = '/';
-            full[n] = '\0';
-        }
-
-        pstring_t item;
-        if (pstrnew(&item, full, 0, alloc)) {
-            pf_closedir(dp);
-            return PSTRTHROW(PSTRING_ENOMEM, NULL);
-        }
-        if (PSTR_ARRAY_PUSH(out, &item, 1)) {
-            pstrfree(&item);
-            pf_closedir(dp);
-            return PSTRTHROW(PSTRING_ENOMEM, NULL);
-        }
-        matched = 1;
+        if (pstrglob_match(pattern, &name, flags) == PSTRING_TRUE)
+            rc = add_path(dir, entry->d_name, flags, alloc, out);
     }
 
     pf_closedir(dp);
-    (void)matched;
-    return PSTRING_OK;
+
+    if (!rc && !(flags & PSTRGLOB_NOSORT) && PSTR_ARRAY_LEN(out) > 1)
+        qsort(
+            PSTR_ARRAY_GET(out, 0),
+            PSTR_ARRAY_LEN(out),
+            sizeof(pstring_t),
+            glob_cmp
+        );
+
+    return rc;
 }
 
 static int glob_cmp(const void *a, const void *b) {
     return pstrcmp((const pstring_t *)a, (const pstring_t *)b);
-}
-
-static void free_words(pstrglob_words_t *words) {
-    for (size_t i = 0; i < PSTR_ARRAY_LEN(words); i++)
-        pstrfree(PSTR_ARRAY_SLOT(words, i));
-    PSTR_ARRAY_FREE(words);
 }
 
 /** Hands the (owned) contents of `words` over to `dst`, following the
@@ -297,7 +406,71 @@ static int glob_walk(
     int flags,
     allocator_t *alloc,
     pstrglob_words_t *out
+);
+
+/* Checks if the first component of a pattern is `**`. */
+static int is_recursive(const char *pat, size_t patlen, int flags) {
+    return (flags & PSTRGLOB_RECURSIVE) && patlen >= 2 && pat[0] == '*'
+        && pat[1] == '*' && (patlen == 2 || is_separator(pat[2]));
+}
+
+/** Expands a `**` component: matches `pat`, the rest of the pattern, inside of
+    `prefix` and all directories below it. Without the rest, everything below
+    `prefix` is added. Links to directories are not followed, since they can
+    lead back to a directory that contains them. */
+static int glob_walk_all(
+    const char *prefix,
+    const char *pat,
+    size_t patlen,
+    int isLast,
+    int flags,
+    allocator_t *alloc,
+    pstrglob_words_t *out
 ) {
+    int rc = isLast ? PSTRING_OK
+                    : glob_walk(prefix, pat, patlen, flags, alloc, out);
+    if (rc)
+        return rc;
+
+    pstrglob_words_t entries;
+    PSTR_ARRAY_WITH_ALLOCATOR(&entries, alloc);
+    rc = glob_list_dir(prefix, "*", flags & ~PSTRGLOB_MARK, alloc, &entries);
+
+    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&entries); i++) {
+        const char *path = pstrbuf(PSTR_ARRAY_SLOT(&entries, i));
+
+        if (isLast)
+            rc = add_path("", path, flags, alloc, out);
+        if (!rc && pf_is_dir(path) && !pf_is_symlink(path))
+            rc = glob_walk_all(path, pat, patlen, isLast, flags, alloc, out);
+    }
+
+    free_words(&entries);
+    return rc;
+}
+
+static int glob_walk(
+    const char *prefix,
+    const char *pat,
+    size_t patlen,
+    int flags,
+    allocator_t *alloc,
+    pstrglob_words_t *out
+) {
+    if (is_recursive(pat, patlen, flags)) {
+        /* `**` directly after another one doesn't change the result */
+        int isLast = patlen == 2;
+        while (!isLast && is_recursive(pat + 3, patlen - 3, flags)) {
+            pat += 3;
+            patlen -= 3;
+            isLast = patlen == 2;
+        }
+
+        pat += isLast ? 2 : 3;
+        patlen -= isLast ? 2 : 3;
+        return glob_walk_all(prefix, pat, patlen, isLast, flags, alloc, out);
+    }
+
     size_t i = 0;
     while (i < patlen && !is_separator(pat[i]))
         i++;
@@ -312,8 +485,10 @@ static int glob_walk(
     const char *rest = pat + i + (isLast ? 0 : 1);
     size_t restlen = isLast ? 0 : patlen - i - 1;
 
-    if (!has_wildcard(component, i)) {
-        char joined[4096];
+    if (!has_wildcard(component, i, flags)) {
+        unescape(component, flags);
+
+        char joined[MAX_PATH_LENGTH];
         int n = snprintf(
             joined,
             sizeof(joined),
@@ -325,79 +500,63 @@ static int glob_walk(
         if (n < 0 || (size_t)n >= sizeof(joined))
             return PSTRTHROW(PSTRING_ENOMEM, NULL);
 
-        if (isLast) {
-            if (!pf_exists(joined))
-                return PSTRING_OK;
+        if (!isLast)
+            return glob_walk(joined, rest, restlen, flags, alloc, out);
 
-            if ((flags & PSTRGLOB_MARK) && pf_is_dir(joined)
-                && n + 1 < (int)sizeof(joined)) {
-                joined[n++] = '/';
-                joined[n] = '\0';
-            }
+        return pf_exists(joined) ? add_path("", joined, flags, alloc, out)
+                                 : PSTRING_OK;
+    }
 
-            pstring_t item;
-            if (pstrnew(&item, joined, 0, alloc))
-                return PSTRTHROW(PSTRING_ENOMEM, NULL);
-            if (PSTR_ARRAY_PUSH(out, &item, 1)) {
-                pstrfree(&item);
-                return PSTRTHROW(PSTRING_ENOMEM, NULL);
-            }
-            return PSTRING_OK;
-        }
+    if (isLast) {
+        pstrglob_words_t matches;
+        PSTR_ARRAY_WITH_ALLOCATOR(&matches, alloc);
 
-        return glob_walk(joined, rest, restlen, flags, alloc, out);
+        int rc = glob_list_dir(prefix, component, flags, alloc, &matches);
+        size_t count = PSTR_ARRAY_LEN(&matches);
+
+        if (!rc && count > 0
+            && PSTR_ARRAY_PUSH(out, PSTR_ARRAY_GET(&matches, 0), count))
+            rc = PSTRTHROW(PSTRING_ENOMEM, NULL);
+
+        if (rc)
+            free_words(&matches);
+        else
+            PSTR_ARRAY_FREE(&matches);
+        return rc;
     }
 
     pstrglob_words_t matches;
     PSTR_ARRAY_WITH_ALLOCATOR(&matches, alloc);
-
     int rc = glob_list_dir(prefix, component, flags, alloc, &matches);
-    if (rc) {
-        PSTR_ARRAY_FREE(&matches);
-        return rc;
+
+    for (size_t k = 0; !rc && k < PSTR_ARRAY_LEN(&matches); k++) {
+        const char *dir = pstrbuf(PSTR_ARRAY_SLOT(&matches, k));
+        rc = glob_walk(dir, rest, restlen, flags, alloc, out);
     }
 
-    if (!(flags & PSTRGLOB_NOSORT) && PSTR_ARRAY_LEN(&matches) > 1) {
-        qsort(
-            PSTR_ARRAY_GET(&matches, 0),
-            PSTR_ARRAY_LEN(&matches),
-            sizeof(pstring_t),
-            glob_cmp
-        );
+    free_words(&matches);
+    return rc;
+}
+
+/* With more than one `**`, the same path can be found in different ways. */
+static void remove_duplicates(pstrglob_words_t *words) {
+    size_t count = PSTR_ARRAY_LEN(words);
+    size_t kept = 1;
+
+    if (count < 2)
+        return;
+
+    pstring_t *items = PSTR_ARRAY_GET(words, 0);
+    qsort(items, count, sizeof(pstring_t), glob_cmp);
+
+    for (size_t i = 1; i < count; i++) {
+        if (pstrequal(&items[i], &items[kept - 1]))
+            pstrfree(&items[i]);
+        else
+            items[kept++] = items[i];
     }
 
-    for (size_t k = 0; k < PSTR_ARRAY_LEN(&matches); k++) {
-        pstring_t *dir = PSTR_ARRAY_SLOT(&matches, k);
-
-        if (isLast) {
-            if (PSTR_ARRAY_PUSH(out, dir, 1)) {
-                for (; k < PSTR_ARRAY_LEN(&matches); k++)
-                    pstrfree(PSTR_ARRAY_SLOT(&matches, k));
-                PSTR_ARRAY_FREE(&matches);
-                return PSTRTHROW(PSTRING_ENOMEM, NULL);
-            }
-            continue;
-        }
-
-        char dirbuf[4096];
-        if (pstrlen(dir) >= sizeof(dirbuf)) {
-            pstrfree(dir);
-            continue;
-        }
-        memcpy(dirbuf, pstrbuf(dir), pstrlen(dir));
-        dirbuf[pstrlen(dir)] = '\0';
-        pstrfree(dir);
-
-        if ((rc = glob_walk(dirbuf, rest, restlen, flags, alloc, out))) {
-            for (k++; k < PSTR_ARRAY_LEN(&matches); k++)
-                pstrfree(PSTR_ARRAY_SLOT(&matches, k));
-            PSTR_ARRAY_FREE(&matches);
-            return rc;
-        }
-    }
-
-    PSTR_ARRAY_FREE(&matches);
-    return PSTRING_OK;
+    (void)PSTR_ARRAY_SETLEN(words, kept);
 }
 
 int pstrglob(
@@ -430,6 +589,9 @@ int pstrglob(
     }
 
     int rc = glob_walk(root, start, strlen(start), flags, alloc, &words);
+
+    if (!rc && (flags & PSTRGLOB_RECURSIVE))
+        remove_duplicates(&words);
 
     if (!rc && PSTR_ARRAY_LEN(&words) == 0) {
         if (flags & PSTRGLOB_NOCHECK) {
@@ -610,7 +772,7 @@ static int brace_expand_range(
                 rc = pstrcat(&item, PSTR_ARRAY_SLOT(&tail, i));
             if (!rc)
                 rc = PSTR_ARRAY_PUSH(out, &item, 1) ? PSTRTHROW_ENOMEM
-                                                  : PSTRING_OK;
+                                                    : PSTRING_OK;
             if (rc)
                 pstrfree(&item);
         }
@@ -657,7 +819,7 @@ static int brace_expand_range(
                     rc = pstrcat(&item, PSTR_ARRAY_SLOT(&suffixes, k));
                 if (!rc)
                     rc = PSTR_ARRAY_PUSH(out, &item, 1) ? PSTRTHROW_ENOMEM
-                                                      : PSTRING_OK;
+                                                        : PSTRING_OK;
                 if (rc)
                     pstrfree(&item);
             }

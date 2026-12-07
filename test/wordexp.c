@@ -233,6 +233,25 @@ int test_wordexp_trim(int seed, int rep) {
     PF_ASSERT_ALWAYS(pstrequals(&words.items[0], "hello", 0));
     pstrarray_free(&words);
 
+    /* whole characters are removed, and a leading dot isn't special */
+    setenv("PSTRING_TEST_TRIM_UTF8", "šaš", 1);
+    PF_ASSERT_ALWAYS_EQ(
+        expand_one(&words, "[${PSTRING_TEST_TRIM_UTF8%?}]", 0), 0
+    );
+    PF_ASSERT_ALWAYS(pstrequals(&words.items[0], "[ša]", 0));
+    pstrarray_free(&words);
+    PF_ASSERT_ALWAYS_EQ(
+        expand_one(&words, "[${PSTRING_TEST_TRIM_UTF8#?}]", 0), 0
+    );
+    PF_ASSERT_ALWAYS(pstrequals(&words.items[0], "[aš]", 0));
+    pstrarray_free(&words);
+    setenv("PSTRING_TEST_TRIM_UTF8", ".a.b", 1);
+    PF_ASSERT_ALWAYS_EQ(
+        expand_one(&words, "[${PSTRING_TEST_TRIM_UTF8##*.}]", 0), 0
+    );
+    PF_ASSERT_ALWAYS(pstrequals(&words.items[0], "[b]", 0));
+    pstrarray_free(&words);
+
     /* an unset variable trims to an empty value, not an error */
     PF_ASSERT_ALWAYS_EQ(expand_one(&words, "[${PSTRING_TEST_UNSET_TRIM#*}]", 0), 0);
     PF_ASSERT_ALWAYS(words.length == 1);
