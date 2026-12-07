@@ -874,6 +874,122 @@ int test_serde_depth(int seed, int rep) {
     return 0;
 }
 
+struct integers {
+    int8_t i8;
+    int16_t i16;
+    int32_t i32;
+    uint8_t u8;
+    uint16_t u16;
+    uint32_t u32;
+    uint64_t u64;
+};
+
+static int integer_fields(pserde_t *s, void *user) {
+    struct integers *v = user;
+    return pserde_int8(s, "i8", &v->i8) || pserde_int16(s, "i16", &v->i16)
+        || pserde_int32(s, "i32", &v->i32) || pserde_uint8(s, "u8", &v->u8)
+        || pserde_uint16(s, "u16", &v->u16) || pserde_uint32(s, "u32", &v->u32)
+        || pserde_uint64(s, "u64", &v->u64);
+}
+
+int test_serde_integers(int seed, int rep) {
+    const char *text = "{\"i8\":-128,\"i16\":-32768,\"i32\":-2147483648,"
+                       "\"u8\":255,\"u16\":65535,\"u32\":4294967295,"
+                       "\"u64\":9223372036854775807}";
+    static const char *const invalid[] = {
+        "{\"i8\":128}",    "{\"i8\":-129}",
+        "{\"i16\":32768}", "{\"i32\":2147483648}",
+        "{\"u8\":256}",    "{\"u8\":-1}",
+        "{\"u16\":65536}", "{\"u32\":4294967296}",
+        "{\"u64\":-1}",    "{\"u64\":18446744073709551615}",
+        "{\"u64\":1.5}",
+    };
+    struct integers v = { 0 };
+    pstring_t out = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(load("json", text, integer_fields, &v), 0);
+    PF_ASSERT_ALWAYS(v.i8 == INT8_MIN && v.i16 == INT16_MIN);
+    PF_ASSERT_ALWAYS(v.i32 == INT32_MIN && v.u8 == UINT8_MAX);
+    PF_ASSERT_ALWAYS(v.u16 == UINT16_MAX && v.u32 == UINT32_MAX);
+    PF_ASSERT_ALWAYS(v.u64 == INT64_MAX);
+    PF_ASSERT_ALWAYS_EQ(save("json", integer_fields, &v, &out), 0);
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&out), text);
+
+    struct integers before = v;
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        PF_ASSERT_ALWAYS_EQ(
+            load("json", invalid[i], integer_fields, &v), PSTRING_EINVAL
+        );
+        PF_ASSERT_ALWAYS_MEM_EQ(&v, &before, sizeof(v));
+    }
+
+    v.u64 = UINT64_MAX;
+    PF_ASSERT_ALWAYS_EQ(save("json", integer_fields, &v, &out), PSTRING_ERANGE);
+
+    pstrfree(&out);
+    return 0;
+}
+
+int test_serde_shortcuts(int seed, int rep) {
+    const char *path = "pstring-test-serde.tmp";
+    struct integers v = { .i8 = 1, .u64 = 2 }, w = { 0 };
+    pstring_t out = { 0 }, file = { 0 };
+    remove(path);
+
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&out, "> ", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(
+        pserde_save_buffer("json", &out, integer_fields, &v), 0
+    );
+    PF_ASSERT_ALWAYS(pstrprefix(&out, "> {\"i8\":1,", 0));
+
+    pstring_t doc;
+    PF_ASSERT_ALWAYS_EQ(pstrslice(&doc, &out, 2, pstrlen(&out)), 0);
+    PF_ASSERT_ALWAYS_EQ(
+        pserde_load_buffer("json", &doc, integer_fields, &w), 0
+    );
+    PF_ASSERT_ALWAYS(w.i8 == 1 && w.u64 == 2);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pserde_load_path("json", path, integer_fields, &w), PSTRING_ENOENT
+    );
+    PF_ASSERT_ALWAYS_EQ(pserde_save_path("json", path, integer_fields, &v), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrreadall(&file, path), 0);
+    PF_ASSERT_ALWAYS(pstrequal(&file, &doc));
+
+    w = (struct integers) { 0 };
+    PF_ASSERT_ALWAYS_EQ(pserde_load_path("json", path, integer_fields, &w), 0);
+    PF_ASSERT_ALWAYS(w.i8 == 1 && w.u64 == 2);
+
+    /* a value that can't be saved changes neither the string nor the file */
+    size_t length = pstrlen(&out);
+    v.u64 = UINT64_MAX;
+    PF_ASSERT_ALWAYS_EQ(
+        pserde_save_buffer("json", &out, integer_fields, &v), PSTRING_ERANGE
+    );
+    PF_ASSERT_ALWAYS(pstrlen(&out) == length);
+    PF_ASSERT_ALWAYS_EQ(
+        pserde_save_path("json", path, integer_fields, &v), PSTRING_ERANGE
+    );
+    pstrclear(&file);
+    PF_ASSERT_ALWAYS_EQ(pstrreadall(&file, path), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&file) == length - 2);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pserde_save_buffer("bogus", &out, integer_fields, &v), PSTRING_ENOSYS
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pserde_load_buffer("json", NULL, integer_fields, &v), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pserde_load_path("json", NULL, integer_fields, &v), PSTRING_EINVAL
+    );
+
+    PF_ASSERT_ALWAYS_EQ(remove(path), 0);
+    pstrfree(&out);
+    pstrfree(&file);
+    return 0;
+}
+
 const pf_test_t suite_serde[] = {
     { test_serde_save, "/pstring/serde/save" },
     { test_serde_load, "/pstring/serde/load" },
@@ -885,5 +1001,7 @@ const pf_test_t suite_serde[] = {
     { test_serde_xml, "/pstring/serde/xml" },
     { test_serde_formats, "/pstring/serde/formats" },
     { test_serde_depth, "/pstring/serde/depth" },
+    { test_serde_integers, "/pstring/serde/integers" },
+    { test_serde_shortcuts, "/pstring/serde/shortcuts" },
     { 0 },
 };

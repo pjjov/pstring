@@ -6,6 +6,7 @@
 */
 
 #include <pstring/core.h>
+#include <pstring/io.h>
 #include <pstring/object.h>
 #include <pstring/serde.h>
 #include <pstring/transform.h>
@@ -13,6 +14,7 @@
 #include <allocator.h>
 #include <allocator_std.h>
 #include <cpolyfill/attribute.h>
+#include <cpolyfill/io.h>
 #include <cpolyfill/stdc.h>
 
 #include "format/backend.h"
@@ -1487,7 +1489,8 @@ int pserde_save(
     return rc ? PSTRTHROW(rc, last_error) : PSTRING_OK;
 }
 
-int pserde_load(
+/* Like pserde_load, but never throws. */
+static int load_stream(
     const char *format, pf_stream_t *stream, pserde_fn fn, void *value
 ) {
     pserde_t s;
@@ -1495,14 +1498,114 @@ int pserde_load(
 
     if (!fn) {
         set_last_error("invalid argument");
-        return PSTRTHROW_EINVAL;
+        return PSTRING_EINVAL;
     }
 
     if ((rc = init_named(&s, format, PSERDE_LOAD, stream)))
-        return PSTRTHROW(rc, last_error);
+        return rc;
 
     rc = run(&s, fn, value, false);
     pserde_free(&s);
+    return rc;
+}
+
+int pserde_load(
+    const char *format, pf_stream_t *stream, pserde_fn fn, void *value
+) {
+    int rc = load_stream(format, stream, fn, value);
+    return rc ? PSTRTHROW(rc, last_error) : PSTRING_OK;
+}
+
+/* Reports an error that happened outside of a run. */
+static int fail_with(int code, const char *msg) {
+    set_last_error(msg);
+    return code;
+}
+
+static int save_buffer(
+    const char *format, pstring_t *out, pserde_fn fn, const void *value
+) {
+    pf_stream_t stream;
+    size_t length = pstrlen(out);
+
+    if (!out)
+        return fail_with(PSTRING_EINVAL, "invalid argument");
+    if (pf_stream_pstring(&stream, out))
+        return fail_with(PSTRING_ENOMEM, "out of memory");
+
+    int rc = pserde__save(format, &stream, fn, value);
+    pf_stream_close(&stream);
+
+    if (rc)
+        pstr__setlen(out, length);
+    return rc;
+}
+
+static int load_buffer(
+    const char *format, const pstring_t *in, pserde_fn fn, void *value
+) {
+    pf_stream_t stream;
+
+    if (!in)
+        return fail_with(PSTRING_EINVAL, "invalid argument");
+    if (pf_stream_memory(&stream, pstrbuf(in), pstrlen(in), false, NULL))
+        return fail_with(PSTRING_ENOMEM, "out of memory");
+
+    int rc = load_stream(format, &stream, fn, value);
+    pf_stream_close(&stream);
+    return rc;
+}
+
+int pserde_save_buffer(
+    const char *format, pstring_t *out, pserde_fn fn, const void *value
+) {
+    int rc = save_buffer(format, out, fn, value);
+    return rc ? PSTRTHROW(rc, last_error) : PSTRING_OK;
+}
+
+int pserde_load_buffer(
+    const char *format, const pstring_t *in, pserde_fn fn, void *value
+) {
+    int rc = load_buffer(format, in, fn, value);
+    return rc ? PSTRTHROW(rc, last_error) : PSTRING_OK;
+}
+
+int pserde_save_path(
+    const char *format, const char *path, pserde_fn fn, const void *value
+) {
+    pstring_t buffer = { 0 };
+    int rc;
+
+    if (!path)
+        rc = fail_with(PSTRING_EINVAL, "invalid argument");
+    else if (!(rc = save_buffer(format, &buffer, fn, value))) {
+        rc = pf_write_file(path, pstrbuf(&buffer), pstrlen(&buffer), 0);
+        if (rc)
+            set_last_error("can't write the file");
+    }
+
+    pstrfree(&buffer);
+    return rc ? PSTRTHROW(rc, last_error) : PSTRING_OK;
+}
+
+int pserde_load_path(
+    const char *format, const char *path, pserde_fn fn, void *value
+) {
+    void *data;
+    size_t size;
+    int rc;
+
+    if (!path)
+        rc = fail_with(PSTRING_EINVAL, "invalid argument");
+    else if ((rc = pf_read_file(path, &data, &size, &standard_allocator)))
+        set_last_error("can't read the file");
+    else {
+        pstring_t text;
+        pstrwrapb(&text, data, size, size);
+        rc = load_buffer(format, &text, fn, value);
+        pf_read_file_free(data, size, &standard_allocator);
+    }
+
     return rc ? PSTRTHROW(rc, last_error) : PSTRING_OK;
 }
 
@@ -1753,7 +1856,7 @@ static bool field_integer(
                 (long long)min,
                 (long long)max
             );
-        else if (kind == INT_SIZE)
+        else if (kind == INT_SIZE && (status ? o->as.double_ < 0 : x < 0))
             fail(s, PSTRING_EINVAL, "expected a non-negative integer");
         else
             fail(s, PSTRING_EINVAL, "integer out of range");
@@ -1782,6 +1885,9 @@ static bool field_integer(
 INT_FIELD(int, int, INT_MIN, INT_MAX)
 INT_FIELD(long, long, LONG_MIN, LONG_MAX)
 INT_FIELD(int64, int64_t, INT64_MIN, INT64_MAX)
+INT_FIELD(int8, int8_t, INT8_MIN, INT8_MAX)
+INT_FIELD(int16, int16_t, INT16_MIN, INT16_MAX)
+INT_FIELD(int32, int32_t, INT32_MIN, INT32_MAX)
 
 #undef INT_FIELD
 
@@ -1810,25 +1916,46 @@ bool pserde_int64_range(
     return field_integer(s, name, min, max, INT_RANGE, value, &set);
 }
 
-bool pserde_size(pserde_t *s, const char *name, size_t *value) {
-    const int64_t max = SIZE_MAX > INT64_MAX ? INT64_MAX : (int64_t)SIZE_MAX;
+static bool field_unsigned(
+    pserde_t *s, const char *name, uint64_t max, uint64_t *value, bool *set
+) {
+    *set = false;
 
-    if (!value)
-        return bad_arg(s, "invalid argument");
-
-    if (pserde_saving(s) && (uint64_t)*value > (uint64_t)INT64_MAX) {
-        stop_with(s, PSTRING_ERANGE, "size out of range");
+    if (pserde_saving(s) && *value > (uint64_t)INT64_MAX) {
+        stop_with(s, PSTRING_ERANGE, "integer out of range");
         return false;
     }
 
     int64_t v = (int64_t)*value;
-    bool set;
-    bool taken = field_integer(s, name, 0, max, INT_SIZE, &v, &set);
+    int64_t limit = max > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)max;
+    bool taken = field_integer(s, name, 0, limit, INT_SIZE, &v, set);
 
-    if (set)
-        *value = (size_t)v;
+    if (*set)
+        *value = (uint64_t)v;
     return taken;
 }
+
+#define UINT_FIELD(NAME, TYPE, MAX)                                  \
+    bool pserde_##NAME(pserde_t *s, const char *name, TYPE *value) { \
+        if (!value)                                                  \
+            return bad_arg(s, "invalid argument");                   \
+                                                                     \
+        uint64_t v = *value;                                         \
+        bool set;                                                    \
+        bool taken = field_unsigned(s, name, MAX, &v, &set);         \
+                                                                     \
+        if (set)                                                     \
+            *value = (TYPE)v;                                        \
+        return taken;                                                \
+    }
+
+UINT_FIELD(size, size_t, SIZE_MAX)
+UINT_FIELD(uint8, uint8_t, UINT8_MAX)
+UINT_FIELD(uint16, uint16_t, UINT16_MAX)
+UINT_FIELD(uint32, uint32_t, UINT32_MAX)
+UINT_FIELD(uint64, uint64_t, UINT64_MAX)
+
+#undef UINT_FIELD
 
 bool pserde_bool(pserde_t *s, const char *name, bool *value) {
     struct seg g;

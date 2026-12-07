@@ -185,6 +185,35 @@ PSTR_API int pserde_load(
     const char *format, pf_stream_t *stream, pserde_fn fn, void *value
 );
 
+/** Saves `value` in `format` to the end of the string `out`, which is left
+    unchanged on failure, or loads it from the document in `in`.
+
+    ```c
+    pserde_save_buffer("json", &str, config_fields, &cfg);
+    pserde_load_buffer("json", &str, config_fields, &cfg);
+    ```
+    Errors: the errors of `pserde_save` and `pserde_load`.
+*/
+PSTR_API int pserde_save_buffer(
+    const char *format, pstring_t *out, pserde_fn fn, const void *value
+);
+PSTR_API int pserde_load_buffer(
+    const char *format, const pstring_t *in, pserde_fn fn, void *value
+);
+
+/** Saves `value` in `format` to the file at `path`, replacing it, or loads it
+    from there. The file is only opened after `value` was saved in memory, so an
+    invalid value doesn't change it.
+    Errors: the errors of `pserde_save` and `pserde_load`, ENOENT, other negated
+    POSIX error codes.
+*/
+PSTR_API int pserde_save_path(
+    const char *format, const char *path, pserde_fn fn, const void *value
+);
+PSTR_API int pserde_load_path(
+    const char *format, const char *path, pserde_fn fn, void *value
+);
+
 /** Saves `value` into the object `out`, replacing its value but not its
     key, or loads it from the tree `in`.
     Errors: EINVAL, ENOMEM, ERANGE (too deep).
@@ -297,6 +326,8 @@ PSTR_API bool pserde_require(pserde_t *s, const char *name);
 
 /** Scalars. Integers must fit the target type, and `_range` also checks
     bounds. A number is accepted for an integer only without a fraction.
+    Formats store integers as `int64_t`, so larger values of `pserde_size` and
+    `pserde_uint64` can't be saved (ERANGE) or loaded.
 
     Like every field function, these name their key with `name`, and `NULL`
     stands for the value itself, which is what a value callback (a list
@@ -316,6 +347,13 @@ PSTR_API bool pserde_int64_range(
     pserde_t *s, const char *name, int64_t min, int64_t max, int64_t *value
 );
 PSTR_API bool pserde_size(pserde_t *s, const char *name, size_t *value);
+PSTR_API bool pserde_int8(pserde_t *s, const char *name, int8_t *value);
+PSTR_API bool pserde_int16(pserde_t *s, const char *name, int16_t *value);
+PSTR_API bool pserde_int32(pserde_t *s, const char *name, int32_t *value);
+PSTR_API bool pserde_uint8(pserde_t *s, const char *name, uint8_t *value);
+PSTR_API bool pserde_uint16(pserde_t *s, const char *name, uint16_t *value);
+PSTR_API bool pserde_uint32(pserde_t *s, const char *name, uint32_t *value);
+PSTR_API bool pserde_uint64(pserde_t *s, const char *name, uint64_t *value);
 PSTR_API bool pserde_float(pserde_t *s, const char *name, float *value);
 PSTR_API bool pserde_double(pserde_t *s, const char *name, double *value);
 

@@ -56,7 +56,8 @@ PSTR_API int pstrwriteall(const pstring_t *str, const char *path);
 /** Writes the entire string `str` to the file at `path` like `pstrwriteall`,
     but never leaves a partially written file behind. The string is written to
     a temporary file in the same directory, which then replaces `path`. If
-    anything fails, the previous file is left unchanged.
+    anything fails, the previous file is left unchanged. If `path` is a symbolic
+    link, the link is replaced and not the file it points to.
     Errors: EINVAL, ENOENT, ENOMEM, EIO, other negated POSIX error codes.
 */
 PSTR_API int pstrwriteatomic(const pstring_t *str, const char *path);
