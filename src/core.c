@@ -73,8 +73,7 @@ int pstralloc(pstring_t *out, size_t capacity, allocator_t *alloc) {
         alloc = &standard_allocator;
         if (capacity <= PSTRING_SSO_SIZE) {
             out->buffer = NULL;
-            out->sso.buffer[PSTRING_SSO_SIZE] = '\0';
-            out->sso.length = 0;
+            pstr__setlen(out, 0);
             return PSTRING_OK;
         }
     }
@@ -88,8 +87,8 @@ int pstralloc(pstring_t *out, size_t capacity, allocator_t *alloc) {
 
     out->base.allocator = alloc;
     out->base.capacity = capacity - 1;
-    out->base.length = 0;
     out->buffer = buffer;
+    pstr__setlen(out, 0);
     return PSTRING_OK;
 }
 
@@ -410,7 +409,7 @@ int pstrgrow(pstring_t *str, size_t count) {
         if (pstralloc(&tmp, PSTRING_SSO_SIZE + count, NULL))
             return PSTRING_ENOMEM;
 
-        memcpy(pstrbuf(&tmp), str->sso.buffer, PSTRING_SSO_SIZE);
+        memcpy(pstrbuf(&tmp), str->sso.buffer, PSTRING_SSO_SIZE + 1);
         tmp.base.length = str->sso.length;
         *str = tmp;
         return PSTRING_OK;

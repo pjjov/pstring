@@ -743,6 +743,41 @@ int test_pstring_array(int seed, int rep) {
     return 0;
 }
 
+/* Leaves freed blocks filled with something other than zeros. */
+static void dirty_heap(void) {
+    pstring_t blocks[8];
+    for (size_t i = 0; i < 8; i++) {
+        PF_ASSERT_ALWAYS_EQ(pstralloc(&blocks[i], 32 * (i + 1), NULL), 0);
+        memset(pstrbuf(&blocks[i]), 'Z', pstrcap(&blocks[i]));
+    }
+    for (size_t i = 0; i < 8; i++)
+        pstrfree(&blocks[i]);
+}
+
+int test_pstring_terminated(int seed, int rep) {
+    pstring_t str;
+
+    /* both inline and allocated */
+    for (size_t size = 0; size <= 256; size += 32) {
+        dirty_heap();
+        memset(&str, 'Z', sizeof(str));
+        PF_ASSERT_ALWAYS_EQ(pstralloc(&str, size, NULL), 0);
+        PF_ASSERT_ALWAYS_EQ(strlen(pstrbuf(&str)), 0);
+        pstrfree(&str);
+    }
+
+    /* a full inline string moves to the heap */
+    str = (pstring_t) { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrinsertc(&str, 0, PSTRING_SSO_SIZE, 'a'), 0);
+    PF_ASSERT_ALWAYS(pstrsso(&str));
+    dirty_heap();
+    PF_ASSERT_ALWAYS_EQ(pstrreserve(&str, 1), 0);
+    PF_ASSERT_ALWAYS(!pstrsso(&str));
+    PF_ASSERT_ALWAYS_EQ(strlen(pstrbuf(&str)), PSTRING_SSO_SIZE);
+    pstrfree(&str);
+    return 0;
+}
+
 const pf_test_t suite_pstring[] = {
     { test_pstring_new, "/pstring/new" },
     { test_pstring_alloc, "/pstring/alloc" },
@@ -768,5 +803,6 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_indent, "/pstring/indent" },
     { test_pstring_distance, "/pstring/distance" },
     { test_pstring_array, "/pstring/array" },
+    { test_pstring_terminated, "/pstring/terminated" },
     { 0 },
 };
