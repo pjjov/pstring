@@ -112,6 +112,14 @@ pstring_dep = declare_dependency(
 
 meson.override_dependency('pstring', pstring_dep)
 
+# A wrap of allocator_t doesn't install a .pc file, and requiring one that doesn't
+# exist would make pkg-config fail. Only pattern/posix.h includes its headers.
+pkg_requires = ['cpolyfill']
+
+if allocator_dep.type_name() == 'pkgconfig'
+    pkg_requires += 'allocator_t'
+endif
+
 pkg = import('pkgconfig')
 pkg.generate(
     lib,
@@ -119,10 +127,7 @@ pkg.generate(
     filebase: 'pstring',
     description: 'Fully-featured string library for C.',
     version: meson.project_version(),
-    requires: [
-        'allocator_t',
-        'cpolyfill',
-    ],
+    requires: pkg_requires,
     extra_cflags: ['-I${includedir}'] + public_args,
 )
 
