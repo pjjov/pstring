@@ -76,7 +76,8 @@ int pstrrcat(pstring_t *dst, const pstring_t *src) {
 
 int pstrrcats(pstring_t *dst, const char *src, size_t length) {
     pstring_t tmp;
-    pstrwrap(&tmp, (char *)src, length, length);
+    if (pstrwrap(&tmp, (char *)src, length, length))
+        return PSTRING_EINVAL;
     return pstrrcat(dst, &tmp);
 }
 
@@ -120,7 +121,8 @@ int pstrinsertc(pstring_t *dst, size_t at, size_t count, char chr) {
 
 int pstrinserts(pstring_t *dst, size_t at, const char *src, size_t length) {
     pstring_t tmp;
-    pstrwrap(&tmp, (char *)src, length, length);
+    if (pstrwrap(&tmp, (char *)src, length, length))
+        return PSTRING_EINVAL;
     return pstrinsert(dst, at, &tmp);
 }
 

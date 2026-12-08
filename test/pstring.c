@@ -790,6 +790,22 @@ int test_pstring_terminated(int seed, int rep) {
     return 0;
 }
 
+int test_pstring_null(int seed, int rep) {
+    pstring_t str = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&str, "text", 0), 0);
+    PF_ASSERT_ALWAYS(!pstrequals(&str, NULL, 0));
+    PF_ASSERT_ALWAYS(!pstrequalb(&str, NULL, 0));
+    PF_ASSERT_ALWAYS(pstrequalb(PSTR(""), NULL, 0));
+    PF_ASSERT_ALWAYS_EQ(pstrcmps(&str, NULL, 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&str, NULL, 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrrcats(&str, NULL, 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrinserts(&str, 1, NULL, 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "text", 0));
+    pstrfree(&str);
+    return 0;
+}
+
 int test_pstring_drop(int seed, int rep) {
     pstring_t str = PSTRWRAP("[text];");
     pstring_t owned = { 0 };
@@ -826,6 +842,7 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_new, "/pstring/new" },
     { test_pstring_alloc, "/pstring/alloc" },
     { test_pstring_wrap_slice, "/pstring/wrap_slice" },
+    { test_pstring_null, "/pstring/null" },
     { test_pstring_drop, "/pstring/drop" },
     { test_pstring_resize, "/pstring/resize" },
     { test_pstring_compare, "/pstring/compare" },

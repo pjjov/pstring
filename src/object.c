@@ -569,7 +569,8 @@ int pstrobj_copy_string(pstrobj_t *obj, const char *str, size_t len) {
         return PSTRTHROW_EINVAL;
 
     pstring_t tmp;
-    pstrwrap(&tmp, (char *)str, len, 0);
+    if (pstrwrap(&tmp, (char *)str, len, 0))
+        return PSTRING_EINVAL;
     return pstrobj_copy_pstring(obj, &tmp);
 }
 
@@ -590,7 +591,8 @@ int pstrobj_wrap_string(pstrobj_t *obj, const char *str, size_t len) {
         return PSTRTHROW_EINVAL;
 
     pstring_t tmp;
-    pstrwrap(&tmp, (char *)str, len, 0);
+    if (pstrwrap(&tmp, (char *)str, len, 0))
+        return PSTRING_EINVAL;
     return pstrobj_wrap_pstring(obj, &tmp);
 }
 
@@ -657,7 +659,8 @@ int pstrobj_copy_keys(pstrobj_t *obj, const char *str, size_t len) {
         return PSTRTHROW_EINVAL;
 
     pstring_t tmp;
-    pstrwrap(&tmp, (char *)str, len, 0);
+    if (pstrwrap(&tmp, (char *)str, len, 0))
+        return PSTRING_EINVAL;
     return pstrobj_copy_key(obj, &tmp);
 }
 
@@ -678,7 +681,8 @@ int pstrobj_wrap_keys(pstrobj_t *obj, const char *str, size_t len) {
         return PSTRTHROW_EINVAL;
 
     pstring_t tmp;
-    pstrwrap(&tmp, (char *)str, len, 0);
+    if (pstrwrap(&tmp, (char *)str, len, 0))
+        return PSTRING_EINVAL;
     return pstrobj_wrap_key(obj, &tmp);
 }
 

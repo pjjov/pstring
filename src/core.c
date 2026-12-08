@@ -445,19 +445,22 @@ int pstrshrink(pstring_t *str) {
 
 int pstrequals(const pstring_t *left, const char *right, size_t length) {
     pstring_t tmp;
-    pstrwrap(&tmp, (char *)right, length, length);
+    if (pstrwrap(&tmp, (char *)right, length, length))
+        return PSTRING_FALSE;
     return pstrequal(left, &tmp);
 }
 
 int pstrequalb(const pstring_t *left, const char *right, size_t length) {
-    pstring_t tmp;
-    pstrwrapb(&tmp, (char *)right, length, length);
+    pstring_t tmp = { 0 };
+    if (length > 0 && pstrwrapb(&tmp, (char *)right, length, length))
+        return PSTRING_FALSE;
     return pstrequal(left, &tmp);
 }
 
 int pstrcmps(const pstring_t *left, const char *right, size_t length) {
     pstring_t tmp;
-    pstrwrap(&tmp, (char *)right, length, length);
+    if (pstrwrap(&tmp, (char *)right, length, length))
+        return PSTRING_EINVAL;
     return pstrcmp(left, &tmp);
 }
 

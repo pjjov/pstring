@@ -884,7 +884,21 @@ int test_object_json_pretty(int seed, int rep) {
     return 0;
 }
 
+int test_object_null(int seed, int rep) {
+    pstrobj_t *obj = pstrobj_new(NULL);
+
+    PF_ASSERT_ALWAYS(obj);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_copy_string(obj, NULL, 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_wrap_string(obj, NULL, 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_copy_keys(obj, NULL, 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_wrap_keys(obj, NULL, 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(obj->type == PSTROBJ_NULL && !obj->key);
+    pstrobj_free(obj);
+    return 0;
+}
+
 const pf_test_t suite_object[] = {
+    { test_object_null, "/pstring/object/null" },
     { test_object_scalars, "/pstring/object/scalars" },
     { test_object_defaults, "/pstring/object/defaults" },
     { test_object_string, "/pstring/object/string" },
