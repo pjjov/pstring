@@ -10,7 +10,9 @@
 #include <cpolyfill/io.h>
 #include <cpolyfill/test.h>
 
+#include <pstring/object.h>
 #include <pstring/pstring.h>
+#include <pstring/serde.h>
 
 #include <stdint.h>
 #include <stdio.h>

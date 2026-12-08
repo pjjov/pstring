@@ -30,9 +30,8 @@ if get_option('fuzz')
 endif
 
 subdir('encoding')
-subdir('format')
 
-src = encoding_src + format_src + files(
+src = encoding_src + files(
     'core.c',
     'encoding.c',
     'eval.c',
@@ -41,10 +40,8 @@ src = encoding_src + format_src + files(
     'global.c',
     'io.c',
     'number.c',
-    'object.c',
     'pattern.c',
     'search.c',
-    'serde.c',
     'simd.c',
     'transform.c',
     'unicode.c',
@@ -116,3 +113,44 @@ pkg.generate(
     ],
     extra_cflags: ['-I${includedir}'] + public_args,
 )
+
+# A separate library, for programs that only need strings. It depends on
+# pstring, which must not use any of its functions.
+if get_option('serde')
+    subdir('format')
+
+    serde_lib = library(
+        'pstring-serde',
+        sources: format_src + files(
+            'object.c',
+            'serde.c',
+        ),
+        version: meson.project_version(),
+        c_args: args + public_args,
+        gnu_symbol_visibility: 'hidden',
+        link_with: lib,
+        dependencies: [
+            allocator_dep,
+            cpolyfill_dep,
+        ],
+        include_directories: inc,
+        install: true,
+    )
+
+    pstring_serde_dep = declare_dependency(
+        link_with: serde_lib,
+        dependencies: pstring_dep,
+    )
+
+    meson.override_dependency('pstring-serde', pstring_serde_dep)
+
+    # It uses private functions of pstring, so the versions have to match.
+    pkg.generate(
+        serde_lib,
+        name: 'pstring-serde',
+        filebase: 'pstring-serde',
+        description: 'Dynamic objects and serialization for pstring.',
+        version: meson.project_version(),
+        requires: ['pstring = ' + meson.project_version()],
+    )
+endif

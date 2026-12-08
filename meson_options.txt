@@ -21,6 +21,13 @@ option(
     description: 'Build the functions that need Unicode tables (about 70 KB in total): letter casing, graphemes, width and character classes'
 )
 
+option(
+    'serde',
+    type: 'boolean',
+    value: true,
+    description: 'Build the pstring-serde library: dynamic objects, serialization, JSON and XML'
+)
+
 # This changes the layout of pstring_t, so it has to be the same in the library
 # and the programs that use it. An option passes it on to both.
 option(

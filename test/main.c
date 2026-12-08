@@ -32,11 +32,13 @@ int main(int argc, char *argv[]) {
         { "eval", 1, suite_eval },
         { "format", 1, suite_format },
         { "glob", 1, suite_glob },
-        { "object", 1, suite_object },
         { "wordexp", 1, suite_wordexp },
         { "pattern", 1, suite_pattern },
-        { "serde", 1, suite_serde },
         { "unicode", 1, suite_unicode },
+#ifdef PSTRING_TEST_SERDE
+        { "object", 1, suite_object },
+        { "serde", 1, suite_serde },
+#endif
 #ifndef PSTRING_NO_UNICODE_TABLES
         { "casing", 1, suite_casing },
 #endif

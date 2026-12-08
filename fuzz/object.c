@@ -9,6 +9,9 @@
 
 #include "fuzz.h"
 
+#include <pstring/object.h>
+#include <pstring/serde.h>
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (size == 0)
         return 0;

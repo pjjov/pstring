@@ -14,6 +14,11 @@ test_deps = [
     allocator_dep,
 ]
 
+if get_option('serde')
+    test_args += '-DPSTRING_TEST_SERDE'
+    test_deps += pstring_serde_dep
+endif
+
 pcre2_dep = dependency(
     'libpcre2-8',
     required: false,
@@ -41,16 +46,21 @@ test_src = files(
     'glob.c',
     'io.c',
     'main.c',
-    'object.c',
     'pattern.c',
     'pstring.c',
-    'serde.c',
     'unicode.c',
     'wordexp.c',
 )
 
 if get_option('unicode_tables')
     test_src += files('casing.c')
+endif
+
+if get_option('serde')
+    test_src += files(
+        'object.c',
+        'serde.c',
+    )
 endif
 
 tests = executable(

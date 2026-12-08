@@ -20,8 +20,8 @@
     - `%P` - prints the passed `pstring_t *` argument.
     - `%D` - prints calendar time using the passed format.
     - `%J` - saves a value as compact JSON, taking a `pserde_fn` and a
-      pointer to the value. It's registered by the module that defines them,
-      `<pstring/serde.h>`.
+      pointer to the value. It's registered by the `pstring-serde` library
+      (see `<pstring/serde.h>`).
     - `%!` - encodes the following format option using the specified encoding.
     - `%Ib`, `%Ub` - prints `int8_t` and `uint8_t` respectively.
     - `%Iw`, `%Uw` - prints `int16_t` and `uint16_t` respectively.
@@ -200,12 +200,14 @@ PSTR_API int pstrtodouble(double *out, const pstring_t *str, size_t *length);
 /* Read a number at `*chr` and move it to the first character after. Without a
    number, EINVAL is returned. If it's out of range, ERANGE is returned and the
    nearest value is stored in `out`. `pstr__read_uint64` doesn't accept a sign.
-   These functions never throw. */
-int pstr__read_int64(int64_t *out, const char **chr, const char *end, int base);
-int pstr__read_uint64(
+   These functions never throw. They are exported for pstring-serde. */
+PSTR_API int pstr__read_int64(
+    int64_t *out, const char **chr, const char *end, int base
+);
+PSTR_API int pstr__read_uint64(
     uint64_t *out, const char **chr, const char *end, int base
 );
-int pstr__read_double(double *out, const char **chr, const char *end);
+PSTR_API int pstr__read_double(double *out, const char **chr, const char *end);
 
 #ifdef __cplusplus
 }

@@ -3,17 +3,25 @@
 
 # Run with: ./build-fuzz/fuzz/fuzz-encoding -max_total_time=60 corpus/
 
-foreach name : ['encoding', 'expand', 'object', 'text']
+fuzz_targets = ['encoding', 'expand', 'text']
+fuzz_deps = [
+    pstring_dep,
+    cpolyfill_dep,
+    allocator_dep,
+]
+
+if get_option('serde')
+    fuzz_targets += 'object'
+    fuzz_deps += pstring_serde_dep
+endif
+
+foreach name : fuzz_targets
     executable(
         'fuzz-' + name,
         sources: name + '.c',
         c_args: ['-fsanitize=fuzzer'],
         link_args: ['-fsanitize=fuzzer'],
-        dependencies: [
-            pstring_dep,
-            cpolyfill_dep,
-            allocator_dep,
-        ],
+        dependencies: fuzz_deps,
         install: false,
     )
 endforeach

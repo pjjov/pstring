@@ -12,9 +12,10 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 
 | Path | Contents |
 | ---- | -------- |
-| `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `casing`, `unicode`, `format`, `encoding`, `io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all. |
+| `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `casing`, `unicode`, `format`, `encoding`, `io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all, except for `object` and `serde`. |
 | `include/pstring/pattern/*.h` | Header-only regex adapters (`posix`, `pcre2`, `onig`). The library never links these engines. |
 | `src/*.c` | One file per module, plus `global.c` (exceptions), `number.c` (number parsing, declared in `format.h`) and `simd.c` (SSE2/SSSE3/AVX2/NEON paths). |
+| `src/object.c`, `src/serde.c`, `src/format/` | The `pstring-serde` library. It can use `pstring`, but not the other way around. |
 | `src/encoding/`, `src/format/` | Encoders and decoders, and the JSON/XML formats (`backend.h` declares them for `serde.c` and `object.c`). |
 | `src/array.h`, `src/stream.h` | Private helpers, never installed (see "cpolyfill" below). |
 | `src/unicode.c`, `src/unicode_text.c` | The `unicode` module: functions without and with Unicode tables. |
@@ -51,6 +52,8 @@ meson test -C build                       # all suites, TAP
   defines `PSTRING_NO_UNICODE_TABLES` for the library and its users. Check
   this build too when you touch either module. Other modules must not depend
   on their functions.
+- `-Dserde=false` leaves out the `pstring-serde` library. The private functions
+  of `pstring` that it uses (`pstr__read_*`) have to be marked with `PSTR_API`.
 - `-Dsso_extend=N` changes the layout of `pstring_t`. Check it (40, for
   example) when you touch `core.h` or code that depends on the size of inline
   strings.
@@ -126,7 +129,8 @@ and tell the user which pages need regenerating.
 - **Source file:** add it to the `files(...)` list in `src/meson.build`, or
   to the `meson.build` of `src/encoding/` or `src/format/`.
 - **Public header:** add it to `headers` in the root `meson.build`,
-  include it from `include/pstring/pstring.h`, and add its man page to
+  include it from `include/pstring/pstring.h` (unless it belongs to
+  `pstring-serde`), and add its man page to
   `install_man`. Also link its reference page from `README.md`.
 - **Test:**
   - Write `int test_<module>_<name>(int seed, int rep)`, returning 0. Check

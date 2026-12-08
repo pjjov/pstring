@@ -10,6 +10,9 @@
 
 /** Module: Serialization of C values through callbacks.
 
+    This module is a part of the `pstring-serde` library, which has to be linked
+    in addition to `pstring`. It isn't included by `<pstring/pstring.h>`.
+
     A `pserde_fn` describes the fields of one C struct, and the same callback
     saves, loads and releases it:
 

@@ -9,6 +9,11 @@
 
 #include <pstring/pstring.h>
 
+#ifdef PSTRING_TEST_SERDE
+    #include <pstring/object.h>
+    #include <pstring/serde.h>
+#endif
+
 #ifdef PSTRING_TEST_PCRE2
     #include <pstring/pattern/pcre2.h>
 #endif
@@ -44,6 +49,15 @@ static int check_pattern(const char *pattern) {
     return 0;
 }
 
+#ifdef PSTRING_TEST_SERDE
+static int point[2] = { 1, 2 };
+
+static int point_fields(pserde_t *s, void *value) {
+    int *p = static_cast<int *>(value);
+    return pserde_int(s, "x", &p[0]) || pserde_int(s, "y", &p[1]);
+}
+#endif
+
 int main() {
     pstring_t str = { };
     pstring_t slice = PSTRWRAP("slice");
@@ -57,6 +71,13 @@ int main() {
     CHECK(pstrfmt(&str, " %P %d", &slice, 42) == PSTRING_OK);
     CHECK(pstrequals(&str, "a and b slice 42", 0));
     pstrfree(&str);
+
+#ifdef PSTRING_TEST_SERDE
+    str = pstring_t();
+    CHECK(pstrfmt(&str, "%J", point_fields, &point) == PSTRING_OK);
+    CHECK(pstrequals(&str, "{\"x\":1,\"y\":2}", 0));
+    pstrfree(&str);
+#endif
 
     (void)check_pattern;
 

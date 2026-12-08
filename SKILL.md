@@ -25,9 +25,13 @@ pstring_dep = dependency('pstring')   # installed, or subprojects/pstring.wrap
 cc main.c $(pkg-config --cflags --libs pstring)
 ```
 
-`#include <pstring/pstring.h>` brings in every module, or include only what
-you use: `core`, `search`, `transform`, `casing`, `unicode`, `format`,
-`encoding`, `io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`.
+`#include <pstring/pstring.h>` brings in every module of this library, or
+include only what you use: `core`, `search`, `transform`, `casing`, `unicode`,
+`format`, `encoding`, `io`, `eval`, `glob`, `wordexp`, `pattern`.
+
+The `object` and `serde` modules are in a second library, `pstring-serde`. To
+use them, include `<pstring/object.h>` or `<pstring/serde.h>` and link
+`pstring-serde` in the same way, which also links `pstring`.
 
 The headers also work in C++11. There, `PSTR(x)` is only valid until the end of
 the full expression, so use it for arguments and `PSTRWRAP(x)` for variables.
@@ -166,7 +170,7 @@ pstrfree(&s);
     - `%!enc` encodes the next conversion, e.g. `"%!html%P"`, or
       `"%!*%s"` with the encoding name as an argument
   - `%J` saves a value as compact JSON: pass a `pserde_fn` and a pointer
-    to the value (see `<pstring/serde.h>`).
+    to the value (see `<pstring/serde.h>`, needs `pstring-serde`).
   - `pstrfmt_register('V', fn)` adds a specifier for your own type; `fn` takes
     its arguments with `va_arg(args->list, type)`.
   - `pstrprintf` and `pstrerrorf` write to stdout and stderr.
@@ -286,6 +290,8 @@ The Meson option `-Dunicode_tables=false` makes the library about 70 KB
 smaller by leaving out `<pstring/casing.h>`, graphemes, width, padding and
 character classes. Those functions are then not declared, and
 `PSTRING_NO_UNICODE_TABLES` is defined through pkg-config and Meson.
+
+The Meson option `-Dserde=false` leaves out the `pstring-serde` library.
 
 The Meson option `-Dsso_extend=N` adds `N` bytes to every `pstring_t`, to store
 longer strings inline. Never define `PSTRING_SSO_EXTEND` by hand: it changes the

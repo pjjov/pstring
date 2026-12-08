@@ -10,6 +10,9 @@
 
 /** Module: Dynamic object handling and serialization.
 
+    This module is a part of the `pstring-serde` library, which has to be linked
+    in addition to `pstring`. It isn't included by `<pstring/pstring.h>`.
+
     `pstrobj_t` represents a dynamically typed object which can be saved to and
     loaded from various formats. The whole object is kept in memory.
 

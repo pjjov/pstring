@@ -18,15 +18,25 @@ headers = files(
     'include/pstring/format.h',
     'include/pstring/glob.h',
     'include/pstring/io.h',
-    'include/pstring/object.h',
     'include/pstring/pattern.h',
     'include/pstring/pstring.h',
     'include/pstring/search.h',
-    'include/pstring/serde.h',
     'include/pstring/transform.h',
     'include/pstring/unicode.h',
     'include/pstring/wordexp.h',
 )
+
+if get_option('serde')
+    headers += files(
+        'include/pstring/object.h',
+        'include/pstring/serde.h',
+    )
+
+    install_man(
+        'docs/manual/pstring-object.3',
+        'docs/manual/pstring-serde.3',
+    )
+endif
 
 install_headers(
     headers,
@@ -48,13 +58,11 @@ install_man(
     'docs/manual/pstring-format.3',
     'docs/manual/pstring-glob.3',
     'docs/manual/pstring-io.3',
-    'docs/manual/pstring-object.3',
     'docs/manual/pstring-pattern-onig.3',
     'docs/manual/pstring-pattern-pcre2.3',
     'docs/manual/pstring-pattern-posix.3',
     'docs/manual/pstring-pattern.3',
     'docs/manual/pstring-search.3',
-    'docs/manual/pstring-serde.3',
     'docs/manual/pstring-transform.3',
     'docs/manual/pstring-unicode.3',
     'docs/manual/pstring-wordexp.3',

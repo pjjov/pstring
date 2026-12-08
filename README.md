@@ -87,6 +87,11 @@ meson install
 To make the library smaller, letter casing and other functions that need
 Unicode tables can be excluded with `-Dunicode_tables=false`.
 
+Dynamic objects, serialization and the JSON and XML formats are in a separate
+library, `pstring-serde`. Programs that use `<pstring/object.h>` or
+`<pstring/serde.h>` need to link it as well. It can be excluded with
+`-Dserde=false`.
+
 ## License
 
 See [LICENSE](./LICENSE) file for more information.
