@@ -270,9 +270,9 @@ pstrarray_free(&caps);
 - `pstrbrace` expands `{a,b}` braces and `{01..10}` ranges. The number of
   results can be exponential, so limit untrusted input.
 - `pstrexpand` does POSIX shell word expansion: tilde, `$VAR`, `$(cmd)`,
-  arithmetic and splitting. By default `$(cmd)` runs a shell: pass
-  `PSTREXPAND_NOCMD` for untrusted input, or supply your own callbacks with
-  `pstrexpand_with`.
+  arithmetic and splitting. `$(cmd)` fails with `PSTREXPAND_CMDSUB` unless you
+  pass `PSTREXPAND_CMD`; never do that for untrusted input. Supply your own
+  callbacks with `pstrexpand_with`.
 - `pstreval` evaluates an arithmetic expression.
 
 ## Build-time options

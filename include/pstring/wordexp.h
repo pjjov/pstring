@@ -16,8 +16,7 @@
     ```c
     pstrarray_t words = { 0 };
     int rc = pstrexpand(
-        &words, PSTR("~/src *.{c,h} \"$NAME\" $((1 + 2))"), PSTREXPAND_NOCMD,
-        NULL
+        &words, PSTR("~/src *.{c,h} \"$NAME\" $((1 + 2))"), 0, NULL
     );
     if (rc == PSTRING_OK)
         pstrarray_free(&words);
@@ -41,9 +40,9 @@
     `${NAME#pattern}`, `${NAME##pattern}`, `${NAME%pattern}` and
     `${NAME%%pattern}`. Nothing is expanded inside of `word` and `pattern`.
 
-    > By default, commands are run by the shell. Use `PSTREXPAND_NOCMD` for
-    > strings from an untrusted source. They can still read environment
-    > variables and list files.
+    > Commands are only run with `PSTREXPAND_CMD`, which must not be used for
+    > strings from an untrusted source. Even without it, they can read
+    > environment variables and list files.
 
     This module can be excluded from the library with the `shell` build option.
     In that case, `PSTRING_NO_SHELL` is defined and nothing below is available.
@@ -104,18 +103,20 @@ enum pstrexpand_hook {
 };
 
 /** Flags for the `pstrexpand` family of functions. They are also passed to the
-    callback, which is responsible for the first two. */
+    callback, which is responsible for `PSTREXPAND_UNDEF` and
+    `PSTREXPAND_CMD`. */
 enum pstrexpand_flags {
     /** Fail with `PSTREXPAND_BADVAL` if a variable is not set, instead of
         replacing it with an empty string. */
     PSTREXPAND_UNDEF = 0x1,
     /** Free the words that are already in `dst` before replacing them. */
     PSTREXPAND_REUSE = 0x2,
-    /** Fail with `PSTREXPAND_CMDSUB` instead of running a command. */
-    PSTREXPAND_NOCMD = 0x4,
     /** Add words to the end of `dst`, keeping the ones that are already in it.
         This flag has priority over `PSTREXPAND_REUSE`. */
     PSTREXPAND_APPEND = 0x8,
+    /** Run commands with the shell, instead of failing with
+        `PSTREXPAND_CMDSUB`. */
+    PSTREXPAND_CMD = 0x10,
 };
 
 /** Error codes of the default callback, which mirror <wordexp.h> codes. */
@@ -126,7 +127,7 @@ enum pstrexpand_error {
     /** A variable is not set (with `PSTREXPAND_UNDEF` or `${NAME:?word}`) or
         it's not a number in an arithmetic expression. */
     PSTREXPAND_BADVAL = -201,
-    /** A command is not allowed (with `PSTREXPAND_NOCMD`) or can't be run. */
+    /** A command is not allowed (without `PSTREXPAND_CMD`) or can't be run. */
     PSTREXPAND_CMDSUB = -202,
     /** Invalid syntax of an arithmetic expression. */
     PSTREXPAND_SYNTAX = -203,
@@ -188,7 +189,8 @@ PSTR_API int pstrexpand_with(
 );
 
 /** The default callback. Variables come from the environment of the process,
-    and commands are run by the shell. `user` is ignored.
+    and commands are run by the shell if `flags` has `PSTREXPAND_CMD`. `user` is
+    ignored.
 */
 PSTR_API int pstrexpand_default_cb(
     void *dst, void *src, int flags, int kind, void *user

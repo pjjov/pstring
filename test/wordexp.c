@@ -157,12 +157,12 @@ int test_wordexp_arithmetic(int seed, int rep) {
 int test_wordexp_command_sub(int seed, int rep) {
     pstrarray_t words = { 0 };
 
-    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "$(echo hi)", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "$(echo hi)", PSTREXPAND_CMD), 0);
     PF_ASSERT_ALWAYS(words.length == 1);
     PF_ASSERT_ALWAYS(pstrequals(&words.items[0], "hi", 0));
     pstrarray_free(&words);
 
-    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "`echo hi`", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "`echo hi`", PSTREXPAND_CMD), 0);
     PF_ASSERT_ALWAYS(words.length == 1);
     PF_ASSERT_ALWAYS(pstrequals(&words.items[0], "hi", 0));
     pstrarray_free(&words);
@@ -172,10 +172,14 @@ int test_wordexp_command_sub(int seed, int rep) {
 
 int test_wordexp_command_sub_nocmd(int seed, int rep) {
     pstrarray_t words = { 0 };
-    pstring_t src = PSTRWRAP("$(echo hi)");
-    PF_ASSERT_ALWAYS(
-        PSTREXPAND_CMDSUB == pstrexpand(&words, &src, PSTREXPAND_NOCMD, NULL)
+
+    /* commands are only run if the flag is given */
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "$(echo hi)", 0), PSTREXPAND_CMDSUB);
+    PF_ASSERT_ALWAYS_EQ(
+        expand_one(&words, "\"a `echo hi`\"", PSTREXPAND_UNDEF),
+        PSTREXPAND_CMDSUB
     );
+    PF_ASSERT_ALWAYS(words.length == 0);
     return 0;
 }
 

@@ -68,7 +68,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     case 3:
         if (pstrstrcount(&src, PSTR("{")) <= 4
             && pstrstrcount(&src, PSTR("..")) <= 1
-            && pstrexpand(&words, &src, PSTREXPAND_NOCMD, expand) == PSTRING_OK)
+            && pstrexpand(&words, &src, 0, expand) == PSTRING_OK)
             pstrarray_free(&words);
         break;
     }

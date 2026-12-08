@@ -1358,7 +1358,7 @@ int pstrexpand_default_cb(
         return default_expand_brace(dst, src, flags);
     case PSTREXPAND_CMD_PAREN:
     case PSTREXPAND_CMD_TICK:
-        if (flags & PSTREXPAND_NOCMD)
+        if (!(flags & PSTREXPAND_CMD))
             return PSTREXPAND_CMDSUB;
         return default_expand_command(dst, src);
     case PSTREXPAND_ARITHMETIC:
