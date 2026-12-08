@@ -656,6 +656,7 @@ static const char *type_name(int type) {
     case PSTROBJ_BOOL:
         return "a boolean";
     case PSTROBJ_LONG:
+    case PSTROBJ_ULONG:
         return "an integer";
     case PSTROBJ_DOUBLE:
         return "a number";
@@ -1196,6 +1197,9 @@ static bool load_text(pserde_t *s, pstring_t *out, char *buf, size_t size) {
         break;
     case PSTROBJ_LONG:
         len = snprintf(buf, size, "%lld", (long long)o->as.long_);
+        break;
+    case PSTROBJ_ULONG:
+        len = snprintf(buf, size, "%llu", (unsigned long long)o->as.ulong_);
         break;
     case PSTROBJ_DOUBLE:
         len = pstr__format_double(buf, size, o->as.double_);
@@ -1817,7 +1821,20 @@ bool pserde_require(pserde_t *s, const char *name) {
    scalars
    ================================================================== */
 
-enum { INT_PLAIN, INT_RANGE, INT_SIZE };
+enum { INT_PLAIN, INT_RANGE };
+
+/* The pending number, or NULL after reporting anything else. */
+static const pstrobj_t *load_integer(pserde_t *s) {
+    const pstrobj_t *o = load_scalar(s, "an integer");
+
+    if (o && o->type != PSTROBJ_LONG && o->type != PSTROBJ_ULONG
+        && o->type != PSTROBJ_DOUBLE) {
+        mismatch(s, "an integer");
+        return NULL;
+    }
+
+    return o;
+}
 
 /* An integer kept as int64_t. Returns whether the field took the value,
    and sets `*set` when `*v` was loaded. */
@@ -1849,15 +1866,10 @@ static bool field_integer(
 
     take(s);
 
-    const pstrobj_t *o = load_scalar(s, "an integer");
+    const pstrobj_t *o = load_integer(s);
 
     if (!o)
         return true;
-
-    if (o->type != PSTROBJ_LONG && o->type != PSTROBJ_DOUBLE) {
-        mismatch(s, "an integer");
-        return true;
-    }
 
     int64_t x = pstrobj_expect_int64(o, &status);
 
@@ -1872,8 +1884,6 @@ static bool field_integer(
                 (long long)min,
                 (long long)max
             );
-        else if (kind == INT_SIZE && (status ? o->as.double_ < 0 : x < 0))
-            fail(s, PSTRING_EINVAL, "expected a non-negative integer");
         else
             fail(s, PSTRING_EINVAL, "integer out of range");
     } else {
@@ -1935,20 +1945,54 @@ bool pserde_int64_range(
 static bool field_unsigned(
     pserde_t *s, const char *name, uint64_t max, uint64_t *value, bool *set
 ) {
+    struct seg g;
+    int status = 0;
+
     *set = false;
 
-    if (pserde_saving(s) && *value > (uint64_t)INT64_MAX) {
-        stop_with(s, PSTRING_ERANGE, "integer out of range");
+    if (save_begin(s, name, &g)) {
+        pstrobj_t o;
+
+        if (*value > (uint64_t)INT64_MAX) {
+            scalar_init(&o, PSTROBJ_ULONG);
+            o.as.ulong_ = *value;
+        } else {
+            scalar_init(&o, PSTROBJ_LONG);
+            o.as.long_ = (int64_t)*value;
+        }
+
+        w_scalar(s, &o);
+        pop(s, &g);
         return false;
     }
 
-    int64_t v = (int64_t)*value;
-    int64_t limit = max > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)max;
-    bool taken = field_integer(s, name, 0, limit, INT_SIZE, &v, set);
+    if (!matches(s, name))
+        return false;
 
-    if (*set)
-        *value = (uint64_t)v;
-    return taken;
+    take(s);
+
+    const pstrobj_t *o = load_integer(s);
+
+    if (!o)
+        return true;
+
+    uint64_t x = pstrobj_expect_uint64(o, &status);
+
+    if (status == PSTRING_EINVAL)
+        fail(s, PSTRING_EINVAL, "expected an integer, got %g", o->as.double_);
+    else if (
+        (o->type == PSTROBJ_LONG && o->as.long_ < 0)
+        || (o->type == PSTROBJ_DOUBLE && o->as.double_ < 0)
+    )
+        fail(s, PSTRING_EINVAL, "expected a non-negative integer");
+    else if (status || x > max)
+        fail(s, PSTRING_EINVAL, "integer out of range");
+    else {
+        *value = x;
+        *set = true;
+    }
+
+    return true;
 }
 
 #define UINT_FIELD(NAME, TYPE, MAX)                                  \
@@ -2034,6 +2078,8 @@ static bool field_number(
 
     if (o->type == PSTROBJ_LONG)
         d = (double)o->as.long_;
+    else if (o->type == PSTROBJ_ULONG)
+        d = (double)o->as.ulong_;
     else if (o->type == PSTROBJ_DOUBLE)
         d = o->as.double_;
     else {

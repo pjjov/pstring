@@ -565,6 +565,18 @@ int pstrobj_set_int64(pstrobj_t *obj, int64_t value) {
     return PSTRING_OK;
 }
 
+int pstrobj_set_uint64(pstrobj_t *obj, uint64_t value) {
+    if (value <= (uint64_t)INT64_MAX)
+        return pstrobj_set_int64(obj, (int64_t)value);
+    if (!obj)
+        return PSTRTHROW_EINVAL;
+
+    reset_value(obj);
+    obj->type = PSTROBJ_ULONG;
+    obj->as.ulong_ = value;
+    return PSTRING_OK;
+}
+
 int pstrobj_set_float(pstrobj_t *obj, float value) {
     return pstrobj_set_double(obj, value);
 }
@@ -789,6 +801,9 @@ static int read_int64(const pstrobj_t *obj, int64_t *out) {
         return PSTRING_OK;
     }
 
+    if (obj->type == PSTROBJ_ULONG)
+        return PSTRING_ERANGE;
+
     if (obj->type == PSTROBJ_DOUBLE) {
         double d = obj->as.double_;
 
@@ -803,6 +818,32 @@ static int read_int64(const pstrobj_t *obj, int64_t *out) {
     }
 
     return PSTRING_EINVAL;
+}
+
+static int read_uint64(const pstrobj_t *obj, uint64_t *out) {
+    int64_t value;
+    int rc = read_int64(obj, &value);
+
+    if (rc == PSTRING_OK) {
+        *out = (uint64_t)value;
+        return value >= 0 ? PSTRING_OK : PSTRING_ERANGE;
+    }
+
+    if (rc != PSTRING_ERANGE)
+        return rc;
+
+    if (obj->type == PSTROBJ_ULONG) {
+        *out = obj->as.ulong_;
+        return PSTRING_OK;
+    }
+
+    /* Doubles this large have no fraction. */
+    if (obj->as.double_ >= 0x1p63 && obj->as.double_ < 0x1p64) {
+        *out = (uint64_t)obj->as.double_;
+        return PSTRING_OK;
+    }
+
+    return PSTRING_ERANGE;
 }
 
 static int read_ranged(
@@ -867,6 +908,18 @@ int64_t pstrobj_expect_int64(const pstrobj_t *obj, int *status) {
     return value;
 }
 
+uint64_t pstrobj_expect_uint64(const pstrobj_t *obj, int *status) {
+    uint64_t value;
+    int rc = read_uint64(obj, &value);
+
+    if (rc) {
+        set_status(status, rc);
+        return 0;
+    }
+
+    return value;
+}
+
 long pstrobj_expect_long(const pstrobj_t *obj, int *status) {
     int64_t value;
     int rc = read_ranged(obj, LONG_MIN, LONG_MAX, &value);
@@ -894,6 +947,8 @@ int pstrobj_expect_int(const pstrobj_t *obj, int *status) {
 double pstrobj_expect_double(const pstrobj_t *obj, int *status) {
     if (obj && obj->type == PSTROBJ_LONG)
         return (double)obj->as.long_;
+    if (obj && obj->type == PSTROBJ_ULONG)
+        return (double)obj->as.ulong_;
     if (obj && obj->type == PSTROBJ_DOUBLE)
         return obj->as.double_;
 
@@ -915,6 +970,7 @@ float pstrobj_expect_float(const pstrobj_t *obj, int *status) {
 IMPL_DEFAULT(int, int)
 IMPL_DEFAULT(long, long)
 IMPL_DEFAULT(int64, int64_t)
+IMPL_DEFAULT(uint64, uint64_t)
 IMPL_DEFAULT(float, float)
 IMPL_DEFAULT(double, double)
 
@@ -1289,6 +1345,8 @@ void *pstrobj_query_value(const pstrobj_t *obj, const char *query) {
         return &res->as.bool_;
     case PSTROBJ_LONG:
         return &res->as.long_;
+    case PSTROBJ_ULONG:
+        return &res->as.ulong_;
     case PSTROBJ_DOUBLE:
         return &res->as.double_;
     case PSTROBJ_STRING:
@@ -1321,6 +1379,9 @@ static int copy_value(pstrobj_t *dst, const pstrobj_t *src, int depth) {
         break;
     case PSTROBJ_LONG:
         dst->as.long_ = src->as.long_;
+        break;
+    case PSTROBJ_ULONG:
+        dst->as.ulong_ = src->as.ulong_;
         break;
     case PSTROBJ_DOUBLE:
         dst->as.double_ = src->as.double_;
@@ -1404,16 +1465,20 @@ pstrobj_t *pstrobj_clone(const pstrobj_t *obj, allocator_t *allocator) {
 
 static int numbers_equal(const pstrobj_t *a, const pstrobj_t *b) {
     int64_t x, y;
+    uint64_t ux, uy;
 
     if (a->type == PSTROBJ_DOUBLE && b->type == PSTROBJ_DOUBLE)
         return a->as.double_ == b->as.double_;
 
     /* One of them is an integer: equal only to an integral double. */
-    return !read_int64(a, &x) && !read_int64(b, &y) && x == y;
+    if (!read_int64(a, &x))
+        return !read_int64(b, &y) && x == y;
+    return !read_uint64(a, &ux) && !read_uint64(b, &uy) && ux == uy;
 }
 
 static int is_number(const pstrobj_t *obj) {
-    return obj->type == PSTROBJ_LONG || obj->type == PSTROBJ_DOUBLE;
+    return obj->type == PSTROBJ_LONG || obj->type == PSTROBJ_ULONG
+        || obj->type == PSTROBJ_DOUBLE;
 }
 
 static int equal_value(const pstrobj_t *a, const pstrobj_t *b, int depth) {

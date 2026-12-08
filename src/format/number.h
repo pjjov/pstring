@@ -69,13 +69,14 @@ static inline int pstr__number_kind(const char *text, size_t len) {
 }
 
 /* Sets `out` to the number in `text`. An integer too large for int64_t
-   becomes a double. Returns EINVAL when `text` is not a JSON number. */
+   and uint64_t becomes a double. Returns EINVAL when `text` is not a JSON number. */
 static inline int pstr__parse_number(
     pstrobj_t *out, const char *text, size_t len
 ) {
     int kind = pstr__number_kind(text, len);
     const char *chr = text;
     int64_t integer;
+    uint64_t large;
     double value;
 
     if (kind == 0)
@@ -83,6 +84,11 @@ static inline int pstr__parse_number(
 
     if (kind == 1 && !pstr__read_int64(&integer, &chr, text + len, 10))
         return pstrobj_set_int64(out, integer);
+
+    /* fails if there is a sign */
+    chr = text;
+    if (kind == 1 && !pstr__read_uint64(&large, &chr, text + len, 10))
+        return pstrobj_set_uint64(out, large);
 
     chr = text;
     int rc = pstr__read_double(&value, &chr, text + len);

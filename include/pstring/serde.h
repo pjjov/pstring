@@ -329,8 +329,7 @@ PSTR_API bool pserde_require(pserde_t *s, const char *name);
 
 /** Scalars. Integers must fit the target type, and `_range` also checks
     bounds. A number is accepted for an integer only without a fraction.
-    Formats store integers as `int64_t`, so larger values of `pserde_size` and
-    `pserde_uint64` can't be saved (ERANGE) or loaded.
+    All values of `pserde_uint64` can be saved and loaded.
 
     Like every field function, these name their key with `name`, and `NULL`
     stands for the value itself, which is what a value callback (a list
@@ -521,7 +520,8 @@ struct pserde_format_t {
     int (*open)(pserde_t *s);
     void (*close)(pserde_t *s);
 
-    /* Writer: `kind` is PSTROBJ_DICT or PSTROBJ_LIST. */
+    /* Writer: `kind` is PSTROBJ_DICT or PSTROBJ_LIST. An integer is either a
+       PSTROBJ_LONG or, if it's larger than INT64_MAX, a PSTROBJ_ULONG. */
     int (*begin)(pserde_t *s, int kind);
     int (*end)(pserde_t *s, int kind);
     int (*key)(pserde_t *s, const pstring_t *key);

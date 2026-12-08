@@ -506,7 +506,39 @@ int test_object_json_limits(int seed, int rep) {
     PF_ASSERT_ALWAYS(pstrlen(pstrobj_expect_pstring(obj, &status)) == 10000);
     pstrobj_free(obj);
 
-    /* integers beyond int64_t become doubles */
+    /* integers up to UINT64_MAX are exact */
+    static const char *const large[] = {
+        "9223372036854775808",
+        "18446744073709551615",
+    };
+    for (size_t i = 0; i < 2; i++) {
+        pstring_t out = { 0 };
+        pstrclear(&src);
+        pstrcats(&src, large[i], 0);
+        obj = pstrobj_from_buffer("json", &src, NULL);
+        PF_ASSERT_ALWAYS(obj && obj->type == PSTROBJ_ULONG);
+        PF_ASSERT_ALWAYS(
+            pstrobj_expect_uint64(obj, &status)
+            == (i ? UINT64_MAX : (uint64_t)INT64_MAX + 1)
+        );
+        PF_ASSERT_ALWAYS_EQ(pstrobj_to_buffer(obj, "json", &out), 0);
+        PF_ASSERT_ALWAYS(pstrequal(&out, &src));
+        pstrclear(&out);
+        PF_ASSERT_ALWAYS_EQ(pstrobj_to_buffer(obj, "xml", &out), 0);
+        pstrobj_t *again = pstrobj_from_buffer("xml", &out, NULL);
+        PF_ASSERT_ALWAYS(again && pstrobj_equal(obj, again));
+        pstrobj_free(again);
+        pstrobj_free(obj);
+        pstrfree(&out);
+    }
+
+    /* and the rest become doubles */
+    pstrclear(&src);
+    pstrcats(&src, "-9223372036854775809", 0);
+    obj = pstrobj_from_buffer("json", &src, NULL);
+    PF_ASSERT_ALWAYS(obj && obj->type == PSTROBJ_DOUBLE);
+    pstrobj_free(obj);
+
     pstrclear(&src);
     pstrcats(&src, "99999999999999999999", 0);
     obj = pstrobj_from_buffer("json", &src, NULL);
@@ -884,6 +916,56 @@ int test_object_json_pretty(int seed, int rep) {
     return 0;
 }
 
+int test_object_uint64(int seed, int rep) {
+    pstrobj_t *a = pstrobj_new(NULL), *b = pstrobj_new(NULL);
+    int status = 0;
+
+    PF_ASSERT_ALWAYS(a && b);
+
+    /* each number has only one representation */
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_uint64(a, INT64_MAX), 0);
+    PF_ASSERT_ALWAYS(a->type == PSTROBJ_LONG);
+    PF_ASSERT_ALWAYS(pstrobj_expect_uint64(a, &status) == INT64_MAX);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_uint64(b, (uint64_t)INT64_MAX + 1), 0);
+    PF_ASSERT_ALWAYS(b->type == PSTROBJ_ULONG);
+    PF_ASSERT_ALWAYS(!pstrobj_equal(a, b));
+    PF_ASSERT_ALWAYS(pstrobj_expect_double(b, &status) == 0x1p63);
+    PF_ASSERT_ALWAYS_EQ(status, 0);
+
+    /* equal to the same double, in any order */
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_double(a, 0x1p63), 0);
+    PF_ASSERT_ALWAYS(pstrobj_equal(a, b) && pstrobj_equal(b, a));
+    PF_ASSERT_ALWAYS(pstrobj_get_uint64(a, 0) == (uint64_t)INT64_MAX + 1);
+
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_uint64(b, UINT64_MAX), 0);
+    PF_ASSERT_ALWAYS(!pstrobj_equal(a, b) && !pstrobj_equal(b, a));
+    PF_ASSERT_ALWAYS(*(uint64_t *)pstrobj_query_value(b, "") == UINT64_MAX);
+    PF_ASSERT_ALWAYS(pstrobj_query_uint64(b, "", &status) == UINT64_MAX);
+    PF_ASSERT_ALWAYS_EQ(status, 0);
+    PF_ASSERT_ALWAYS(pstrobj_expect_int64(b, &status) == 0);
+    PF_ASSERT_ALWAYS_EQ(status, PSTRING_ERANGE);
+
+    pstrobj_t *copy = pstrobj_clone(b, NULL);
+    PF_ASSERT_ALWAYS(copy && pstrobj_equal(copy, b));
+    pstrobj_free(copy);
+
+    /* 2^64 rounds up from UINT64_MAX, and is too large */
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_double(a, 0x1p64), 0);
+    PF_ASSERT_ALWAYS(!pstrobj_equal(a, b));
+    PF_ASSERT_ALWAYS(pstrobj_get_uint64(a, 7) == 7);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_int(a, -1), 0);
+    PF_ASSERT_ALWAYS(pstrobj_get_uint64(a, 7) == 7);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_double(a, 1.5), 0);
+    PF_ASSERT_ALWAYS(pstrobj_get_uint64(a, 7) == 7);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_null(a), 0);
+    PF_ASSERT_ALWAYS(pstrobj_get_uint64(a, 7) == 7);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_uint64(NULL, UINT64_MAX), PSTRING_EINVAL);
+
+    pstrobj_free(a);
+    pstrobj_free(b);
+    return 0;
+}
+
 int test_object_null(int seed, int rep) {
     pstrobj_t *obj = pstrobj_new(NULL);
 
@@ -898,6 +980,7 @@ int test_object_null(int seed, int rep) {
 }
 
 const pf_test_t suite_object[] = {
+    { test_object_uint64, "/pstring/object/uint64" },
     { test_object_null, "/pstring/object/null" },
     { test_object_scalars, "/pstring/object/scalars" },
     { test_object_defaults, "/pstring/object/defaults" },

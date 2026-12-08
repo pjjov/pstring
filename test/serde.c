@@ -14,6 +14,7 @@
 #include <pstring/pstring.h>
 #include <pstring/serde.h>
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -897,14 +898,21 @@ static int integer_fields(pserde_t *s, void *user) {
 int test_serde_integers(int seed, int rep) {
     const char *text = "{\"i8\":-128,\"i16\":-32768,\"i32\":-2147483648,"
                        "\"u8\":255,\"u16\":65535,\"u32\":4294967295,"
-                       "\"u64\":9223372036854775807}";
+                       "\"u64\":18446744073709551615}";
     static const char *const invalid[] = {
-        "{\"i8\":128}",    "{\"i8\":-129}",
-        "{\"i16\":32768}", "{\"i32\":2147483648}",
-        "{\"u8\":256}",    "{\"u8\":-1}",
-        "{\"u16\":65536}", "{\"u32\":4294967296}",
-        "{\"u64\":-1}",    "{\"u64\":18446744073709551615}",
+        "{\"i8\":128}",
+        "{\"i8\":-129}",
+        "{\"i16\":32768}",
+        "{\"i32\":2147483648}",
+        "{\"u8\":256}",
+        "{\"u8\":-1}",
+        "{\"u16\":65536}",
+        "{\"u32\":4294967296}",
+        "{\"u64\":-1}",
+        "{\"u64\":18446744073709551616}",
         "{\"u64\":1.5}",
+        "{\"u32\":18446744073709551615}",
+        "{\"i32\":18446744073709551615}",
     };
     struct integers v = { 0 };
     pstring_t out = { 0 };
@@ -913,7 +921,7 @@ int test_serde_integers(int seed, int rep) {
     PF_ASSERT_ALWAYS(v.i8 == INT8_MIN && v.i16 == INT16_MIN);
     PF_ASSERT_ALWAYS(v.i32 == INT32_MIN && v.u8 == UINT8_MAX);
     PF_ASSERT_ALWAYS(v.u16 == UINT16_MAX && v.u32 == UINT32_MAX);
-    PF_ASSERT_ALWAYS(v.u64 == INT64_MAX);
+    PF_ASSERT_ALWAYS(v.u64 == UINT64_MAX);
     PF_ASSERT_ALWAYS_EQ(save("json", integer_fields, &v, &out), 0);
     PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&out), text);
 
@@ -925,11 +933,25 @@ int test_serde_integers(int seed, int rep) {
         PF_ASSERT_ALWAYS_MEM_EQ(&v, &before, sizeof(v));
     }
 
-    v.u64 = UINT64_MAX;
-    PF_ASSERT_ALWAYS_EQ(save("json", integer_fields, &v, &out), PSTRING_ERANGE);
+    /* also through XML and an object */
+    struct integers w = { 0 };
+    PF_ASSERT_ALWAYS_EQ(save("xml", integer_fields, &v, &out), 0);
+    PF_ASSERT_ALWAYS_EQ(load("xml", pstrbuf(&out), integer_fields, &w), 0);
+    PF_ASSERT_ALWAYS(w.u64 == UINT64_MAX && w.i8 == INT8_MIN);
+
+    pstrobj_t *obj = pstrobj_new(NULL);
+    w = (struct integers) { 0 };
+    PF_ASSERT_ALWAYS_EQ(pserde_save_obj(obj, integer_fields, &v), 0);
+    PF_ASSERT_ALWAYS_EQ(pserde_load_obj(obj, integer_fields, &w), 0);
+    PF_ASSERT_ALWAYS(w.u64 == UINT64_MAX && w.i8 == INT8_MIN);
+    pstrobj_free(obj);
 
     pstrfree(&out);
     return 0;
+}
+
+static int double_fields(pserde_t *s, void *user) {
+    return pserde_double(s, "value", user);
 }
 
 int test_serde_shortcuts(int seed, int rep) {
@@ -964,13 +986,13 @@ int test_serde_shortcuts(int seed, int rep) {
 
     /* a value that can't be saved changes neither the string nor the file */
     size_t length = pstrlen(&out);
-    v.u64 = UINT64_MAX;
+    double invalid = NAN;
     PF_ASSERT_ALWAYS_EQ(
-        pserde_save_buffer("json", &out, integer_fields, &v), PSTRING_ERANGE
+        pserde_save_buffer("json", &out, double_fields, &invalid), PSTRING_EDOM
     );
     PF_ASSERT_ALWAYS(pstrlen(&out) == length);
     PF_ASSERT_ALWAYS_EQ(
-        pserde_save_path("json", path, integer_fields, &v), PSTRING_ERANGE
+        pserde_save_path("json", path, double_fields, &invalid), PSTRING_EDOM
     );
     pstrclear(&file);
     PF_ASSERT_ALWAYS_EQ(pstrreadall(&file, path), 0);

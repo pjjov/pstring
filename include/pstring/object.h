@@ -59,6 +59,8 @@ enum pstrobj_type {
     PSTROBJ_NULL,
     PSTROBJ_BOOL,
     PSTROBJ_LONG,
+    /** An integer larger than `INT64_MAX`. The others are `PSTROBJ_LONG`. */
+    PSTROBJ_ULONG,
     PSTROBJ_DOUBLE,
     PSTROBJ_STRING,
     PSTROBJ_LIST,
@@ -94,6 +96,7 @@ struct pstrobj_t {
     union {
         char bool_;
         int64_t long_;
+        uint64_t ulong_;
         double double_;
         pstring_t *string;
         void *pointer;
@@ -121,8 +124,8 @@ PSTR_API pstrobj_t *pstrobj_from_stream(
     const char *format, pf_stream_t *stream, allocator_t *allocator
 );
 
-/** Loads a JSON document (RFC 8259) from `stream`. Integers that don't fit
-    in `int64_t` become doubles, and duplicate keys fail.
+/** Loads a JSON document (RFC 8259) from `stream`. Integers that fit
+    in neither `int64_t` nor `uint64_t` become doubles, and duplicate keys fail.
     Errors: EINVAL, ENOMEM, EOBJECT (invalid or too deeply nested).
 */
 PSTR_API pstrobj_t *pstrobj_load_json(
@@ -275,6 +278,7 @@ PSTR_API int pstrobj_set_bool(pstrobj_t *obj, char value);
 PSTR_API int pstrobj_set_int(pstrobj_t *obj, int value);
 PSTR_API int pstrobj_set_long(pstrobj_t *obj, long value);
 PSTR_API int pstrobj_set_int64(pstrobj_t *obj, int64_t value);
+PSTR_API int pstrobj_set_uint64(pstrobj_t *obj, uint64_t value);
 PSTR_API int pstrobj_set_float(pstrobj_t *obj, float value);
 PSTR_API int pstrobj_set_double(pstrobj_t *obj, double value);
 PSTR_API int pstrobj_set_list(pstrobj_t *obj);
@@ -301,6 +305,7 @@ PSTR_API int pstrobj_expect_bool(const pstrobj_t *obj, int *status);
 PSTR_API int pstrobj_expect_int(const pstrobj_t *obj, int *status);
 PSTR_API long pstrobj_expect_long(const pstrobj_t *obj, int *status);
 PSTR_API int64_t pstrobj_expect_int64(const pstrobj_t *obj, int *status);
+PSTR_API uint64_t pstrobj_expect_uint64(const pstrobj_t *obj, int *status);
 PSTR_API float pstrobj_expect_float(const pstrobj_t *obj, int *status);
 PSTR_API double pstrobj_expect_double(const pstrobj_t *obj, int *status);
 PSTR_API const char *pstrobj_expect_string(const pstrobj_t *obj, int *status);
@@ -325,6 +330,7 @@ PSTROBJ__IMPL_QUERY(bool, int)
 PSTROBJ__IMPL_QUERY(int, int)
 PSTROBJ__IMPL_QUERY(long, long)
 PSTROBJ__IMPL_QUERY(int64, int64_t)
+PSTROBJ__IMPL_QUERY(uint64, uint64_t)
 PSTROBJ__IMPL_QUERY(float, float)
 PSTROBJ__IMPL_QUERY(double, double)
 PSTROBJ__IMPL_QUERY(string, const char *)
@@ -342,6 +348,7 @@ PSTROBJ__IMPL_QUERY(pointer, void *)
 PSTR_API int pstrobj_get_int(const pstrobj_t *obj, int def);
 PSTR_API long pstrobj_get_long(const pstrobj_t *obj, long def);
 PSTR_API int64_t pstrobj_get_int64(const pstrobj_t *obj, int64_t def);
+PSTR_API uint64_t pstrobj_get_uint64(const pstrobj_t *obj, uint64_t def);
 PSTR_API float pstrobj_get_float(const pstrobj_t *obj, float def);
 PSTR_API double pstrobj_get_double(const pstrobj_t *obj, double def);
 PSTR_API int pstrobj_get_bool(const pstrobj_t *obj, int def);

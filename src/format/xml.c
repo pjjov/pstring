@@ -47,7 +47,8 @@ static int is_valid_name(const char *name, size_t len) {
 
 static int is_scalar(const pstrobj_t *obj) {
     return obj->type == PSTROBJ_BOOL || obj->type == PSTROBJ_LONG
-        || obj->type == PSTROBJ_DOUBLE || obj->type == PSTROBJ_STRING;
+        || obj->type == PSTROBJ_ULONG || obj->type == PSTROBJ_DOUBLE
+        || obj->type == PSTROBJ_STRING;
 }
 
 static int key_is(const pstrobj_t *obj, const char *text) {
@@ -108,6 +109,10 @@ static int xml_write_scalar(pf_stream_t *s, const pstrobj_t *obj) {
         return pf_stream_puts(s, obj->as.bool_ ? "true" : "false");
     case PSTROBJ_LONG:
         return pstr__stream_printf(s, "%lld", (long long)obj->as.long_);
+    case PSTROBJ_ULONG:
+        return pstr__stream_printf(
+            s, "%llu", (unsigned long long)obj->as.ulong_
+        );
     case PSTROBJ_DOUBLE:
         if ((rc = pstr__format_double(buf, sizeof(buf), obj->as.double_)) < 0)
             return rc;

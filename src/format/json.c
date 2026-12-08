@@ -530,6 +530,10 @@ static int json_scalar_write(pserde_t *s, const pstrobj_t *o) {
         return pf_stream_puts(st, o->as.bool_ ? "true" : "false");
     case PSTROBJ_LONG:
         return pstr__stream_printf(st, "%lld", (long long)o->as.long_);
+    case PSTROBJ_ULONG:
+        return pstr__stream_printf(
+            st, "%llu", (unsigned long long)o->as.ulong_
+        );
     case PSTROBJ_DOUBLE:
         return pf_stream_write_all(st, buf, (size_t)len);
     case PSTROBJ_STRING:
