@@ -392,13 +392,14 @@ size_t pstrobj_count(const pstrobj_t *obj) {
    ================================================================== */
 
 pstrobj_t *pstrobj_from_buffer(
-    const char *format, pstring_t *source, allocator_t *allocator
+    const char *format, const pstring_t *source, allocator_t *allocator
 ) {
     if (!format || !source)
         return PSTRTHROW_NULL(PSTRING_EINVAL);
 
+    /* the stream is only read */
     pf_stream_t stream;
-    if (pf_stream_pstring(&stream, source))
+    if (pf_stream_pstring(&stream, (pstring_t *)source))
         return NULL;
 
     pf_stream_seek(&stream, 0, PSTR_SEEK_SET);
@@ -423,7 +424,9 @@ pstrobj_t *pstrobj_from_path(
     return res;
 }
 
-int pstrobj_to_buffer(pstrobj_t *obj, const char *format, pstring_t *source) {
+int pstrobj_to_buffer(
+    const pstrobj_t *obj, const char *format, pstring_t *source
+) {
     if (!obj || !format || !source)
         return PSTRTHROW_EINVAL;
 
@@ -453,7 +456,9 @@ pstrobj_t *pstrobj_from_stream(
     return result ? result : PSTRTHROW_NULL(rc);
 }
 
-int pstrobj_to_stream(pstrobj_t *obj, const char *format, pf_stream_t *stream) {
+int pstrobj_to_stream(
+    const pstrobj_t *obj, const char *format, pf_stream_t *stream
+) {
     if (!format || !obj || !stream)
         return PSTRTHROW_EINVAL;
 
@@ -753,45 +758,46 @@ static int read_ranged(
     return rc;
 }
 
-static pstrobj_t *expect_type(pstrobj_t *obj, int type, int *status) {
+/* Like `strchr`, the getters return a non-const node of a const tree. */
+static pstrobj_t *expect_type(const pstrobj_t *obj, int type, int *status) {
     if (!obj || obj->type != type) {
         set_status(status, PSTRING_EINVAL);
         return NULL;
     }
 
-    return obj;
+    return (pstrobj_t *)obj;
 }
 
-void pstrobj_expect_null(pstrobj_t *obj, int *status) {
+void pstrobj_expect_null(const pstrobj_t *obj, int *status) {
     expect_type(obj, PSTROBJ_NULL, status);
 }
 
-int pstrobj_expect_bool(pstrobj_t *obj, int *status) {
+int pstrobj_expect_bool(const pstrobj_t *obj, int *status) {
     return expect_type(obj, PSTROBJ_BOOL, status) ? obj->as.bool_ : 0;
 }
 
-const char *pstrobj_expect_string(pstrobj_t *obj, int *status) {
+const char *pstrobj_expect_string(const pstrobj_t *obj, int *status) {
     return expect_type(obj, PSTROBJ_STRING, status) ? pstrbuf(obj->as.string)
                                                     : NULL;
 }
 
-pstring_t *pstrobj_expect_pstring(pstrobj_t *obj, int *status) {
+pstring_t *pstrobj_expect_pstring(const pstrobj_t *obj, int *status) {
     return expect_type(obj, PSTROBJ_STRING, status) ? obj->as.string : NULL;
 }
 
-pstrobj_t *pstrobj_expect_list(pstrobj_t *obj, int *status) {
+pstrobj_t *pstrobj_expect_list(const pstrobj_t *obj, int *status) {
     return expect_type(obj, PSTROBJ_LIST, status);
 }
 
-pstrobj_t *pstrobj_expect_dict(pstrobj_t *obj, int *status) {
+pstrobj_t *pstrobj_expect_dict(const pstrobj_t *obj, int *status) {
     return expect_type(obj, PSTROBJ_DICT, status);
 }
 
-void *pstrobj_expect_pointer(pstrobj_t *obj, int *status) {
+void *pstrobj_expect_pointer(const pstrobj_t *obj, int *status) {
     return expect_type(obj, PSTROBJ_POINTER, status) ? obj->as.pointer : NULL;
 }
 
-int64_t pstrobj_expect_int64(pstrobj_t *obj, int *status) {
+int64_t pstrobj_expect_int64(const pstrobj_t *obj, int *status) {
     int64_t value;
     int rc = read_int64(obj, &value);
 
@@ -803,7 +809,7 @@ int64_t pstrobj_expect_int64(pstrobj_t *obj, int *status) {
     return value;
 }
 
-long pstrobj_expect_long(pstrobj_t *obj, int *status) {
+long pstrobj_expect_long(const pstrobj_t *obj, int *status) {
     int64_t value;
     int rc = read_ranged(obj, LONG_MIN, LONG_MAX, &value);
 
@@ -815,7 +821,7 @@ long pstrobj_expect_long(pstrobj_t *obj, int *status) {
     return (long)value;
 }
 
-int pstrobj_expect_int(pstrobj_t *obj, int *status) {
+int pstrobj_expect_int(const pstrobj_t *obj, int *status) {
     int64_t value;
     int rc = read_ranged(obj, INT_MIN, INT_MAX, &value);
 
@@ -827,7 +833,7 @@ int pstrobj_expect_int(pstrobj_t *obj, int *status) {
     return (int)value;
 }
 
-double pstrobj_expect_double(pstrobj_t *obj, int *status) {
+double pstrobj_expect_double(const pstrobj_t *obj, int *status) {
     if (obj && obj->type == PSTROBJ_LONG)
         return (double)obj->as.long_;
     if (obj && obj->type == PSTROBJ_DOUBLE)
@@ -837,15 +843,15 @@ double pstrobj_expect_double(pstrobj_t *obj, int *status) {
     return 0;
 }
 
-float pstrobj_expect_float(pstrobj_t *obj, int *status) {
+float pstrobj_expect_float(const pstrobj_t *obj, int *status) {
     return (float)pstrobj_expect_double(obj, status);
 }
 
-#define IMPL_DEFAULT(NAME, TYPE)                          \
-    TYPE pstrobj_get_##NAME(pstrobj_t *obj, TYPE def) {   \
-        int status = 0;                                   \
-        TYPE value = pstrobj_expect_##NAME(obj, &status); \
-        return status ? def : value;                      \
+#define IMPL_DEFAULT(NAME, TYPE)                              \
+    TYPE pstrobj_get_##NAME(const pstrobj_t *obj, TYPE def) { \
+        int status = 0;                                       \
+        TYPE value = pstrobj_expect_##NAME(obj, &status);     \
+        return status ? def : value;                          \
     }
 
 IMPL_DEFAULT(int, int)
@@ -858,7 +864,7 @@ IMPL_DEFAULT(bool, int)
 
 #undef IMPL_DEFAULT
 
-const char *pstrobj_get_string(pstrobj_t *obj, const char *def) {
+const char *pstrobj_get_string(const pstrobj_t *obj, const char *def) {
     return obj && obj->type == PSTROBJ_STRING ? pstrbuf(obj->as.string) : def;
 }
 
@@ -903,7 +909,7 @@ pstrobj_t *pstrobj_list_add(pstrobj_t *list) {
     return item;
 }
 
-pstrobj_t *pstrobj_list_get(pstrobj_t *list, size_t i) {
+pstrobj_t *pstrobj_list_get(const pstrobj_t *list, size_t i) {
     if (!list)
         return PSTRTHROW_NULL(PSTRING_EINVAL);
     if (!is_container(list))
@@ -1020,7 +1026,7 @@ pstrobj_t *pstrobj_dict_remove(
     return node;
 }
 
-pstrobj_t *pstrobj_dict_get(pstrobj_t *dict, const pstring_t *key) {
+pstrobj_t *pstrobj_dict_get(const pstrobj_t *dict, const pstring_t *key) {
     if (!dict || !key)
         return PSTRTHROW_NULL(PSTRING_EINVAL);
     if (dict->type != PSTROBJ_DICT)
@@ -1029,7 +1035,9 @@ pstrobj_t *pstrobj_dict_get(pstrobj_t *dict, const pstring_t *key) {
     return dict_find(dict, pstrbuf(key), pstrlen(key));
 }
 
-pstrobj_t *pstrobj_dict_gets(pstrobj_t *dict, const char *key, size_t length) {
+pstrobj_t *pstrobj_dict_gets(
+    const pstrobj_t *dict, const char *key, size_t length
+) {
     if (!key)
         return PSTRTHROW_NULL(PSTRING_EINVAL);
 
@@ -1192,12 +1200,12 @@ static pstrobj_t *query_walk(
     return curr;
 }
 
-pstrobj_t *pstrobj_query(pstrobj_t *obj, const char *query) {
+pstrobj_t *pstrobj_query(const pstrobj_t *obj, const char *query) {
     if (!obj || !query)
         return PSTRTHROW_NULL(PSTRING_EINVAL);
 
     int rc = PSTRING_OK;
-    pstrobj_t *res = query_walk(obj, query, PSTRING_FALSE, &rc);
+    pstrobj_t *res = query_walk((pstrobj_t *)obj, query, PSTRING_FALSE, &rc);
     return rc ? PSTRTHROW_NULL(rc) : res;
 }
 
@@ -1210,7 +1218,7 @@ pstrobj_t *pstrobj_query_create(pstrobj_t *obj, const char *query) {
     return res ? res : PSTRTHROW_NULL(rc ? rc : PSTRING_ENOENT);
 }
 
-void *pstrobj_query_value(pstrobj_t *obj, const char *query) {
+void *pstrobj_query_value(const pstrobj_t *obj, const char *query) {
     pstrobj_t *res;
 
     if (!(res = pstrobj_query(obj, query)))

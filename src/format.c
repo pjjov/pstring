@@ -20,7 +20,7 @@
 #include <string.h>
 #include <time.h>
 
-int pstrftime(pstring_t *dst, const char *fmt, struct tm *src) {
+int pstrftime(pstring_t *dst, const char *fmt, const struct tm *src) {
     if (!dst || !fmt || !src)
         return PSTRTHROW_EINVAL;
 
@@ -345,7 +345,7 @@ static int format_next(
 
     case 'D': {
         const char *fmt = va_arg(args->list, const char *);
-        struct tm *tp = va_arg(args->list, struct tm *);
+        const struct tm *tp = va_arg(args->list, const struct tm *);
 
         char buffer[256];
         if (0 == strftime(buffer, 256, fmt, tp))

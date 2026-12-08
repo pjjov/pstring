@@ -53,7 +53,7 @@ PSTR_INLINE int pstrrcatc(pstring_t *dst, char chr) {
 /** Inserts characters from `src` into `dst` at index `at`.
     Errors: EINVAL, ENOMEM.
 */
-PSTR_API int pstrinsert(pstring_t *dst, size_t at, pstring_t *src);
+PSTR_API int pstrinsert(pstring_t *dst, size_t at, const pstring_t *src);
 PSTR_API int pstrinserts(
     pstring_t *dst, size_t at, const char *src, size_t length
 );

@@ -574,7 +574,7 @@ int pstrglob(
        terminated) or `pat` (freshly copied) -- it must not be assumed
        to always populate `pat` itself, or an already-terminated
        pattern silently glob-matches against garbage stack contents. */
-    const char *patstr = pstrterms((pstring_t *)pattern, pat, sizeof(pat));
+    const char *patstr = pstrterms(pattern, pat, sizeof(pat));
     if (!patstr)
         return PSTRTHROW_ENOMEM;
 

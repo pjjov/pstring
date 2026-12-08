@@ -243,7 +243,9 @@ static int xml_save(const pstrobj_t *obj, pf_stream_t *stream, int indent) {
     return rc;
 }
 
-int pstrobj_save_xml_pretty(pstrobj_t *obj, pf_stream_t *stream, int indent) {
+int pstrobj_save_xml_pretty(
+    const pstrobj_t *obj, pf_stream_t *stream, int indent
+) {
     if (!obj || !stream || indent < 0)
         return PSTRTHROW_EINVAL;
 
@@ -251,7 +253,7 @@ int pstrobj_save_xml_pretty(pstrobj_t *obj, pf_stream_t *stream, int indent) {
     return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
 }
 
-int pstrobj_save_xml(pstrobj_t *obj, pf_stream_t *stream) {
+int pstrobj_save_xml(const pstrobj_t *obj, pf_stream_t *stream) {
     return pstrobj_save_xml_pretty(obj, stream, 0);
 }
 

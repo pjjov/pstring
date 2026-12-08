@@ -201,7 +201,7 @@ static const char *skip_expansion(const char *p, const char *end) {
 
 /** Looks for operators that are not allowed outside of quotes and expansions,
     and for quotes that are not closed. */
-static int check_invalid_chars(pstring_t *src) {
+static int check_invalid_chars(const pstring_t *src) {
     const char *end = pstrend(src);
     char quote = '\0';
 
@@ -742,7 +742,7 @@ typedef PSTR_ARRAY(word_span_t) word_spans_t;
     which still runs on each brace alternative afterwards) -- so it
     only has to agree with `check_invalid_chars` about where quotes
     start and end, including the same backslash-escaping rules. */
-static int split_quote_spans(pstring_t *src, word_spans_t *spans) {
+static int split_quote_spans(const pstring_t *src, word_spans_t *spans) {
     const char *end = pstrend(src);
     const char *segStart = pstrbuf(src);
     const char *p = segStart;
@@ -811,7 +811,9 @@ static int split_quote_spans(pstring_t *src, word_spans_t *spans) {
     expression -- while every unquoted span is expanded with the
     public `pstrbrace`; the whole word's alternatives are the cross
     product of every span's alternatives, in order. */
-static int brace_expand_word(words_t *out, pstring_t *src, allocator_t *arena) {
+static int brace_expand_word(
+    words_t *out, const pstring_t *src, allocator_t *arena
+) {
     word_spans_t spans;
     PSTR_ARRAY_WITH_ALLOCATOR(&spans, arena);
 
@@ -948,7 +950,10 @@ static int expand_one_word(
     their results to `result` in order. This is the top-level per-word
     expansion entry point `pstrexpand_with` calls. */
 static int expand_with(
-    pstrexpand_t *handler, allocator_t *arena, words_t *result, pstring_t *src
+    pstrexpand_t *handler,
+    allocator_t *arena,
+    words_t *result,
+    const pstring_t *src
 ) {
     words_t alts;
     int rc = brace_expand_word(&alts, src, arena);
@@ -963,7 +968,11 @@ static int expand_with(
 }
 
 int pstrexpand_with(
-    pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb, void *user
+    pstrarray_t *dst,
+    const pstring_t *src,
+    int flags,
+    pstrexpand_fn *cb,
+    void *user
 ) {
     if (!dst || !src || !cb || check_invalid_chars(src))
         return PSTRTHROW_EINVAL;
@@ -1025,7 +1034,7 @@ static int default_expand_tilde(
     /* pf_home_dir_of requires a NUL-terminated string. An empty name is
        the current user. */
     char name[256];
-    const char *cname = pstrterms((pstring_t *)username, name, sizeof(name));
+    const char *cname = pstrterms(username, name, sizeof(name));
     if (!cname)
         return PSTRING_ENOMEM;
 
@@ -1363,7 +1372,9 @@ int pstrexpand_default_cb(
     return PSTRTHROW_EINVAL;
 }
 
-int pstrexpand(pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb) {
+int pstrexpand(
+    pstrarray_t *dst, const pstring_t *src, int flags, pstrexpand_fn *cb
+) {
     return pstrexpand_with(
         dst, src, flags, cb ? cb : pstrexpand_default_cb, NULL
     );

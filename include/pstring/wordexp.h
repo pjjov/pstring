@@ -163,7 +163,7 @@ typedef int(pstrexpand_fn)(
 );
 
 /** Expands `src` and stores the resulting words in `dst`, which should be
-    freed with `pstrarray_free`. `src` is not modified.
+    freed with `pstrarray_free`.
 
     Without `PSTREXPAND_APPEND` and `PSTREXPAND_REUSE`, the previous contents of
     `dst` are overwritten without being freed. On error, `dst` is left
@@ -177,10 +177,14 @@ typedef int(pstrexpand_fn)(
     `pstrexpand_error` codes, any error returned by `cb`.
 */
 PSTR_API int pstrexpand(
-    pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb
+    pstrarray_t *dst, const pstring_t *src, int flags, pstrexpand_fn *cb
 );
 PSTR_API int pstrexpand_with(
-    pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb, void *user
+    pstrarray_t *dst,
+    const pstring_t *src,
+    int flags,
+    pstrexpand_fn *cb,
+    void *user
 );
 
 /** The default callback. Variables come from the environment of the process,

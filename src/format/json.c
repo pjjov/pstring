@@ -576,7 +576,9 @@ pstrobj_t *pstrobj_load_json(pf_stream_t *stream, allocator_t *allocator) {
     return obj;
 }
 
-int pstrobj_save_json_pretty(pstrobj_t *obj, pf_stream_t *stream, int indent) {
+int pstrobj_save_json_pretty(
+    const pstrobj_t *obj, pf_stream_t *stream, int indent
+) {
     if (!obj || !stream || indent < 0)
         return PSTRTHROW_EINVAL;
 
@@ -584,6 +586,6 @@ int pstrobj_save_json_pretty(pstrobj_t *obj, pf_stream_t *stream, int indent) {
     return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
 }
 
-int pstrobj_save_json(pstrobj_t *obj, pf_stream_t *stream) {
+int pstrobj_save_json(const pstrobj_t *obj, pf_stream_t *stream) {
     return pstrobj_save_json_pretty(obj, stream, 0);
 }

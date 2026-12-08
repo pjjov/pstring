@@ -1859,7 +1859,7 @@ static bool field_integer(
         return true;
     }
 
-    int64_t x = pstrobj_expect_int64((pstrobj_t *)o, &status);
+    int64_t x = pstrobj_expect_int64(o, &status);
 
     if (status == PSTRING_EINVAL)
         fail(s, PSTRING_EINVAL, "expected an integer, got %g", o->as.double_);

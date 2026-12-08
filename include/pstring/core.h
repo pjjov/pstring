@@ -350,10 +350,10 @@ PSTR_API int pstrterm(pstring_t *str, allocator_t *allocator);
     buffer and appending '\0', if it's not currently null-terminated.
     Returned string is either `buffer` or `pstrbuf(str)`.
 */
-PSTR_API char *pstrterms(pstring_t *str, char *buffer, size_t size);
+PSTR_API char *pstrterms(const pstring_t *str, char *buffer, size_t size);
 
 /** Checks if `str` is null-terminated. */
-PSTR_INLINE int pstristerm(pstring_t *str) { return pstrowned(str); }
+PSTR_INLINE int pstristerm(const pstring_t *str) { return pstrowned(str); }
 
 /** Returns the character buffer of `str`. If `str` is using SSO,
     the contents of `str` will be copied to a brand new buffer.

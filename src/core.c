@@ -575,7 +575,7 @@ int pstrterm(pstring_t *str, allocator_t *allocator) {
     return pstrdup(str, str, allocator);
 }
 
-char *pstrterms(pstring_t *str, char *buffer, size_t size) {
+char *pstrterms(const pstring_t *str, char *buffer, size_t size) {
     if (!str)
         return NULL;
     if (pstristerm(str))
@@ -594,7 +594,7 @@ int pstrenv(pstring_t *out, const pstring_t *name) {
         return PSTRING_EINVAL;
 
     char tmp[PSTRING_MAX_ENV_NAME];
-    const char *cname = pstrterms((pstring_t *)name, tmp, PSTRING_MAX_ENV_NAME);
+    const char *cname = pstrterms(name, tmp, PSTRING_MAX_ENV_NAME);
 
     if (!cname)
         return PSTRING_ENOMEM;

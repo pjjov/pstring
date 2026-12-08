@@ -106,14 +106,14 @@ struct pstrobj_t {
 };
 
 typedef pstrobj_t *(pstrobj_load_fn)(pf_stream_t * stream, allocator_t *alloc);
-typedef int(pstrobj_save_fn)(pstrobj_t *obj, pf_stream_t *stream);
+typedef int(pstrobj_save_fn)(const pstrobj_t *obj, pf_stream_t *stream);
 
 /** Allocates a new object with NULL type. */
 PSTR_API pstrobj_t *pstrobj_new(allocator_t *allocator);
 
 /** Loads an object from `source` that is in specified `format`. */
 PSTR_API pstrobj_t *pstrobj_from_buffer(
-    const char *format, pstring_t *source, allocator_t *allocator
+    const char *format, const pstring_t *source, allocator_t *allocator
 );
 
 /** Loads an object in `format` by reading from `stream`. */
@@ -163,7 +163,7 @@ PSTR_API pstrobj_t *pstrobj_from_path(
 
 /** Saves an object to `source` in specified `format`. */
 PSTR_API int pstrobj_to_buffer(
-    pstrobj_t *obj, const char *format, pstring_t *source
+    const pstrobj_t *obj, const char *format, pstring_t *source
 );
 
 /** Saves an object in `format` by writing to `stream`. Saving a pointer
@@ -171,15 +171,15 @@ PSTR_API int pstrobj_to_buffer(
     Errors: EINVAL, ENOSYS (unknown format), EDOM, ERANGE (too deep), EIO.
 */
 PSTR_API int pstrobj_to_stream(
-    pstrobj_t *obj, const char *format, pf_stream_t *stream
+    const pstrobj_t *obj, const char *format, pf_stream_t *stream
 );
 
 /** Saves `obj` as compact JSON, or indented by `indent` spaces per level.
     Errors: EINVAL, EDOM, ERANGE, EIO.
 */
-PSTR_API int pstrobj_save_json(pstrobj_t *obj, pf_stream_t *stream);
+PSTR_API int pstrobj_save_json(const pstrobj_t *obj, pf_stream_t *stream);
 PSTR_API int pstrobj_save_json_pretty(
-    pstrobj_t *obj, pf_stream_t *stream, int indent
+    const pstrobj_t *obj, pf_stream_t *stream, int indent
 );
 
 /** Saves `obj` as XML inside a `<root>` element, the reverse of
@@ -194,9 +194,9 @@ PSTR_API int pstrobj_save_json_pretty(
     number or bool, and a dict holding only `#text` reads back as its text.
     Errors: EINVAL, EDOM, ERANGE, EIO.
 */
-PSTR_API int pstrobj_save_xml(pstrobj_t *obj, pf_stream_t *stream);
+PSTR_API int pstrobj_save_xml(const pstrobj_t *obj, pf_stream_t *stream);
 PSTR_API int pstrobj_save_xml_pretty(
-    pstrobj_t *obj, pf_stream_t *stream, int indent
+    const pstrobj_t *obj, pf_stream_t *stream, int indent
 );
 
 /** Frees `obj` and everything it holds. An object that is still inside a
@@ -237,9 +237,12 @@ PSTR_API int pstrobj_merge(pstrobj_t *target, const pstrobj_t *patch);
 
 /** Finds an object using the JSON Pointer format (RFC 6901). As an
     extension, `-` refers to the last item of a list.
+
+    Like with `strchr`, the result is not `const` even if `obj` is. This is the
+    same for all functions that return a part of an object.
 */
-PSTR_API pstrobj_t *pstrobj_query(pstrobj_t *obj, const char *query);
-PSTR_API void *pstrobj_query_value(pstrobj_t *obj, const char *query);
+PSTR_API pstrobj_t *pstrobj_query(const pstrobj_t *obj, const char *query);
+PSTR_API void *pstrobj_query_value(const pstrobj_t *obj, const char *query);
 
 /** Finds the object at the JSON Pointer `query`, creating what is missing.
     A missing dict key is added with a null value, a null object on the way
@@ -293,18 +296,18 @@ PSTR_API int pstrobj_set_pointer(pstrobj_t *obj, void *value);
     information is lost: `2.0` is a valid integer, `2.5` is not (EINVAL), and
     an integer outside the range of the requested type gives ERANGE.
 */
-PSTR_API void pstrobj_expect_null(pstrobj_t *obj, int *status);
-PSTR_API int pstrobj_expect_bool(pstrobj_t *obj, int *status);
-PSTR_API int pstrobj_expect_int(pstrobj_t *obj, int *status);
-PSTR_API long pstrobj_expect_long(pstrobj_t *obj, int *status);
-PSTR_API int64_t pstrobj_expect_int64(pstrobj_t *obj, int *status);
-PSTR_API float pstrobj_expect_float(pstrobj_t *obj, int *status);
-PSTR_API double pstrobj_expect_double(pstrobj_t *obj, int *status);
-PSTR_API const char *pstrobj_expect_string(pstrobj_t *obj, int *status);
-PSTR_API pstring_t *pstrobj_expect_pstring(pstrobj_t *obj, int *status);
-PSTR_API pstrobj_t *pstrobj_expect_list(pstrobj_t *obj, int *status);
-PSTR_API pstrobj_t *pstrobj_expect_dict(pstrobj_t *obj, int *status);
-PSTR_API void *pstrobj_expect_pointer(pstrobj_t *obj, int *status);
+PSTR_API void pstrobj_expect_null(const pstrobj_t *obj, int *status);
+PSTR_API int pstrobj_expect_bool(const pstrobj_t *obj, int *status);
+PSTR_API int pstrobj_expect_int(const pstrobj_t *obj, int *status);
+PSTR_API long pstrobj_expect_long(const pstrobj_t *obj, int *status);
+PSTR_API int64_t pstrobj_expect_int64(const pstrobj_t *obj, int *status);
+PSTR_API float pstrobj_expect_float(const pstrobj_t *obj, int *status);
+PSTR_API double pstrobj_expect_double(const pstrobj_t *obj, int *status);
+PSTR_API const char *pstrobj_expect_string(const pstrobj_t *obj, int *status);
+PSTR_API pstring_t *pstrobj_expect_pstring(const pstrobj_t *obj, int *status);
+PSTR_API pstrobj_t *pstrobj_expect_list(const pstrobj_t *obj, int *status);
+PSTR_API pstrobj_t *pstrobj_expect_dict(const pstrobj_t *obj, int *status);
+PSTR_API void *pstrobj_expect_pointer(const pstrobj_t *obj, int *status);
 
 /** Name: pstrobj_query_*
 
@@ -314,7 +317,7 @@ PSTR_API void *pstrobj_expect_pointer(pstrobj_t *obj, int *status);
 */
 #define PSTROBJ__IMPL_QUERY(NAME, TYPE)                                  \
     PSTR_INLINE TYPE pstrobj_query_##NAME(                               \
-        pstrobj_t *obj, const char *query, int *status                   \
+        const pstrobj_t *obj, const char *query, int *status             \
     ) {                                                                  \
         return pstrobj_expect_##NAME(pstrobj_query(obj, query), status); \
     }
@@ -336,13 +339,13 @@ PSTROBJ__IMPL_QUERY(pointer, void *)
     Following functions return the object's value or the default value `def`,
     depending on the type of `obj`, converting between types if necessary.
 */
-PSTR_API int pstrobj_get_int(pstrobj_t *obj, int def);
-PSTR_API long pstrobj_get_long(pstrobj_t *obj, long def);
-PSTR_API int64_t pstrobj_get_int64(pstrobj_t *obj, int64_t def);
-PSTR_API float pstrobj_get_float(pstrobj_t *obj, float def);
-PSTR_API double pstrobj_get_double(pstrobj_t *obj, double def);
-PSTR_API int pstrobj_get_bool(pstrobj_t *obj, int def);
-PSTR_API const char *pstrobj_get_string(pstrobj_t *obj, const char *def);
+PSTR_API int pstrobj_get_int(const pstrobj_t *obj, int def);
+PSTR_API long pstrobj_get_long(const pstrobj_t *obj, long def);
+PSTR_API int64_t pstrobj_get_int64(const pstrobj_t *obj, int64_t def);
+PSTR_API float pstrobj_get_float(const pstrobj_t *obj, float def);
+PSTR_API double pstrobj_get_double(const pstrobj_t *obj, double def);
+PSTR_API int pstrobj_get_bool(const pstrobj_t *obj, int def);
+PSTR_API const char *pstrobj_get_string(const pstrobj_t *obj, const char *def);
 
 /** Copies the contents of `str` as the value or key of `obj`.
 
@@ -388,7 +391,7 @@ PSTR_API pstrobj_t *pstrobj_list_add(pstrobj_t *list);
 /** Returns the item at index `i` of a list or dict, or NULL past the end.
     Items are linked, so this takes up to `count / 2` steps.
 */
-PSTR_API pstrobj_t *pstrobj_list_get(pstrobj_t *list, size_t i);
+PSTR_API pstrobj_t *pstrobj_list_get(const pstrobj_t *list, size_t i);
 
 /** Removes item at index `i` in `list` (or dict) and returns it. The caller
     owns the returned item.
@@ -405,9 +408,11 @@ PSTR_INLINE int pstrobj_list_free(pstrobj_t *list, size_t i) {
 }
 
 /** Finds an item in `dict` with specified `key`. */
-PSTR_API pstrobj_t *pstrobj_dict_get(pstrobj_t *dict, const pstring_t *key);
+PSTR_API pstrobj_t *pstrobj_dict_get(
+    const pstrobj_t *dict, const pstring_t *key
+);
 PSTR_API pstrobj_t *pstrobj_dict_gets(
-    pstrobj_t *dict, const char *key, size_t length
+    const pstrobj_t *dict, const char *key, size_t length
 );
 
 /** Appends the detached `item` to `dict` with its previously set key.

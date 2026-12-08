@@ -93,7 +93,7 @@ static int pstr__move(pstring_t *dst, size_t at, size_t count) {
     return PSTRING_OK;
 }
 
-int pstrinsert(pstring_t *dst, size_t at, pstring_t *src) {
+int pstrinsert(pstring_t *dst, size_t at, const pstring_t *src) {
     if (!dst || !src || at > pstrlen(dst))
         return PSTRTHROW_EINVAL;
 

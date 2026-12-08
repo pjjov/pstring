@@ -152,7 +152,7 @@ PSTR_API int pstrvfprintf(pf_stream_t *stream, const char *fmt, va_list args);
 /** Concatenates a string formatted by `fmt` using date and time from `src`.
     Errors: EINVAL, ENOMEM.
 */
-PSTR_API int pstrftime(pstring_t *dst, const char *fmt, struct tm *src);
+PSTR_API int pstrftime(pstring_t *dst, const char *fmt, const struct tm *src);
 
 /** Reads an integer from `str` and stores it in `out`.
 
