@@ -218,6 +218,13 @@ int test_format_specifiers(int seed, int rep) {
     return 0;
 }
 
+static int format_throws(
+    pf_stream_t *dst, const char *spec, pstrfmt_args_t *args
+) {
+    int rc = pstrfprintf(dst, "some output");
+    return rc ? rc : PSTRTHROW_EDOM;
+}
+
 int test_format_errors(int seed, int rep) {
     pstring_t str = { 0 };
     volatile int caught = 0;
@@ -241,6 +248,83 @@ int test_format_errors(int seed, int rep) {
     PF_ASSERT_ALWAYS(caught);
     PF_ASSERT_ALWAYS(pstrequals(&str, "kept", 0));
 
+    /* the same if the error was thrown by an encoder or registered function */
+    PF_ASSERT_ALWAYS_EQ(pstrfmt_register('K', format_throws), 0);
+    caught = 0;
+
+    /* clang-format off */
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        pstrfmt(&str, "a%!unknown%d", 1);
+    } PF_CATCH(ex) {
+        caught += ex->code == PSTRING_ENOSYS;
+    } PF_TRY_END;
+
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        pstrfmt(&str, "a%K");
+    } PF_CATCH(ex) {
+        caught += ex->code == PSTRING_EDOM;
+    } PF_TRY_END;
+    /* clang-format on */
+
+    PF_ASSERT_ALWAYS_EQ(caught, 2);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "kept", 0));
+
+    pstrfree(&str);
+    return 0;
+}
+
+/* `%V`: two numbers with the given flags, width and precision */
+static int format_pair(
+    pf_stream_t *dst, const char *spec, pstrfmt_args_t *args
+) {
+    int width = strchr(spec, '*') ? va_arg(args->list, int) : 0;
+    int first = va_arg(args->list, int);
+    double second = va_arg(args->list, double);
+
+    if (first < 0)
+        return PSTRING_EDOM;
+    return pstrfprintf(dst, "<%s %*d %.1f>", spec, width, first, second);
+}
+
+static int format_other(
+    pf_stream_t *dst, const char *spec, pstrfmt_args_t *args
+) {
+    return pstrfprintf(dst, "[%s]", va_arg(args->list, const char *));
+}
+
+int test_format_register(int seed, int rep) {
+    static const char reserved[] = "aAbBcdeEfFgGinopsuxXhHjlLtwzDIPU%!*.-+ #01";
+    pstring_t str = { 0 };
+
+    for (const char *chr = reserved; *chr; chr++)
+        PF_ASSERT_ALWAYS_EQ(
+            pstrfmt_register(*chr, format_pair), PSTRING_EINVAL
+        );
+    PF_ASSERT_ALWAYS_EQ(pstrfmt_register('\0', format_pair), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrfmt_register('\xff', format_pair), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrfmt_register('V', NULL), PSTRING_EINVAL);
+
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&str, "%V", 1, 2.0), PSTRING_ENOSYS);
+    PF_ASSERT_ALWAYS_EQ(pstrfmt_register('V', format_pair), 0);
+
+    /* the arguments after it are read correctly */
+    PF_ASSERT_ALWAYS_EQ(
+        pstrfmt(&str, "%d%V%s %-*V%d", 0, 1, 2.5, "x", 3, 4, 5.5, 6), 0
+    );
+    PF_ASSERT_ALWAYS(pstrequals(&str, "0<%V 1 2.5>x <%-*V   4 5.5>6", 0));
+    pstrclear(&str);
+
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&str, "%!html%V", 1, 2.0), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "&lt;%V 1 2.0&gt;", 0));
+
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&str, "%V", -1, 2.0), PSTRING_EDOM);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "&lt;%V 1 2.0&gt;", 0));
+    pstrclear(&str);
+
+    PF_ASSERT_ALWAYS_EQ(pstrfmt_register('V', format_other), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&str, "%V", "new"), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "[new]", 0));
+
     pstrfree(&str);
     return 0;
 }
@@ -250,6 +334,7 @@ const pf_test_t suite_format[] = {
     { test_format_uint64, "/pstring/format/uint64" },
     { test_format_double, "/pstring/format/double" },
     { test_format_specifiers, "/pstring/format/specifiers" },
+    { test_format_register, "/pstring/format/register" },
     { test_format_errors, "/pstring/format/errors" },
     { 0 },
 };

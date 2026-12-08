@@ -6,6 +6,7 @@
 */
 
 #include <pstring/core.h>
+#include <pstring/format.h>
 #include <pstring/io.h>
 #include <pstring/object.h>
 #include <pstring/serde.h>
@@ -1463,7 +1464,8 @@ int pserde_run_value(pserde_t *s, pserde_fn fn, void *value) {
     return run_checked(s, fn, value, true);
 }
 
-int pserde__save(
+/* Like pserde_save, but never throws. */
+static int save_value(
     const char *format, pf_stream_t *stream, pserde_fn fn, const void *value
 ) {
     pserde_t s;
@@ -1482,10 +1484,24 @@ int pserde__save(
     return rc;
 }
 
+/* `%J` */
+static int format_json(
+    pf_stream_t *dst, const char *spec, pstrfmt_args_t *args
+) {
+    (void)spec;
+    pserde_fn fn = va_arg(args->list, pserde_fn);
+    const void *value = va_arg(args->list, const void *);
+    return save_value("json", dst, fn, value);
+}
+
+/* When linking statically, this file is only included if something else uses
+   it. Every `pserde_fn` that does anything, which `%J` needs, also does. */
+PF_CONSTRUCTOR(register_json) { pstrfmt_register('J', format_json); }
+
 int pserde_save(
     const char *format, pf_stream_t *stream, pserde_fn fn, const void *value
 ) {
-    int rc = pserde__save(format, stream, fn, value);
+    int rc = save_value(format, stream, fn, value);
     return rc ? PSTRTHROW(rc, last_error) : PSTRING_OK;
 }
 
@@ -1533,7 +1549,7 @@ static int save_buffer(
     if (pf_stream_pstring(&stream, out))
         return fail_with(PSTRING_ENOMEM, "out of memory");
 
-    int rc = pserde__save(format, &stream, fn, value);
+    int rc = save_value(format, &stream, fn, value);
     pf_stream_close(&stream);
 
     if (rc)

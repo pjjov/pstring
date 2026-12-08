@@ -167,6 +167,8 @@ pstrfree(&s);
       `"%!*%s"` with the encoding name as an argument
   - `%J` saves a value as compact JSON: pass a `pserde_fn` and a pointer
     to the value (see `<pstring/serde.h>`).
+  - `pstrfmt_register('V', fn)` adds a specifier for your own type; `fn` takes
+    its arguments with `va_arg(args->list, type)`.
   - `pstrprintf` and `pstrerrorf` write to stdout and stderr.
 - **Encode or decode** (appends to `dst`):
   - by function: `pstrenc_<name>(dst, src)` and `pstrdec_<name>(dst, src)`

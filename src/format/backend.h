@@ -33,9 +33,4 @@ int pserde__save_tree(
     int indent
 );
 
-/* pserde_save without throwing, for `%J`. */
-int pserde__save(
-    const char *format, pf_stream_t *stream, pserde_fn fn, const void *value
-);
-
 #endif

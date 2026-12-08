@@ -9,10 +9,9 @@
 #include <pstring/encoding.h>
 #include <pstring/format.h>
 #include <pstring/io.h>
-#include <pstring/serde.h>
 
-#include "format/backend.h"
 #include "stream.h"
+#include <cpolyfill/exception.h>
 #include <cpolyfill/io.h>
 #include <wchar.h>
 
@@ -37,13 +36,64 @@ int pstrftime(pstring_t *dst, const char *fmt, struct tm *src) {
 /* Longest format specifier, including the terminator. */
 #define FORMAT_MAX 32
 
-/* A `va_list` passed to a function by value can't be used after it returns, so
-   it's passed by pointer. It's in a struct because it can be an array type. */
-typedef struct format_args_t {
-    va_list list;
-} format_args_t;
+/* Specifiers that can't be registered: the standard ones with their length
+   modifiers, up to C23, and the ones of this library. */
+#define FORMAT_RESERVED    \
+    "aAbBcdeEfFgGinopsuxX" \
+    "hHjlLtwz"             \
+    "DIPU"
 
-static int format_next(pf_stream_t *dst, const char **esc, format_args_t *args);
+static pstrfmt_fn *registered['z' + 1];
+
+static int format_next(
+    pf_stream_t *dst, const char **esc, pstrfmt_args_t *args
+);
+
+/* Checks if `chr` is a letter that can be registered. */
+static int format_custom(char chr) {
+    int letter = (chr >= 'a' && chr <= 'z') || (chr >= 'A' && chr <= 'Z');
+    return letter && !strchr(FORMAT_RESERVED, chr);
+}
+
+int pstrfmt_register(char chr, pstrfmt_fn *fn) {
+    if (!format_custom(chr) || !fn)
+        return PSTRTHROW_EINVAL;
+
+    registered[(int)chr] = fn;
+    return PSTRING_OK;
+}
+
+/* Registered functions and encoders can throw, which would skip the clean-up.
+   These return the code instead, and it's thrown again at the end. */
+/* clang-format off */
+static int call_specifier(
+    pstrfmt_fn *fn, pf_stream_t *dst, const char *spec, pstrfmt_args_t *args
+) {
+    volatile int rc = PSTRING_OK;
+
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        rc = fn(dst, spec, args);
+    } PF_CATCH(e) {
+        rc = e->code;
+    } PF_TRY_END;
+
+    return rc;
+}
+
+static int call_encoder(
+    pstring_t *dst, const pstring_t *src, const char *encoding
+) {
+    volatile int rc = PSTRING_OK;
+
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        rc = pstrenc(dst, src, encoding);
+    } PF_CATCH(e) {
+        rc = e->code;
+    } PF_TRY_END;
+
+    return rc;
+}
+/* clang-format on */
 
 /* Copies a format specifier to `buffer`, unless it's too long. */
 static int format_parse(const char **esc, char *buffer) {
@@ -94,7 +144,7 @@ static int format_parse(const char **esc, char *buffer) {
 }
 
 static int format_unsigned(
-    unsigned long long *value, char chr, format_args_t *args
+    unsigned long long *value, char chr, pstrfmt_args_t *args
 ) {
     uintmax_t max;
 
@@ -118,7 +168,7 @@ static int format_unsigned(
     return PSTRING_OK;
 }
 
-static int format_signed(long long *value, char chr, format_args_t *args) {
+static int format_signed(long long *value, char chr, pstrfmt_args_t *args) {
     intmax_t max;
 
     switch (chr) {
@@ -158,7 +208,7 @@ static int format_parse_enc(const char **esc, char *out, int max) {
 }
 
 static int format_encoded(
-    pstring_t *dst, const char **esc, format_args_t *args
+    pstring_t *dst, const char **esc, pstrfmt_args_t *args
 ) {
     pstring_t buf = { 0 };
     pf_stream_t stream;
@@ -175,7 +225,7 @@ static int format_encoded(
 
     int result = format_next(&stream, esc, args);
     if (result == PSTRING_OK)
-        result = pstrenc(dst, &buf, encoding);
+        result = call_encoder(dst, &buf, encoding);
 
     pf_stream_close(&stream);
     pstrfree(&buf);
@@ -183,7 +233,7 @@ static int format_encoded(
 }
 
 static int format_std(
-    pf_stream_t *dst, const char *fmt, int len, format_args_t *args
+    pf_stream_t *dst, const char *fmt, int len, pstrfmt_args_t *args
 ) {
     /*
         Calling `vprintf` consumes the `va_list`, causing undefined behaviour.
@@ -263,7 +313,7 @@ static int format_std(
 }
 
 static int format_next(
-    pf_stream_t *dst, const char **esc, format_args_t *args
+    pf_stream_t *dst, const char **esc, pstrfmt_args_t *args
 ) {
     /* zeroed, with space for replacing the last character with `lld` */
     char format[FORMAT_MAX + 2] = { 0 };
@@ -280,12 +330,6 @@ static int format_next(
     case 'P': {
         pstring_t *arg = va_arg(args->list, pstring_t *);
         return pf_stream_write_all(dst, pstrbuf(arg), pstrlen(arg));
-    }
-
-    case 'J': {
-        pserde_fn fn = va_arg(args->list, pserde_fn);
-        void *value = va_arg(args->list, void *);
-        return pserde__save("json", dst, fn, value);
     }
 
     case '!': {
@@ -340,15 +384,17 @@ static int format_next(
     }
 
     default:
-        return format_std(dst, format, len, args);
-    }
+        if (!format_custom(format[len - 1]))
+            return format_std(dst, format, len, args);
 
-    return PSTRING_OK;
+        pstrfmt_fn *fn = registered[(int)format[len - 1]];
+        return fn ? call_specifier(fn, dst, format, args) : PSTRING_ENOSYS;
+    }
 }
 
 /* Leaves throwing the result to the callers, which have to clean up first. */
 static int format_all(pf_stream_t *stream, const char *fmt, va_list list) {
-    format_args_t args;
+    pstrfmt_args_t args;
     const char *next;
     int rc = PSTRING_OK;
 

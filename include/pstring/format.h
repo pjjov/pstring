@@ -20,7 +20,8 @@
     - `%P` - prints the passed `pstring_t *` argument.
     - `%D` - prints calendar time using the passed format.
     - `%J` - saves a value as compact JSON, taking a `pserde_fn` and a
-      pointer to the value (see `<pstring/serde.h>`).
+      pointer to the value. It's registered by the module that defines them,
+      `<pstring/serde.h>`.
     - `%!` - encodes the following format option using the specified encoding.
     - `%Ib`, `%Ub` - prints `int8_t` and `uint8_t` respectively.
     - `%Iw`, `%Uw` - prints `int16_t` and `uint16_t` respectively.
@@ -29,6 +30,8 @@
     - `%Im`, `%Um` - prints `intmax_t` and `uintmax_t` respectively.
     - `%Ip`, `%Up` - prints `intptr_t` and `uintptr_t` respectively.
     - `%IP`, `%Us` - prints `ptrdiff_t` and `size_t` respectively.
+
+    More of them can be added with `pstrfmt_register`.
 
     ```c
         pstring_t *str, *other;
@@ -63,11 +66,58 @@ typedef struct pstring_t pstring_t;
 typedef struct pf_stream_t pf_stream_t;
 struct tm;
 
+/** The remaining arguments of a formatting function. Take the next one with
+    `va_arg(args->list, type)`.
+*/
+typedef struct pstrfmt_args_t {
+    va_list list;
+} pstrfmt_args_t;
+
+/** Writes the arguments of a registered format specifier to `dst`.
+
+    `spec` is the whole specifier as a null-terminated string, for example
+    `%-8.2V`. It can have flags, a width, a precision and a length modifier,
+    which the function is free to ignore. If they contain a `*`, it has to take
+    an `int` for each one, before its own arguments.
+
+    The result is `PSTRING_OK` or a negative error code, which stops formatting
+    and is returned to the caller.
+*/
+typedef int(pstrfmt_fn)(
+    pf_stream_t *dst, const char *spec, pstrfmt_args_t *args
+);
+
+/** Makes the format specifier `chr` available to all formatting functions. If
+    it's already registered, it's replaced.
+
+    ```c
+    static int format_vec(
+        pf_stream_t *dst, const char *spec, pstrfmt_args_t *args
+    ) {
+        const struct vec *v = va_arg(args->list, const struct vec *);
+        return pstrfprintf(dst, "(%g, %g)", v->x, v->y);
+    }
+
+    pstrfmt_register('V', format_vec);
+    pstrfmt(&str, "from %V to %V", &start, &end);
+    ```
+
+    `chr` is one of the letters `C`, `J`, `K`, `M`, `N`, `O`, `Q`, `R`, `S`,
+    `T`, `V`, `W`, `Y`, `Z`, `k`, `m`, `q`, `r`, `v` and `y`. The others are
+    reserved for standard formatting options and the extensions from above.
+
+    Register specifiers before other threads use them: the registry has no lock.
+    Errors: EINVAL (also if `chr` is reserved).
+*/
+PSTR_API int pstrfmt_register(char chr, pstrfmt_fn *fn);
+
 /** Concatenates a string formatted according to `fmt`.
 
     > This function supports formatting extensions.
 
-    Errors: EINVAL, ENOMEM.
+    On error, `dst` is left unchanged.
+    Errors: EINVAL, ENOMEM, ENOSYS (unknown encoding or a specifier that isn't
+    registered), any error of a registered function.
 */
 PSTR_API int pstrfmt(pstring_t *dst, const char *fmt, ...);
 PSTR_API int pstrfmtv(pstring_t *dst, const char *fmt, va_list args);
@@ -76,7 +126,7 @@ PSTR_API int pstrfmtv(pstring_t *dst, const char *fmt, va_list args);
 
     > This function supports formatting extensions.
 
-    Errors: EINVAL, <stdio.h> error codes.
+    Errors: the errors of `pstrfmt`, stream error codes.
 */
 PSTR_API int pstrprintf(const char *fmt, ...);
 PSTR_API int pstrvprintf(const char *fmt, va_list args);
@@ -85,7 +135,7 @@ PSTR_API int pstrvprintf(const char *fmt, va_list args);
 
     > This function supports formatting extensions.
 
-    Errors: EINVAL, <stdio.h> error codes.
+    Errors: the errors of `pstrfmt`, stream error codes.
 */
 PSTR_API int pstrerrorf(const char *fmt, ...);
 PSTR_API int pstrverrorf(const char *fmt, va_list args);
@@ -94,7 +144,7 @@ PSTR_API int pstrverrorf(const char *fmt, va_list args);
 
     > This function supports formatting extensions.
 
-    Errors: EINVAL, stream error codes.
+    Errors: the errors of `pstrfmt`, stream error codes.
 */
 PSTR_API int pstrfprintf(pf_stream_t *stream, const char *fmt, ...);
 PSTR_API int pstrvfprintf(pf_stream_t *stream, const char *fmt, va_list args);
