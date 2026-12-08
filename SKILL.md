@@ -180,7 +180,7 @@ pstrfree(&s);
 - **Encode or decode** (appends to `dst`):
   - by function: `pstrenc_<name>(dst, src)` and `pstrdec_<name>(dst, src)`
   - by name: `pstrenc(dst, src, "base64")` and `pstrdec(dst, src, "base64")`
-  - names: `base32`, `base64`, `base64url`, `cstring`, `hex`, `html`, `json`,
+  - names: `base32`, `base64`, `base64url`, `base64url-nopad` (for JWT), `cstring`, `hex`, `html`, `json`,
     `shell`, `url`, `xml`, and those added with `pstrenc_register`; plus the
     functions `pstrenc_utf8` and `pstrenc_utf16`.
   - Quote arguments of shell commands with `shell`:

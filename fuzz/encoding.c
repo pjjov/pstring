@@ -9,8 +9,9 @@
 #include "fuzz.h"
 
 static const char *const names[] = {
-    "base32", "base64", "base64url", "cstring", "hex",
-    "html",   "json",   "shell",     "url",     "xml",
+    "base32",  "base64", "base64url", "base64url-nopad",
+    "cstring", "hex",    "html",      "json",
+    "shell",   "url",    "xml",
 };
 
 static void fuzz_utf(const pstring_t *src, int endian) {

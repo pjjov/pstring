@@ -24,8 +24,14 @@
     int pstrenc_*(pstring_t *dst, const pstring_t *src);
     ```
 
-    This way of handling parameters allows for encoding a stream of data.
     If one of these functions fails, `dst` is left unchanged.
+
+    Each call handles `src` as a whole. To process data in chunks, split it where
+    the results can be joined: for base32 and base64, every chunk except for the
+    last one has to be a multiple of 5 and 3 bytes long (8 and 4 characters when
+    decoding), because padding is added to the end. With the others, don't split
+    a UTF-8 character or, when decoding, an escape sequence. `shell` can't be
+    decoded in chunks, as quotes can contain any number of characters.
 
     Many operations on pstrings are encoding-agnostic, while others assume
     an ASCII or UTF-8 encoding. For those, UTF-16 support is not explicitly
@@ -63,8 +69,8 @@ enum pstr_utf16_endian {
 typedef int(pstrenc_fn)(pstring_t *dst, const pstring_t *src);
 
 /** Encodes/decodes `src` using the encoding named `enc`: "base32", "base64",
-    "base64url", "cstring", "hex", "html", "json", "shell", "url", "xml" or one
-    added with `pstrenc_register`.
+    "base64url", "base64url-nopad", "cstring", "hex", "html", "json", "shell",
+    "url", "xml" or one added with `pstrenc_register`.
     Errors: EINVAL, ENOMEM, ENOSYS (unknown encoding), EENCODE, EDECODE.
 */
 PSTR_API int pstrenc(pstring_t *dst, const pstring_t *src, const char *enc);
@@ -117,17 +123,26 @@ PSTR_API int pstrdec_url(pstring_t *dst, const pstring_t *src);
 PSTR_API int pstrenc_base32(pstring_t *dst, const pstring_t *src);
 PSTR_API int pstrdec_base32(pstring_t *dst, const pstring_t *src);
 
-/** Encodes/decodes `src` as a Base64-encoded string.
-Errors: EINVAL, ENOMEM, EENCODE, EDECODE.
+/** Encodes/decodes `src` as a Base64-encoded string. Padding is optional when
+    decoding.
+    Errors: EINVAL, ENOMEM, EDECODE.
 */
 PSTR_API int pstrenc_base64(pstring_t *dst, const pstring_t *src);
 PSTR_API int pstrdec_base64(pstring_t *dst, const pstring_t *src);
 
 /** Encodes/decodes `src` as a URL-safe Base64-encoded string.
-    Errors: EINVAL, ENOMEM, EENCODE, EDECODE.
+
+    The `nopad` variants are for formats that don't allow padding, such as JSON
+    Web Tokens: `pstrenc_base64url_nopad` doesn't add it, while
+    `pstrdec_base64url_nopad` doesn't accept it. With `pstrdec_base64url`, it's
+    optional.
+
+    Errors: EINVAL, ENOMEM, EDECODE.
 */
 PSTR_API int pstrenc_base64url(pstring_t *dst, const pstring_t *src);
 PSTR_API int pstrdec_base64url(pstring_t *dst, const pstring_t *src);
+PSTR_API int pstrenc_base64url_nopad(pstring_t *dst, const pstring_t *src);
+PSTR_API int pstrdec_base64url_nopad(pstring_t *dst, const pstring_t *src);
 
 /** Encodes/decodes `src` as a Base64-encoded string using the provided
     translation table. `table` must be exactly 64 characters long.

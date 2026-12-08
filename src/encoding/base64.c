@@ -7,8 +7,8 @@
 
 #include "common.h" /* IWYU pragma: keep */
 
-int pstrenc_base64table(
-    pstring_t *dst, const pstring_t *src, const pstring_t *_table
+static int encode_base64(
+    pstring_t *dst, const pstring_t *src, const pstring_t *_table, int padding
 ) {
     if (!dst || !src || !_table || pstrlen(_table) != 64)
         return PSTRTHROW_EINVAL;
@@ -35,16 +35,22 @@ int pstrenc_base64table(
         out[1] = table[((chr[0] & 0x03) << 4) | ((chr[1] & 0xF0) >> 4)];
         out[2] = table[((chr[1] & 0x0F) << 2)];
         out[3] = '=';
-        out += 4;
+        out += padding ? 4 : 3;
     } else if (chr < end) {
         out[0] = table[(chr[0] & 0xFC) >> 2];
         out[1] = table[((chr[0] & 0x03) << 4)];
         out[2] = out[3] = '=';
-        out += 4;
+        out += padding ? 4 : 2;
     }
 
     pstr__setlen(dst, out - pstrbuf(dst));
     return PSTRING_OK;
+}
+
+int pstrenc_base64table(
+    pstring_t *dst, const pstring_t *src, const pstring_t *table
+) {
+    return encode_base64(dst, src, table, PSTRING_TRUE);
 }
 
 static char base2num(const pstring_t *table, char chr) {
@@ -146,5 +152,15 @@ int pstrdec_base64(pstring_t *dst, const pstring_t *src) {
 }
 
 int pstrdec_base64url(pstring_t *dst, const pstring_t *src) {
+    return pstrdec_base64table(dst, src, &base64url_table);
+}
+
+int pstrenc_base64url_nopad(pstring_t *dst, const pstring_t *src) {
+    return encode_base64(dst, src, &base64url_table, PSTRING_FALSE);
+}
+
+int pstrdec_base64url_nopad(pstring_t *dst, const pstring_t *src) {
+    if (dst && pstrlen(src) > 0 && *(pstrend(src) - 1) == '=')
+        return PSTRTHROW_EDECODE;
     return pstrdec_base64table(dst, src, &base64url_table);
 }

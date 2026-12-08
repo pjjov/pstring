@@ -73,6 +73,25 @@ int test_encoding_base64(int seed, int rep) {
     TEST_ENCODING(pstrenc_base64url, "", "");
     TEST_ENCODING(pstrdec_base64url, "", "");
 
+    TEST_ENCODING(pstrenc_base64url_nopad, "", "");
+    TEST_ENCODING(pstrenc_base64url_nopad, "~", "fg");
+    TEST_ENCODING(pstrenc_base64url_nopad, "~~", "fn4");
+    TEST_ENCODING(pstrenc_base64url_nopad, "~~~", "fn5-");
+    TEST_ENCODING(pstrdec_base64url_nopad, "", "");
+    TEST_ENCODING(pstrdec_base64url_nopad, "fg", "~");
+    TEST_ENCODING(pstrdec_base64url_nopad, "fn4", "~~");
+    TEST_ENCODING(pstrdec_base64url, "fg", "~");
+    TEST_ENCODING(pstrdec_base64url, "fg==", "~");
+
+    /* chunks of 3 bytes can be joined */
+    pstrclear(&dst);
+    PF_ASSERT_ALWAYS_EQ(pstrenc_base64(&dst, PSTR("abcdef")), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrenc_base64(&dst, PSTR("gh")), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&dst, "YWJjZGVmZ2g=", 0));
+
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrenc_base64url_nopad(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrdec_base64url_nopad(NULL, NULL));
+    PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrdec_base64url_nopad(&dst, NULL));
     PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrenc_base64(NULL, NULL));
     PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrdec_base64(NULL, NULL));
     PF_ASSERT_ALWAYS(PSTRING_EINVAL == pstrenc_base64url(NULL, NULL));
@@ -397,6 +416,7 @@ int test_encoding_roundtrip(int seed, int rep) {
         { pstrenc_base32, pstrdec_base32 },
         { pstrenc_base64, pstrdec_base64 },
         { pstrenc_base64url, pstrdec_base64url },
+        { pstrenc_base64url_nopad, pstrdec_base64url_nopad },
         { pstrenc_cstring, pstrdec_cstring },
         { pstrenc_hex, pstrdec_hex },
         { pstrenc_json, pstrdec_json },
@@ -437,20 +457,36 @@ int test_encoding_invalid(int seed, int rep) {
         pstrenc_fn *dec;
         const char *text;
     } cases[] = {
-        { pstrdec_base32, "!!!!!!!!" },   { pstrdec_base32, "A" },
-        { pstrdec_base64, "a!b*" },       { pstrdec_base64, "abcde" },
-        { pstrdec_base64, "ab-_" },       { pstrdec_base64, "a===" },
-        { pstrdec_base64url, "ab+/" },    { pstrdec_hex, "zz" },
-        { pstrdec_hex, "abc" },           { pstrdec_url, "%zz" },
-        { pstrdec_url, "%4z" },           { pstrdec_cstring, "\\xzz" },
-        { pstrdec_cstring, "\\uzzzz" },   { pstrdec_cstring, "abc\\" },
-        { pstrdec_cstring, "\\777" },     { pstrdec_cstring, "\\u12" },
-        { pstrdec_cstring, "\\x" },       { pstrdec_json, "\\" },
-        { pstrdec_json, "\\u12" },        { pstrdec_base32, "MFRGGZDF!" },
-        { pstrdec_base64, "YWJjZGVm!!" }, { pstrdec_hex, "6162zz" },
-        { pstrdec_url, "abc%zz" },        { pstrdec_cstring, "abc\\q" },
-        { pstrdec_json, "abc\\q" },       { pstrdec_shell, "abc $" },
-        { pstrdec_xml, "abc&zz;" },       { pstrdec_xml, "abc&amp" },
+        { pstrdec_base32, "!!!!!!!!" },
+        { pstrdec_base32, "A" },
+        { pstrdec_base64, "a!b*" },
+        { pstrdec_base64, "abcde" },
+        { pstrdec_base64, "ab-_" },
+        { pstrdec_base64, "a===" },
+        { pstrdec_base64url, "ab+/" },
+        { pstrdec_hex, "zz" },
+        { pstrdec_base64url_nopad, "fg==" },
+        { pstrdec_base64url_nopad, "fn4=" },
+        { pstrdec_hex, "abc" },
+        { pstrdec_url, "%zz" },
+        { pstrdec_url, "%4z" },
+        { pstrdec_cstring, "\\xzz" },
+        { pstrdec_cstring, "\\uzzzz" },
+        { pstrdec_cstring, "abc\\" },
+        { pstrdec_cstring, "\\777" },
+        { pstrdec_cstring, "\\u12" },
+        { pstrdec_cstring, "\\x" },
+        { pstrdec_json, "\\" },
+        { pstrdec_json, "\\u12" },
+        { pstrdec_base32, "MFRGGZDF!" },
+        { pstrdec_base64, "YWJjZGVm!!" },
+        { pstrdec_hex, "6162zz" },
+        { pstrdec_url, "abc%zz" },
+        { pstrdec_cstring, "abc\\q" },
+        { pstrdec_json, "abc\\q" },
+        { pstrdec_shell, "abc $" },
+        { pstrdec_xml, "abc&zz;" },
+        { pstrdec_xml, "abc&amp" },
     };
     pstring_t dst = { 0 };
     PF_ASSERT_ALWAYS_EQ(pstrcats(&dst, "kept", 0), 0);

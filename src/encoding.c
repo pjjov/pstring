@@ -35,6 +35,7 @@ static const encoding_t builtin[] = {
     { "base32", pstrenc_base32, pstrdec_base32 },
     { "base64", pstrenc_base64, pstrdec_base64 },
     { "base64url", pstrenc_base64url, pstrdec_base64url },
+    { "base64url-nopad", pstrenc_base64url_nopad, pstrdec_base64url_nopad },
     { "cstring", pstrenc_cstring, pstrdec_cstring },
     { "hex", pstrenc_hex, pstrdec_hex },
     { "html", pstrenc_html, pstrdec_html },
