@@ -12,6 +12,10 @@
 
     This module provides function for inserting, removing and replacing
     parts of the string.
+
+    If `length` is `0`, functions ending with `s` (`pstrcats`) use `strlen` to
+    calculate it. In the ones ending with `b` (`pstrcatb`), it means that `src`
+    is empty, so it doesn't have to be null-terminated and can be `NULL`.
 */
 
 #ifndef PSTR_INLINE
@@ -46,6 +50,7 @@ PSTR_INLINE int pstrcatb(pstring_t *dst, const char *src, size_t length) {
 */
 PSTR_API int pstrrcat(pstring_t *dst, const pstring_t *src);
 PSTR_API int pstrrcats(pstring_t *dst, const char *src, size_t length);
+PSTR_API int pstrrcatb(pstring_t *dst, const char *src, size_t length);
 PSTR_INLINE int pstrrcatc(pstring_t *dst, char chr) {
     return pstrrcats(dst, &chr, 1);
 }
@@ -55,6 +60,9 @@ PSTR_INLINE int pstrrcatc(pstring_t *dst, char chr) {
 */
 PSTR_API int pstrinsert(pstring_t *dst, size_t at, const pstring_t *src);
 PSTR_API int pstrinserts(
+    pstring_t *dst, size_t at, const char *src, size_t length
+);
+PSTR_API int pstrinsertb(
     pstring_t *dst, size_t at, const char *src, size_t length
 );
 

@@ -252,11 +252,15 @@ PSTR_INLINE char *pstrslot(const pstring_t *str, size_t i) {
 }
 
 /** Initializes `out` by copying the contents of `str`.
-    If `len` is `0` and `str` is not empty, `strlen` is called.
+    If `len` is `0` and `str` is not empty, `strlen` is called. In the `pstrnewb`
+    variant, it means that `str` is empty, so it can also be `NULL`.
     If `alloc` is `NULL`, the standard allocator is used.
     Errors: EINVAL, ENOMEM.
 */
 PSTR_API int pstrnew(
+    pstring_t *out, const char *str, size_t len, allocator_t *alloc
+);
+PSTR_API int pstrnewb(
     pstring_t *out, const char *str, size_t len, allocator_t *alloc
 );
 
@@ -483,9 +487,13 @@ PSTR_API int pstrequals(
     - a negative number if `left` should appear before `right`.
     - a positive number if `left` should appear after `right`.
     - `0` if they are equal.
+
+    If `length` is zero, `pstrcmps` uses `strlen` to calculate it, while
+    `pstrcmpb` treats `right` as empty.
 */
 PSTR_API int pstrcmp(const pstring_t *left, const pstring_t *right);
 PSTR_API int pstrcmps(const pstring_t *left, const char *right, size_t length);
+PSTR_API int pstrcmpb(const pstring_t *left, const char *right, size_t length);
 
 /** Copies the contents of `src` into `dst`
     Errors: EINVAL, ENOMEM.

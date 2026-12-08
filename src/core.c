@@ -54,13 +54,18 @@ int pstrnew(pstring_t *out, const char *str, size_t len, allocator_t *alloc) {
     if (!out || !str)
         return PSTRTHROW_EINVAL;
 
-    if (len == 0 && *str != '\0')
-        len = strlen(str);
+    return pstrnewb(out, str, len ? len : strlen(str), alloc);
+}
+
+int pstrnewb(pstring_t *out, const char *str, size_t len, allocator_t *alloc) {
+    if (!out || (!str && len > 0))
+        return PSTRTHROW_EINVAL;
 
     if (pstralloc(out, len, alloc))
         return PSTRING_ENOMEM;
 
-    memcpy(pstrbuf(out), str, len);
+    if (len > 0)
+        memcpy(pstrbuf(out), str, len);
     pstr__setlen(out, len);
     return PSTRING_OK;
 }
@@ -130,9 +135,7 @@ int pstrdup(pstring_t *out, const pstring_t *str, allocator_t *allocator) {
         str = &tmp;
     }
 
-    if (pstrlen(str) == 0)
-        return pstralloc(out, 0, allocator);
-    return pstrnew(out, pstrbuf(str), pstrlen(str), allocator);
+    return pstrnewb(out, pstrbuf(str), pstrlen(str), allocator);
 }
 
 char *pstrunwrap(const pstring_t *str, allocator_t *alloc) {
@@ -460,6 +463,13 @@ int pstrequalb(const pstring_t *left, const char *right, size_t length) {
 int pstrcmps(const pstring_t *left, const char *right, size_t length) {
     pstring_t tmp;
     if (pstrwrap(&tmp, (char *)right, length, length))
+        return PSTRING_EINVAL;
+    return pstrcmp(left, &tmp);
+}
+
+int pstrcmpb(const pstring_t *left, const char *right, size_t length) {
+    pstring_t tmp = { 0 };
+    if (length > 0 && pstrwrapb(&tmp, (char *)right, length, length))
         return PSTRING_EINVAL;
     return pstrcmp(left, &tmp);
 }

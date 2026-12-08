@@ -81,6 +81,13 @@ int pstrrcats(pstring_t *dst, const char *src, size_t length) {
     return pstrrcat(dst, &tmp);
 }
 
+int pstrrcatb(pstring_t *dst, const char *src, size_t length) {
+    pstring_t tmp = { 0 };
+    if (length > 0 && pstrwrapb(&tmp, (char *)src, length, length))
+        return PSTRING_EINVAL;
+    return pstrrcat(dst, &tmp);
+}
+
 static int pstr__move(pstring_t *dst, size_t at, size_t count) {
     if (pstrreserve(dst, count))
         return PSTRTHROW_ENOMEM;
@@ -122,6 +129,13 @@ int pstrinsertc(pstring_t *dst, size_t at, size_t count, char chr) {
 int pstrinserts(pstring_t *dst, size_t at, const char *src, size_t length) {
     pstring_t tmp;
     if (pstrwrap(&tmp, (char *)src, length, length))
+        return PSTRING_EINVAL;
+    return pstrinsert(dst, at, &tmp);
+}
+
+int pstrinsertb(pstring_t *dst, size_t at, const char *src, size_t length) {
+    pstring_t tmp = { 0 };
+    if (length > 0 && pstrwrapb(&tmp, (char *)src, length, length))
         return PSTRING_EINVAL;
     return pstrinsert(dst, at, &tmp);
 }

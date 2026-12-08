@@ -68,7 +68,8 @@ Rules that prevent most bugs:
   `pstrwrap(&s, ptr, 0, 0)`.
 - A length of `0` means "call `strlen`" in `pstrnew`, `pstrwrap`, `pstrcats`,
   `pstrequals` and the other `s`-suffixed functions. Use the `b` variants
-  (`pstrcatb`) when 0 must mean empty.
+  (`pstrnewb`, `pstrwrapb`, `pstrcatb`, `pstrequalb`, ...) for a computed length,
+  where 0 must mean empty.
 - A `NULL` allocator means the standard allocator.
 
 ## Naming

@@ -790,6 +790,41 @@ int test_pstring_terminated(int seed, int rep) {
     return 0;
 }
 
+int test_pstring_buffers(int seed, int rep) {
+    static const char raw[] = { 'a', 'b', '\0', 'c' };
+    pstring_t str = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(pstrnewb(&str, raw, 4, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 4 && 0 == pstrcmpb(&str, raw, 4));
+    PF_ASSERT_ALWAYS(pstrcmpb(&str, raw, 2) > 0);
+    PF_ASSERT_ALWAYS(pstrcmpb(&str, raw, 0) > 0);
+    PF_ASSERT_ALWAYS(0 == pstrcmpb(PSTR(""), raw, 0));
+    PF_ASSERT_ALWAYS(0 == pstrcmpb(PSTR(""), NULL, 0));
+    pstrfree(&str);
+
+    /* zero means empty, instead of using `strlen` */
+    PF_ASSERT_ALWAYS_EQ(pstrnewb(&str, raw, 0, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 0 && pstrowned(&str));
+    PF_ASSERT_ALWAYS_EQ(pstrnewb(&str, NULL, 0, NULL), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrrcatb(&str, raw, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrrcatb(&str, NULL, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrinsertb(&str, 0, raw, 0), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 0);
+
+    PF_ASSERT_ALWAYS_EQ(pstrrcatb(&str, "yz", 1), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrrcatb(&str, "xy", 1), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrinsertb(&str, 1, raw, 2), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "xaby", 0));
+
+    PF_ASSERT_ALWAYS_EQ(pstrnewb(&str, NULL, 1, NULL), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrrcatb(&str, NULL, 1), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrinsertb(&str, 0, NULL, 1), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrinsertb(&str, 9, raw, 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "xaby", 0));
+    pstrfree(&str);
+    return 0;
+}
+
 int test_pstring_null(int seed, int rep) {
     pstring_t str = { 0 };
 
@@ -842,6 +877,7 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_new, "/pstring/new" },
     { test_pstring_alloc, "/pstring/alloc" },
     { test_pstring_wrap_slice, "/pstring/wrap_slice" },
+    { test_pstring_buffers, "/pstring/buffers" },
     { test_pstring_null, "/pstring/null" },
     { test_pstring_drop, "/pstring/drop" },
     { test_pstring_resize, "/pstring/resize" },
