@@ -5,6 +5,7 @@
 */
 
 #include <cpolyfill/assert.h>
+#include <cpolyfill/exception.h>
 #include <cpolyfill/test.h>
 
 #include <locale.h>
@@ -217,10 +218,38 @@ int test_format_specifiers(int seed, int rep) {
     return 0;
 }
 
+int test_format_errors(int seed, int rep) {
+    pstring_t str = { 0 };
+    volatile int caught = 0;
+
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&str, "kept", 0), 0);
+
+    /* the original error is returned */
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&str, "a%!unknown%d", 1), PSTRING_ENOSYS);
+    PF_ASSERT_ALWAYS_EQ(pstrfmt(&str, "a%!hex%", 1), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "kept", 0));
+
+    /* also restored before throwing */
+    /* clang-format off */
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        pstrfmt(&str, "%d%", 1);
+    } PF_CATCH(ex) {
+        caught = ex->code == PSTRING_EINVAL;
+    } PF_TRY_END;
+    /* clang-format on */
+
+    PF_ASSERT_ALWAYS(caught);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "kept", 0));
+
+    pstrfree(&str);
+    return 0;
+}
+
 const pf_test_t suite_format[] = {
     { test_format_int64, "/pstring/format/int64" },
     { test_format_uint64, "/pstring/format/uint64" },
     { test_format_double, "/pstring/format/double" },
     { test_format_specifiers, "/pstring/format/specifiers" },
+    { test_format_errors, "/pstring/format/errors" },
     { 0 },
 };

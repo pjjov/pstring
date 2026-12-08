@@ -37,7 +37,13 @@ int pstrftime(pstring_t *dst, const char *fmt, struct tm *src) {
 /* Longest format specifier, including the terminator. */
 #define FORMAT_MAX 32
 
-static int format_next(pf_stream_t *dst, const char **esc, va_list args);
+/* A `va_list` passed to a function by value can't be used after it returns, so
+   it's passed by pointer. It's in a struct because it can be an array type. */
+typedef struct format_args_t {
+    va_list list;
+} format_args_t;
+
+static int format_next(pf_stream_t *dst, const char **esc, format_args_t *args);
 
 /* Copies a format specifier to `buffer`, unless it's too long. */
 static int format_parse(const char **esc, char *buffer) {
@@ -87,18 +93,20 @@ static int format_parse(const char **esc, char *buffer) {
     return (int)(curr - start);
 }
 
-static int format_unsigned(unsigned long long *value, char chr, va_list args) {
+static int format_unsigned(
+    unsigned long long *value, char chr, format_args_t *args
+) {
     uintmax_t max;
 
     switch (chr) {
         /* clang-format off */
-    case 'b': max = (uint8_t)va_arg(args, unsigned int);  break;
-    case 'w': max = (uint16_t)va_arg(args, unsigned int); break;
-    case 'd': max = va_arg(args, uint32_t);               break;
-    case 'q': max = va_arg(args, uint64_t);               break;
-    case 'm': max = va_arg(args, uintmax_t);              break;
-    case 'p': max = va_arg(args, uintptr_t);              break;
-    case 's': max = va_arg(args, size_t);                 break;
+    case 'b': max = (uint8_t)va_arg(args->list, unsigned int);  break;
+    case 'w': max = (uint16_t)va_arg(args->list, unsigned int); break;
+    case 'd': max = va_arg(args->list, uint32_t);               break;
+    case 'q': max = va_arg(args->list, uint64_t);               break;
+    case 'm': max = va_arg(args->list, uintmax_t);              break;
+    case 'p': max = va_arg(args->list, uintptr_t);              break;
+    case 's': max = va_arg(args->list, size_t);                 break;
     default: return PSTRING_EINVAL;
         /* clang-format on */
     }
@@ -110,18 +118,18 @@ static int format_unsigned(unsigned long long *value, char chr, va_list args) {
     return PSTRING_OK;
 }
 
-static int format_signed(long long *value, char chr, va_list args) {
+static int format_signed(long long *value, char chr, format_args_t *args) {
     intmax_t max;
 
     switch (chr) {
         /* clang-format off */
-    case 'b': max = (int8_t)va_arg(args, int);  break;
-    case 'w': max = (int16_t)va_arg(args, int); break;
-    case 'd': max = va_arg(args, int32_t);      break;
-    case 'q': max = va_arg(args, int64_t);      break;
-    case 'm': max = va_arg(args, intmax_t);     break;
-    case 'p': max = va_arg(args, intptr_t);     break;
-    case 'P': max = va_arg(args, ptrdiff_t);    break;
+    case 'b': max = (int8_t)va_arg(args->list, int);  break;
+    case 'w': max = (int16_t)va_arg(args->list, int); break;
+    case 'd': max = va_arg(args->list, int32_t);      break;
+    case 'q': max = va_arg(args->list, int64_t);      break;
+    case 'm': max = va_arg(args->list, intmax_t);     break;
+    case 'p': max = va_arg(args->list, intptr_t);     break;
+    case 'P': max = va_arg(args->list, ptrdiff_t);    break;
     default: return PSTRING_EINVAL;
         /* clang-format on */
     }
@@ -149,7 +157,9 @@ static int format_parse_enc(const char **esc, char *out, int max) {
     return PSTRING_OK;
 }
 
-static int format_encoded(pstring_t *dst, const char **esc, va_list args) {
+static int format_encoded(
+    pstring_t *dst, const char **esc, format_args_t *args
+) {
     pstring_t buf = { 0 };
     pf_stream_t stream;
     char format[32];
@@ -161,17 +171,19 @@ static int format_encoded(pstring_t *dst, const char **esc, va_list args) {
 
     const char *encoding = format;
     if (0 == strcmp(format, "*"))
-        encoding = va_arg(args, const char *);
+        encoding = va_arg(args->list, const char *);
 
-    int result = format_next(&stream, esc, args)
-        || pstrenc(dst, &buf, encoding);
+    int result = format_next(&stream, esc, args);
+    if (result == PSTRING_OK)
+        result = pstrenc(dst, &buf, encoding);
+
     pf_stream_close(&stream);
     pstrfree(&buf);
     return result;
 }
 
 static int format_std(
-    pf_stream_t *dst, const char *fmt, int len, va_list args
+    pf_stream_t *dst, const char *fmt, int len, format_args_t *args
 ) {
     /*
         Calling `vprintf` consumes the `va_list`, causing undefined behaviour.
@@ -185,10 +197,10 @@ static int format_std(
     int result = PSTRING_EINVAL;
 
     if ((hasWidth = strchr(fmt, '*'))) {
-        width = va_arg(args, int);
+        width = va_arg(args->list, int);
 
         if ((hasPrec = strchr(hasWidth + 1, '*')))
-            prec = va_arg(args, int);
+            prec = va_arg(args->list, int);
     }
 
     char type = fmt[len - 1];
@@ -198,11 +210,11 @@ static int format_std(
     /* clang-format off */
 
 #define PRINTF_2(TYPE) \
-    result = pf_stream_printf(dst, fmt, width, prec, va_arg(args, TYPE))
+    result = pf_stream_printf(dst, fmt, width, prec, va_arg(args->list, TYPE))
 #define PRINTF_1(TYPE) \
-    result = pf_stream_printf(dst, fmt, width, va_arg(args, TYPE))
+    result = pf_stream_printf(dst, fmt, width, va_arg(args->list, TYPE))
 #define PRINTF_0(TYPE) \
-    result = pf_stream_printf(dst, fmt, va_arg(args, TYPE))
+    result = pf_stream_printf(dst, fmt, va_arg(args->list, TYPE))
 
 #define SWITCH(X)                           \
     switch (type) {                         \
@@ -250,7 +262,9 @@ static int format_std(
     return result < 0 ? result : PSTRING_OK;
 }
 
-static int format_next(pf_stream_t *dst, const char **esc, va_list args) {
+static int format_next(
+    pf_stream_t *dst, const char **esc, format_args_t *args
+) {
     /* zeroed, with space for replacing the last character with `lld` */
     char format[FORMAT_MAX + 2] = { 0 };
     int len = format_parse(esc, format);
@@ -264,13 +278,13 @@ static int format_next(pf_stream_t *dst, const char **esc, va_list args) {
         return len == 2 ? pf_stream_write_all(dst, "%", 1) : PSTRING_EINVAL;
 
     case 'P': {
-        pstring_t *arg = va_arg(args, pstring_t *);
+        pstring_t *arg = va_arg(args->list, pstring_t *);
         return pf_stream_write_all(dst, pstrbuf(arg), pstrlen(arg));
     }
 
     case 'J': {
-        pserde_fn fn = va_arg(args, pserde_fn);
-        void *value = va_arg(args, void *);
+        pserde_fn fn = va_arg(args->list, pserde_fn);
+        void *value = va_arg(args->list, void *);
         return pserde__save("json", dst, fn, value);
     }
 
@@ -279,15 +293,15 @@ static int format_next(pf_stream_t *dst, const char **esc, va_list args) {
 
         int result = format_encoded(&enc, esc, args);
         if (result == PSTRING_OK)
-            pf_stream_putp(dst, &enc);
+            result = pf_stream_write_all(dst, pstrbuf(&enc), pstrlen(&enc));
 
         pstrfree(&enc);
         return result;
     }
 
     case 'D': {
-        const char *fmt = va_arg(args, const char *);
-        struct tm *tp = va_arg(args, struct tm *);
+        const char *fmt = va_arg(args->list, const char *);
+        struct tm *tp = va_arg(args->list, struct tm *);
 
         char buffer[256];
         if (0 == strftime(buffer, 256, fmt, tp))
@@ -332,6 +346,29 @@ static int format_next(pf_stream_t *dst, const char **esc, va_list args) {
     return PSTRING_OK;
 }
 
+/* Leaves throwing the result to the callers, which have to clean up first. */
+static int format_all(pf_stream_t *stream, const char *fmt, va_list list) {
+    format_args_t args;
+    const char *next;
+    int rc = PSTRING_OK;
+
+    va_copy(args.list, list);
+
+    while (!rc && (next = strchr(fmt, '%'))) {
+        if (next > fmt)
+            rc = pf_stream_write_all(stream, fmt, next - fmt);
+        if (!rc)
+            rc = format_next(stream, &next, &args);
+        fmt = next;
+    }
+
+    if (!rc && *fmt)
+        rc = pf_stream_write_all(stream, fmt, strlen(fmt));
+
+    va_end(args.list);
+    return rc;
+}
+
 int pstrfmtv(pstring_t *dst, const char *fmt, va_list args) {
     if (!dst || !fmt)
         return PSTRTHROW_EINVAL;
@@ -341,7 +378,7 @@ int pstrfmtv(pstring_t *dst, const char *fmt, va_list args) {
         return PSTRTHROW_EINVAL;
 
     size_t original = pstrlen(dst);
-    int rc = pstrvfprintf(&stream, fmt, args);
+    int rc = format_all(&stream, fmt, args);
     pf_stream_close(&stream);
 
     if (rc) {
@@ -406,17 +443,6 @@ int pstrvfprintf(pf_stream_t *stream, const char *fmt, va_list args) {
     if (!stream || !fmt)
         return PSTRTHROW_EINVAL;
 
-    const char *prev = fmt;
-    const char *match = fmt;
-    while ((match = strchr(prev, '%'))) {
-        pf_stream_write(stream, prev, match - prev);
-
-        if (format_next(stream, &match, args))
-            return PSTRTHROW_EINVAL;
-
-        prev = match;
-    }
-
-    pf_stream_write(stream, prev, strlen(prev));
-    return PSTRING_OK;
+    int rc = format_all(stream, fmt, args);
+    return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
 }
