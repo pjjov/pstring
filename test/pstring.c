@@ -790,10 +790,43 @@ int test_pstring_terminated(int seed, int rep) {
     return 0;
 }
 
+int test_pstring_drop(int seed, int rep) {
+    pstring_t str = PSTRWRAP("[text];");
+    pstring_t owned = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(pstrdrop(&str, 1, 2), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "text", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrldrop(&str, 1), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "ext", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrrdrop(&str, 1), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "ex", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrdrop(&str, 0, 0), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "ex", 0));
+
+    /* more than there is */
+    pstring_t copy = str;
+    PF_ASSERT_ALWAYS_EQ(pstrdrop(&copy, 1, 2), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&copy) == 0);
+    copy = str;
+    PF_ASSERT_ALWAYS_EQ(pstrldrop(&copy, (size_t)-1), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&copy) == 0 && pstrbuf(&copy) == pstrend(&str));
+    copy = str;
+    PF_ASSERT_ALWAYS_EQ(pstrrdrop(&copy, (size_t)-1), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&copy) == 0 && pstrbuf(&copy) == pstrbuf(&str));
+
+    /* only for slices */
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&owned, "text", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrldrop(&owned, 1), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(pstrequals(&owned, "text", 0));
+    pstrfree(&owned);
+    return 0;
+}
+
 const pf_test_t suite_pstring[] = {
     { test_pstring_new, "/pstring/new" },
     { test_pstring_alloc, "/pstring/alloc" },
     { test_pstring_wrap_slice, "/pstring/wrap_slice" },
+    { test_pstring_drop, "/pstring/drop" },
     { test_pstring_resize, "/pstring/resize" },
     { test_pstring_compare, "/pstring/compare" },
     { test_pstring_concat, "/pstring/concat" },

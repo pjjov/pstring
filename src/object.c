@@ -1077,7 +1077,7 @@ static const pstring_t *query_escape(pstring_t *dst, pstring_t *src) {
             return NULL;
         }
 
-        pstrrshift(src, esc - pstrbuf(src) + 2);
+        pstrldrop(src, esc - pstrbuf(src) + 2);
     } while ((esc = pstrchr(src, '~')));
 
     pstrcat(dst, src);
@@ -1175,7 +1175,7 @@ static pstrobj_t *query_walk(
         *rc = PSTRING_EINVAL;
         return NULL;
     }
-    pstrrshift(&search, 1);
+    pstrldrop(&search, 1);
 
     pstring_t unescaped, escaped = { 0 };
     char *sep, *end = pstrend(&search);
@@ -1193,7 +1193,7 @@ static pstrobj_t *query_walk(
         }
 
         curr = create ? query_make(curr, chunk, rc) : query_next(curr, chunk);
-        pstrrshift(&search, (sep ? sep + 1 : end) - pstrbuf(&search));
+        pstrldrop(&search, (sep ? sep + 1 : end) - pstrbuf(&search));
     } while (sep && curr);
 
     pstrfree(&escaped);

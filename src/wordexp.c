@@ -257,7 +257,7 @@ static int call_handler(pstrexpand_t *handler, int kind, void *src, void *dst) {
 }
 
 static int expand_tilde(expand_state_t *state) {
-    pstrrshift(state->src, 1); /* skip '~' */
+    pstrldrop(state->src, 1); /* skip '~' */
 
     pstring_t username;
     pstring_t *src = state->src;
@@ -271,7 +271,7 @@ static int expand_tilde(expand_state_t *state) {
 
 static int expand_single_quote(pstring_t *dst, pstring_t *src) {
     if (pstrget(src, 0) == '\'') {
-        pstrrshift(src, 1); /* empty '' -- still a (zero-length) quoted
+        pstrldrop(src, 1); /* empty '' -- still a (zero-length) quoted
                                 word, so mark it rather than writing
                                 nothing at all */
         int rc = pstrcatc(dst, PSTR_QUOTE_MARK);
@@ -307,7 +307,7 @@ static int expand_double_quote(expand_state_t *state) {
     pstring_t *src = state->src;
 
     if (pstrget(src, 0) == '"') {
-        pstrrshift(src, 1); /* empty "" -- same reasoning as '' above */
+        pstrldrop(src, 1); /* empty "" -- same reasoning as '' above */
         int rc = pstrcatc(dst, PSTR_QUOTE_MARK);
         return rc || pstrcatc(dst, PSTR_QUOTE_MARK);
     }
@@ -336,9 +336,9 @@ static int expand_double_quote(expand_state_t *state) {
             char c = pstrget(src, 0);
             if (c == '$' || c == '`' || c == '"' || c == '\\') {
                 res = pstrcatc(dst, c);
-                pstrrshift(src, 1);
+                pstrldrop(src, 1);
             } else if (c == '\n') {
-                pstrrshift(src, 1); /* line continuation: drop both chars */
+                pstrldrop(src, 1); /* line continuation: drop both chars */
             } else {
                 res = pstrcatc(dst, '\\'); /* not a recognised escape */
             }
@@ -384,7 +384,7 @@ static int expand_escape(pstring_t *dst, pstring_t *src) {
 
     /* the same as a quoted character, except for joining lines */
     char c = pstrget(src, 0);
-    pstrrshift(src, 1);
+    pstrldrop(src, 1);
     if (c == '\n')
         return PSTRING_OK;
 
@@ -475,12 +475,12 @@ static int expand_named(expand_state_t *state) {
 }
 
 static int expand_pid(expand_state_t *state) {
-    pstrrshift(state->src, 1);
+    pstrldrop(state->src, 1);
     return call_handler(state->handler, PSTREXPAND_PID, NULL, state->dst);
 }
 
 static int expand_status(expand_state_t *state) {
-    pstrrshift(state->src, 1);
+    pstrldrop(state->src, 1);
     return call_handler(state->handler, PSTREXPAND_STATUS, NULL, state->dst);
 }
 
@@ -586,7 +586,7 @@ static int fs_skip_ws(split_state_t *state) {
         return PSTRING_OK;
 
     if (strchr(state->nws, pstrget(src, 0))) {
-        pstrrshift(src, 1);
+        pstrldrop(src, 1);
         pstrlstrip(src, state->ws);
 
         if (pstrlen(src) == 0) {
@@ -1208,7 +1208,7 @@ static int default_expand_trim(pstring_t *out, const pstrexpand_trim_t *req) {
 static int default_expand_brace(pstring_t *out, pstring_t *body, int flags) {
     int wantLength = pstrget(body, 0) == '#';
     if (wantLength)
-        pstrrshift(body, 1);
+        pstrldrop(body, 1);
 
     const char *nameEnd = pstrcpbrk(body, PF_CTYPE_ALNUM "_");
     pstring_t name;
@@ -1246,7 +1246,7 @@ static int default_expand_brace(pstring_t *out, pstring_t *body, int flags) {
 
         int greedy = pstrget(&pattern, 0) == op;
         if (greedy)
-            pstrrshift(&pattern, 1);
+            pstrldrop(&pattern, 1);
 
         pstrexpand_trim_t req = {
             .value = &value,
@@ -1265,7 +1265,7 @@ static int default_expand_brace(pstring_t *out, pstring_t *body, int flags) {
     pstring_t rest;
     pstrrange(&rest, NULL, nameEnd + 1, pstrend(body));
     char sub = pstrget(&rest, 0);
-    pstrrshift(&rest, 1);
+    pstrldrop(&rest, 1);
 
     switch (sub) {
     case '-': /* use default if unset or empty */

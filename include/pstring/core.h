@@ -504,23 +504,31 @@ PSTR_API size_t pstrhash(const pstring_t *str);
 */
 PSTR_API int pstrdistance(const pstring_t *left, const pstring_t *right);
 
-/** This function slices `str` by moving the starting index by `right` and
-    the ending index by `left` number of characters. (`str` must be a slice)
+/** Removes `start` characters from the start and `end` characters from the end
+    of `str`, which must be a slice. If there are fewer of them, `str` becomes
+    empty. For strings that aren't slices, see `pstrcut`.
 
-    Errors: EINVAL.
+    The `pstrldrop` variant only removes characters from the start, while
+    `pstrrdrop` only removes them from the end.
+
+    ```c
+    pstring_t str = PSTRWRAP("[text];");
+    pstrdrop(&str, 1, 2); // text
+    ```
+    Errors: EINVAL (also if `str` is not a slice).
 */
-PSTR_INLINE int pstrshift(pstring_t *str, size_t left, size_t right) {
+PSTR_INLINE int pstrdrop(pstring_t *str, size_t start, size_t end) {
     if (pstrowned(str))
         return PSTRING_EINVAL;
-    if (left > pstrlen(str))
-        left = pstrlen(str);
-    return pstrslice(str, str, right, pstrlen(str) - left);
+    if (end > pstrlen(str))
+        end = pstrlen(str);
+    return pstrslice(str, str, start, pstrlen(str) - end);
 }
-PSTR_INLINE int pstrlshift(pstring_t *str, size_t count) {
-    return pstrshift(str, count, 0);
+PSTR_INLINE int pstrldrop(pstring_t *str, size_t count) {
+    return pstrdrop(str, count, 0);
 }
-PSTR_INLINE int pstrrshift(pstring_t *str, size_t count) {
-    return pstrshift(str, 0, count);
+PSTR_INLINE int pstrrdrop(pstring_t *str, size_t count) {
+    return pstrdrop(str, 0, count);
 }
 
 /** Checks if `str` starts with a `prefix`.

@@ -137,6 +137,8 @@ pstrfree(&s);
   `pstrarray_free`. `pstrarray_add(s)` copies a string, `pstrarray_push` takes
   ownership of it, and `pstrarray_split` adds slices of the source. See also
   `pstrarray_find` and `pstrarray_sort(&list, cmp)` (`NULL` = `pstrcmp`).
+- **Shorten a slice:** `pstrldrop(&s, n)` removes `n` bytes from the start,
+  `pstrrdrop(&s, n)` from the end. `pstrcut` also works on owned strings.
 - **Edit:** `pstrinsert`, `pstrremove`, `pstrjoin`, `pstrjoinsep`,
   `pstrrepeat`, `pstrstrip`, `pstrindent`, `pstrdedent`.
 - **Parse numbers** (`<pstring/format.h>`): `pstrtoint64(&n, &s, NULL, 10)`,
