@@ -43,12 +43,14 @@ install_headers(
     subdir: 'pstring',
 )
 
-install_headers(
-    'include/pstring/pattern/onig.h',
-    'include/pstring/pattern/pcre2.h',
-    'include/pstring/pattern/posix.h',
-    subdir: 'pstring/pattern',
-)
+if get_option('pattern')
+    install_headers(
+        'include/pstring/pattern/onig.h',
+        'include/pstring/pattern/pcre2.h',
+        'include/pstring/pattern/posix.h',
+        subdir: 'pstring/pattern',
+    )
+endif
 
 install_man(
     'docs/manual/pstring-casing.3',

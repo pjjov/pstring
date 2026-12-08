@@ -38,6 +38,7 @@
 
 static const pstring_t global = PSTRWRAP("global");
 
+#ifndef PSTRING_NO_PATTERN
 static int check_pattern(const char *pattern) {
     pstring_t src = PSTRWRAP("key=value");
     pstrarray_t groups = { };
@@ -48,6 +49,7 @@ static int check_pattern(const char *pattern) {
     pstrarray_free(&groups);
     return 0;
 }
+#endif
 
 #ifdef PSTRING_TEST_SERDE
 static int point[2] = { 1, 2 };
@@ -79,7 +81,9 @@ int main() {
     pstrfree(&str);
 #endif
 
+#ifndef PSTRING_NO_PATTERN
     (void)check_pattern;
+#endif
 
 #ifdef PSTRING_TEST_PCRE2
     CHECK(pstrexpr_register_pcre2(NULL) == PSTRING_OK);

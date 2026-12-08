@@ -52,6 +52,9 @@ meson test -C build                       # all suites, TAP
   defines `PSTRING_NO_UNICODE_TABLES` for the library and its users. Check
   this build too when you touch either module. Other modules must not depend
   on their functions.
+- `-Dshell=false` leaves out `eval.c`, `glob.c` and `wordexp.c`, and
+  `-Dpattern=false` leaves out `pattern.c`. They define `PSTRING_NO_SHELL` and
+  `PSTRING_NO_PATTERN`. Other modules must not depend on them either.
 - `-Dserde=false` leaves out the `pstring-serde` library. The private functions
   of `pstring` that it uses (`pstr__read_*`) have to be marked with `PSTR_API`.
 - `-Dsso_extend=N` changes the layout of `pstring_t`. Check it (40, for

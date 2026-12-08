@@ -291,6 +291,10 @@ smaller by leaving out `<pstring/casing.h>`, graphemes, width, padding and
 character classes. Those functions are then not declared, and
 `PSTRING_NO_UNICODE_TABLES` is defined through pkg-config and Meson.
 
+The Meson options `-Dshell=false` (`eval`, `glob` and `wordexp`) and
+`-Dpattern=false` leave out whole modules in the same way, and define
+`PSTRING_NO_SHELL` and `PSTRING_NO_PATTERN`.
+
 The Meson option `-Dserde=false` leaves out the `pstring-serde` library.
 
 The Meson option `-Dsso_extend=N` adds `N` bytes to every `pstring_t`, to store

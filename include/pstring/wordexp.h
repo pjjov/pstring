@@ -44,11 +44,16 @@
     > By default, commands are run by the shell. Use `PSTREXPAND_NOCMD` for
     > strings from an untrusted source. They can still read environment
     > variables and list files.
+
+    This module can be excluded from the library with the `shell` build option.
+    In that case, `PSTRING_NO_SHELL` is defined and nothing below is available.
 */
 
 #ifndef PSTR_API
     #define PSTR_API
 #endif
+
+#ifndef PSTRING_NO_SHELL
 
 #ifdef __cplusplus
 extern "C" {
@@ -188,5 +193,7 @@ PSTR_API int pstrexpand_default_cb(
 #ifdef __cplusplus
 }
 #endif
+
+#endif /* PSTRING_NO_SHELL */
 
 #endif /* PSTRING_WORDEXP_H */

@@ -3,12 +3,16 @@
 
 # Run with: ./build-fuzz/fuzz/fuzz-encoding -max_total_time=60 corpus/
 
-fuzz_targets = ['encoding', 'expand', 'text']
+fuzz_targets = ['encoding', 'text']
 fuzz_deps = [
     pstring_dep,
     cpolyfill_dep,
     allocator_dep,
 ]
+
+if get_option('shell')
+    fuzz_targets += 'expand'
+endif
 
 if get_option('serde')
     fuzz_targets += 'object'

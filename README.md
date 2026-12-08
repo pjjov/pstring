@@ -84,8 +84,11 @@ meson setup build && cd build
 meson install
 ```
 
-To make the library smaller, letter casing and other functions that need
-Unicode tables can be excluded with `-Dunicode_tables=false`.
+To make the library smaller, some functions can be excluded:
+
+- `-Dunicode_tables=false`: letter casing and others that need Unicode tables.
+- `-Dshell=false`: arithmetic evaluation, globbing and word expansion.
+- `-Dpattern=false`: pattern matching.
 
 Dynamic objects, serialization and the JSON and XML formats are in a separate
 library, `pstring-serde`. Programs that use `<pstring/object.h>` or

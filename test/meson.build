@@ -24,7 +24,7 @@ pcre2_dep = dependency(
     required: false,
 )
 
-if pcre2_dep.found()
+if pcre2_dep.found() and get_option('pattern')
     test_args += '-DPSTRING_TEST_PCRE2'
     test_deps += pcre2_dep
 endif
@@ -34,26 +34,34 @@ onig_dep = dependency(
     required: get_option('test_onig'),
 )
 
-if onig_dep.found()
+if onig_dep.found() and get_option('pattern')
     test_args += '-DPSTRING_TEST_ONIG'
     test_deps += onig_dep
 endif
 
 test_src = files(
     'encoding.c',
-    'eval.c',
     'format.c',
-    'glob.c',
     'io.c',
     'main.c',
-    'pattern.c',
     'pstring.c',
     'unicode.c',
-    'wordexp.c',
 )
 
 if get_option('unicode_tables')
     test_src += files('casing.c')
+endif
+
+if get_option('shell')
+    test_src += files(
+        'eval.c',
+        'glob.c',
+        'wordexp.c',
+    )
+endif
+
+if get_option('pattern')
+    test_src += files('pattern.c')
 endif
 
 if get_option('serde')
@@ -104,7 +112,11 @@ static_library(
 if add_languages('cpp', native: false, required: false)
     cplusplus_args = []
 
-    if cc.has_header('regex.h') and not onig_dep.found()
+    if (
+        get_option('pattern')
+        and cc.has_header('regex.h')
+        and not onig_dep.found()
+    )
         cplusplus_args += '-DPSTRING_TEST_POSIX'
     endif
 

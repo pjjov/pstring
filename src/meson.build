@@ -34,18 +34,14 @@ subdir('encoding')
 src = encoding_src + files(
     'core.c',
     'encoding.c',
-    'eval.c',
     'format.c',
-    'glob.c',
     'global.c',
     'io.c',
     'number.c',
-    'pattern.c',
     'search.c',
     'simd.c',
     'transform.c',
     'unicode.c',
-    'wordexp.c',
 )
 
 # Users need the same definitions, to hide the functions that aren't built and
@@ -63,6 +59,22 @@ if get_option('unicode_tables')
     )
 else
     public_args += '-DPSTRING_NO_UNICODE_TABLES'
+endif
+
+if get_option('shell')
+    src += files(
+        'eval.c',
+        'glob.c',
+        'wordexp.c',
+    )
+else
+    public_args += '-DPSTRING_NO_SHELL'
+endif
+
+if get_option('pattern')
+    src += files('pattern.c')
+else
+    public_args += '-DPSTRING_NO_PATTERN'
 endif
 
 # Only functions marked with PSTR_API are exported. Users don't need to define

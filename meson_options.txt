@@ -22,6 +22,20 @@ option(
 )
 
 option(
+    'shell',
+    type: 'boolean',
+    value: true,
+    description: 'Build arithmetic evaluation, filename globbing and word expansion'
+)
+
+option(
+    'pattern',
+    type: 'boolean',
+    value: true,
+    description: 'Build pattern matching, the interface for regex engines'
+)
+
+option(
     'serde',
     type: 'boolean',
     value: true,

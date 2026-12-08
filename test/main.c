@@ -29,12 +29,16 @@ int main(int argc, char *argv[]) {
         { "core", 1, suite_pstring },
         { "encoding", 1, suite_encoding },
         { "io", 1, suite_io },
-        { "eval", 1, suite_eval },
         { "format", 1, suite_format },
+        { "unicode", 1, suite_unicode },
+#ifndef PSTRING_NO_SHELL
+        { "eval", 1, suite_eval },
         { "glob", 1, suite_glob },
         { "wordexp", 1, suite_wordexp },
+#endif
+#ifndef PSTRING_NO_PATTERN
         { "pattern", 1, suite_pattern },
-        { "unicode", 1, suite_unicode },
+#endif
 #ifdef PSTRING_TEST_SERDE
         { "object", 1, suite_object },
         { "serde", 1, suite_serde },

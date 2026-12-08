@@ -89,6 +89,9 @@
     `<cpolyfill/atomic.h>`, which work on POSIX and Windows threads. Where the
     compiler has no atomics the counts are guarded by the same mutex. Define
     `PSTREXPR_SINGLE_THREADED` when building pstring to drop all locking.
+
+    This module can be excluded from the library with the `pattern` build option.
+    In that case, `PSTRING_NO_PATTERN` is defined and nothing below is available.
 */
 
 #ifndef PSTR_API
@@ -102,6 +105,8 @@
 #include <pstring/core.h>
 
 #include <stddef.h>
+
+#ifndef PSTRING_NO_PATTERN
 
 #ifdef __cplusplus
 extern "C" {
@@ -386,5 +391,7 @@ PSTR_API int pstrexpr_quote(
 #ifdef __cplusplus
 }
 #endif
+
+#endif /* PSTRING_NO_PATTERN */
 
 #endif /* PSTRING_PATTERN_H */

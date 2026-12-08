@@ -22,11 +22,16 @@
     are collected depth-first, so a pattern with multiple wildcard segments
     (e.g. `src` then `*` then `*.c`) works the same way it would in a
     POSIX shell.
+
+    This module can be excluded from the library with the `shell` build option.
+    In that case, `PSTRING_NO_SHELL` is defined and nothing below is available.
 */
 
 #ifndef PSTR_API
     #define PSTR_API
 #endif
+
+#ifndef PSTRING_NO_SHELL
 
 #ifdef __cplusplus
 extern "C" {
@@ -148,5 +153,7 @@ PSTR_API int pstrbrace(
 #ifdef __cplusplus
 }
 #endif
+
+#endif /* PSTRING_NO_SHELL */
 
 #endif
