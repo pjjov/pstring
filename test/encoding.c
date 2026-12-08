@@ -317,6 +317,41 @@ int test_encoding_xml(int seed, int rep) {
     return 0;
 }
 
+int test_encoding_html(int seed, int rep) {
+    pstring_t dst = { 0 };
+
+    TEST_ENCODING(
+        pstrenc_html, "<a href=\"x\">", "&lt;a href=&quot;x&quot;&gt;"
+    );
+    TEST_ENCODING(pstrdec_html, "&lt;&gt;&amp;&quot;&apos;&#39;", "<>&\"''");
+    TEST_ENCODING(
+        pstrdec_html,
+        "a&nbsp;b",
+        "a\xC2\xA0"
+        "b"
+    );
+    TEST_ENCODING(pstrdec_html, "caf&eacute; &copy;", "café ©");
+    TEST_ENCODING(pstrdec_html, "&Dagger;&dagger;&Mu;&mu;", "‡†Μμ");
+    TEST_ENCODING(pstrdec_html, "&ne;&ne;&ne;", "≠≠≠");
+    /* the first, last and longest ones */
+    TEST_ENCODING(pstrdec_html, "&AElig;&zwnj;&thetasym;", "Æ\xE2\x80\x8Cϑ");
+
+    /* they are not a part of XML */
+    PF_ASSERT_ALWAYS_EQ(pstrdec_xml(&dst, PSTR("&nbsp;")), PSTRING_EDECODE);
+
+    const char *invalid[] = {
+        "&;", "&nbs;", "&nbspp;", "&NBSP;", "&nbsp", "&A;", "&zzz;", "& ;",
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        pstring_t src;
+        pstrwrap(&src, (char *)invalid[i], 0, 0);
+        PF_ASSERT_ALWAYS_EQ(pstrdec_html(&dst, &src), PSTRING_EDECODE);
+    }
+
+    pstrfree(&dst);
+    return 0;
+}
+
 /* Encodes and decodes `length` bytes from `data` in buffers that are exactly as
    large as their contents, so that sanitizers notice every invalid access. */
 static void check_roundtrip(
@@ -367,6 +402,7 @@ int test_encoding_roundtrip(int seed, int rep) {
         { pstrenc_json, pstrdec_json },
         { pstrenc_url, pstrdec_url },
         { pstrenc_xml, pstrdec_xml },
+        { pstrenc_html, pstrdec_html },
     };
     char bytes[256], text[256];
 
@@ -532,6 +568,7 @@ const pf_test_t suite_encoding[] = {
     { test_encoding_utf8, "/pstring/encoding/utf8" },
     { test_encoding_json, "/pstring/encoding/json" },
     { test_encoding_xml, "/pstring/encoding/xml" },
+    { test_encoding_html, "/pstring/encoding/html" },
     { test_encoding_roundtrip, "/pstring/encoding/roundtrip" },
     { test_encoding_invalid, "/pstring/encoding/invalid" },
     { test_encoding_shell, "/pstring/encoding/shell" },

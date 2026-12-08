@@ -197,21 +197,26 @@ PSTR_API int pstrdec_utf16(
 PSTR_API int pstrenc_json(pstring_t *dst, const pstring_t *src);
 PSTR_API int pstrdec_json(pstring_t *dst, const pstring_t *src);
 
-/** Encodes/decodes `src` as a XML string into `dst`.
-    Errors: EINVAL, ENOMEM, ENOENT, EENCODE, EDECODE.
+/** Encodes/decodes `src` as a XML string into `dst`. The predefined entities
+    (`&lt;`, `&gt;`, `&amp;`, `&quot;` and `&apos;`) and character references
+    (`&#65;` and `&#x41;`) are decoded, while other entities are an error.
+    Errors: EINVAL, ENOMEM, EDECODE.
 */
 PSTR_API int pstrenc_xml(pstring_t *dst, const pstring_t *src);
 PSTR_API int pstrdec_xml(pstring_t *dst, const pstring_t *src);
 
 /** Encodes/decodes `src` as a HTML string into `dst`.
-    Errors: EINVAL, ENOMEM, ENOENT, EENCODE, EDECODE.
+
+    Encoding is the same as with `pstrenc_xml`. Decoding also accepts the named
+    characters of HTML 4, such as `&nbsp;` and `&eacute;`. The ones added in
+    HTML 5 are an error, except for `&apos;`.
+
+    Errors: EINVAL, ENOMEM, EDECODE.
 */
 PSTR_INLINE int pstrenc_html(pstring_t *dst, const pstring_t *src) {
     return pstrenc_xml(dst, src);
 }
-PSTR_INLINE int pstrdec_html(pstring_t *dst, const pstring_t *src) {
-    return pstrdec_xml(dst, src);
-}
+PSTR_API int pstrdec_html(pstring_t *dst, const pstring_t *src);
 
 /** Encodes `src` as a single word of a POSIX shell command, quoting it if
     needed, so that it's passed to the command unchanged:

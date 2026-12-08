@@ -10,7 +10,7 @@
 
 static const char *const names[] = {
     "base32", "base64", "base64url", "cstring", "hex",
-    "json",   "shell",  "url",       "xml",
+    "html",   "json",   "shell",     "url",     "xml",
 };
 
 static void fuzz_utf(const pstring_t *src, int endian) {
