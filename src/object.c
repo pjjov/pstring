@@ -29,11 +29,14 @@
 #include <allocator_std.h>
 #include <cpolyfill/io.h>
 #include <cpolyfill/macro.h>
+#include <cpolyfill/random.h>
+#include <cpolyfill/threads.h>
 
 #include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "format/backend.h"
 
@@ -95,15 +98,64 @@ struct pstrobj__table {
 static char tombstone_mark;
 #define TOMBSTONE ((pstrobj_t *)&tombstone_mark)
 
-static size_t hash_key(const char *key, size_t len) {
-    uint64_t hash = 14695981039346656037ULL;
+/* Keys often come from an untrusted document, which could otherwise be made to
+   put all of them in the same slot. They are hashed with SipHash-1-3 and a
+   random secret, chosen before the first table is built. */
+static uint64_t hash_secret[2];
+static pf_once_flag hash_once = PF_ONCE_FLAG_INIT;
 
-    for (size_t i = 0; i < len; i++) {
-        hash ^= (unsigned char)key[i];
-        hash *= 1099511628211ULL;
+static void hash_init(void) {
+    if (pf_getrandom(hash_secret, sizeof(hash_secret))) {
+        /* better than nothing */
+        hash_secret[0] = (uint64_t)time(NULL);
+        hash_secret[1] = (uint64_t)(uintptr_t)&hash_secret;
+    }
+}
+
+#define SIP_ROTL(x, b) (((x) << (b)) | ((x) >> (64 - (b))))
+
+static void sip_round(uint64_t v[4]) {
+    v[0] += v[1];
+    v[2] += v[3];
+    v[1] = SIP_ROTL(v[1], 13) ^ v[0];
+    v[3] = SIP_ROTL(v[3], 16) ^ v[2];
+    v[0] = SIP_ROTL(v[0], 32);
+    v[2] += v[1];
+    v[0] += v[3];
+    v[1] = SIP_ROTL(v[1], 17) ^ v[2];
+    v[3] = SIP_ROTL(v[3], 21) ^ v[0];
+    v[2] = SIP_ROTL(v[2], 32);
+}
+
+static size_t hash_key(const char *key, size_t len) {
+    uint64_t v[4] = {
+        hash_secret[0] ^ 0x736f6d6570736575ULL,
+        hash_secret[1] ^ 0x646f72616e646f6dULL,
+        hash_secret[0] ^ 0x6c7967656e657261ULL,
+        hash_secret[1] ^ 0x7465646279746573ULL,
+    };
+    uint64_t last = (uint64_t)len << 56;
+    uint64_t word;
+
+    for (; len >= 8; key += 8, len -= 8) {
+        memcpy(&word, key, 8);
+        v[3] ^= word;
+        sip_round(v);
+        v[0] ^= word;
     }
 
-    return (size_t)hash;
+    while (len-- > 0)
+        last |= (uint64_t)(unsigned char)key[len] << (8 * len);
+
+    v[3] ^= last;
+    sip_round(v);
+    v[0] ^= last;
+
+    v[2] ^= 0xFF;
+    sip_round(v);
+    sip_round(v);
+    sip_round(v);
+    return (size_t)(v[0] ^ v[1] ^ v[2] ^ v[3]);
 }
 
 static int key_equals(const pstrobj_t *node, const char *key, size_t len) {
@@ -144,6 +196,8 @@ static void table_rebuild(pstrobj_t *dict) {
 
     if (count < TABLE_MIN_COUNT)
         return;
+
+    pf_call_once(&hash_once, hash_init);
 
     while (cap < count * 2)
         cap <<= 1;
