@@ -33,6 +33,7 @@ subdir('encoding')
 
 src = encoding_src + files(
     'core.c',
+    'datetime.c',
     'encoding.c',
     'format.c',
     'global.c',

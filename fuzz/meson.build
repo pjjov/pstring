@@ -3,7 +3,7 @@
 
 # Run with: ./build-fuzz/fuzz/fuzz-encoding -max_total_time=60 corpus/
 
-fuzz_targets = ['encoding', 'text']
+fuzz_targets = ['datetime', 'encoding', 'text']
 fuzz_deps = [
     pstring_dep,
     cpolyfill_dep,

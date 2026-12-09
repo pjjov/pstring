@@ -154,6 +154,59 @@ PSTR_API int pstrvfprintf(pf_stream_t *stream, const char *fmt, va_list args);
 */
 PSTR_API int pstrftime(pstring_t *dst, const char *fmt, const struct tm *src);
 
+/** Reads a date and time from `str` in the layout given by `fmt`, the
+    counterpart of `pstrftime`, and stores it in `out`.
+
+    `fmt` uses the `strftime` specifiers that don't depend on the locale:
+
+    | Specifier | Reads |
+    | --------- | ----- |
+    | `%Y` | year, 1 to 4 digits |
+    | `%y` | year of the century: 69-99 are 1969-1999, 00-68 are 2000-2068 |
+    | `%m`, `%d`, `%e` | month (1-12), day of the month (1-31) |
+    | `%j` | day of the year (1-366) |
+    | `%H`, `%I`, `%M`, `%S` | hour (0-23), hour (1-12), minute, second (0-60) |
+    | `%p` | `AM` or `PM`, for `%I` |
+    | `%b`, `%h`, `%B` | month name, abbreviated or in full |
+    | `%a`, `%A` | weekday name, abbreviated or in full |
+    | `%u`, `%w` | weekday, 1-7 from Monday or 0-6 from Sunday |
+    | `%z` | UTC offset: `Z`, `+hh`, `+hhmm` or `+hh:mm` |
+    | `%F`, `%T`, `%D`, `%R` | `%Y-%m-%d`, `%H:%M:%S`, `%m/%d/%y`, `%H:%M` |
+    | `%n`, `%t`, space | any amount of whitespace, also none |
+    | `%%` | `%` |
+
+    Names are English and matched without regard to case. Numbers may be
+    preceded by spaces, like the output of `%e`. Any other character has to
+    match itself.
+
+    On success, fields missing from `fmt` are zero, except the day of the
+    month (1) and `tm_isdst` (-1, unknown). The year defaults to 1900. `tm_wday` and
+    `tm_yday` are computed from the date, which has to exist (no 31 April),
+    and a weekday in `str` has to agree with it. The offset of `%z` is
+    stored in seconds east of UTC in `offset`, if it's not `NULL`, or `0`
+    if `fmt` has no `%z`. Nothing is converted to another time zone.
+
+    If `length` is `NULL`, all of `str` has to match. Otherwise `str` may
+    continue after the date, and the number of bytes read is stored there.
+
+    ```c
+    struct tm tm;
+    long offset;
+    pstrptime(&tm, &offset, PSTR("2026-12-09T14:05:00+01:00"), NULL,
+              "%FT%T%z");
+    ```
+
+    Errors: EINVAL (also for a date that doesn't match `fmt`, and for
+    specifiers that aren't supported, such as `%c` and `%Z`).
+*/
+PSTR_API int pstrptime(
+    struct tm *out,
+    long *offset,
+    const pstring_t *str,
+    size_t *length,
+    const char *fmt
+);
+
 /** Reads an integer from `str` and stores it in `out`.
 
     If `length` is `NULL`, all of `str` has to be a number. Otherwise, `str` can

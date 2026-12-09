@@ -148,6 +148,10 @@ pstrfree(&s);
   `pstrtouint64` and `pstrtodouble(&d, &s, NULL)` work on slices and ignore the
   locale. With `NULL` the whole string must be a number; pass a `size_t *` to
   allow text after it. Spaces are not skipped.
+- **Parse dates:** `pstrptime(&tm, &offset, &s, NULL, "%FT%T%z")` reads what
+  `pstrftime` writes, with the locale-independent specifiers (English
+  names). The `%z` offset goes to `offset` (seconds east of UTC), as
+  `struct tm` has no portable field for it.
 - **Letter case** (UTF-8, locale independent):
   - `pstrtolower`, `pstrtoupper`, `pstrcapitalize` and `pstrcasefold` convert
     in place. The length can change, and slices write to the memory they

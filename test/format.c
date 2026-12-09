@@ -11,6 +11,7 @@
 #include <locale.h>
 #include <math.h>
 #include <string.h>
+#include <time.h>
 
 #include <pstring/pstring.h>
 
@@ -329,6 +330,193 @@ int test_format_register(int seed, int rep) {
     return 0;
 }
 
+static int tm_is(
+    const struct tm *tm, int year, int mon, int mday, int hour, int min, int sec
+) {
+    return tm->tm_year == year - 1900 && tm->tm_mon == mon - 1
+        && tm->tm_mday == mday && tm->tm_hour == hour && tm->tm_min == min
+        && tm->tm_sec == sec && tm->tm_isdst == -1;
+}
+
+int test_format_ptime(int seed, int rep) {
+    struct tm tm;
+    long offset = 1;
+    size_t length;
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(
+            &tm, &offset, PSTR("2026-12-09T14:05:07+01:30"), NULL, "%FT%T%z"
+        ),
+        0
+    );
+    PF_ASSERT_ALWAYS(tm_is(&tm, 2026, 12, 9, 14, 5, 7));
+    PF_ASSERT_ALWAYS(tm.tm_wday == 3 && tm.tm_yday == 342);
+    PF_ASSERT_ALWAYS(offset == 5400);
+
+    /* offsets */
+    PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, &offset, PSTR("Z"), NULL, "%z"), 0);
+    PF_ASSERT_ALWAYS(offset == 0);
+    PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, &offset, PSTR("-0800"), NULL, "%z"), 0);
+    PF_ASSERT_ALWAYS(offset == -8 * 3600);
+    PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, &offset, PSTR("+05"), NULL, "%z"), 0);
+    PF_ASSERT_ALWAYS(offset == 5 * 3600);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, &offset, PSTR("+1"), NULL, "%z"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, &offset, PSTR("+01:"), NULL, "%z"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, &offset, PSTR("+2400"), NULL, "%z"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, &offset, PSTR("2026"), NULL, "%Y"), 0);
+    PF_ASSERT_ALWAYS(offset == 0);
+
+    /* names, 12-hour clock, spaces */
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(
+            &tm,
+            NULL,
+            PSTR("wed,  9 DEC 2026 02:05 pm"),
+            NULL,
+            "%a, %e %b %Y %I:%M %p"
+        ),
+        0
+    );
+    PF_ASSERT_ALWAYS(tm_is(&tm, 2026, 12, 9, 14, 5, 0));
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(
+            &tm,
+            NULL,
+            PSTR("Wednesday 9 December 2026 12 AM"),
+            NULL,
+            "%A %d %B %Y %I %p"
+        ),
+        0
+    );
+    PF_ASSERT_ALWAYS(tm_is(&tm, 2026, 12, 9, 0, 0, 0));
+    PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, NULL, PSTR("12 pm"), NULL, "%I %p"), 0);
+    PF_ASSERT_ALWAYS(tm.tm_hour == 12);
+    PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, NULL, PSTR("May 2"), NULL, "%b %d"), 0);
+    PF_ASSERT_ALWAYS(tm_is(&tm, 1900, 5, 2, 0, 0, 0));
+
+    /* a weekday has to agree with the date */
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("Thu 2026-12-09"), NULL, "%a %F"),
+        PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("3 2026-12-09"), NULL, "%u %F"), 0
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("0 2026-12-13"), NULL, "%w %F"), 0
+    );
+
+    /* other shorthands, two-digit years, days of the year */
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("02/29/24 23:59"), NULL, "%D %R"), 0
+    );
+    PF_ASSERT_ALWAYS(tm_is(&tm, 2024, 2, 29, 23, 59, 0));
+    PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, NULL, PSTR("69"), NULL, "%y"), 0);
+    PF_ASSERT_ALWAYS(tm.tm_year == 69);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("2024 060"), NULL, "%Y %j"), 0
+    );
+    PF_ASSERT_ALWAYS(tm_is(&tm, 2024, 2, 29, 0, 0, 0) && tm.tm_yday == 59);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("2023 366"), NULL, "%Y %j"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("20261209"), NULL, "%Y%m%d"), 0
+    );
+    PF_ASSERT_ALWAYS(tm_is(&tm, 2026, 12, 9, 0, 0, 0));
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("100%"), NULL, "%S%%"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, NULL, PSTR("60%"), NULL, "%S%%"), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, NULL, PSTR("a\t\n b"), NULL, "a%nb"), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, NULL, PSTR("ab"), NULL, "a b"), 0);
+
+    /* dates that don't exist */
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("2026-04-31"), NULL, "%F"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("2100-02-29"), NULL, "%F"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("2000-02-29"), NULL, "%F"), 0
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("2026-13-01"), NULL, "%F"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("24:00"), NULL, "%R"), PSTRING_EINVAL
+    );
+
+    /* trailing text */
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("2026-12-09 rest"), NULL, "%F"),
+        PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("2026-12-09 rest"), &length, "%F"), 0
+    );
+    PF_ASSERT_ALWAYS(length == 10);
+
+    /* mismatches and unsupported specifiers */
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("2026/12/09"), NULL, "%F"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR(""), NULL, "%Y"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("x"), NULL, "%c"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("UTC"), NULL, "%Z"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("1"), NULL, "%"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(NULL, NULL, PSTR("1"), NULL, "%d"), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, NULL, NULL, NULL, "%d"), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrptime(&tm, NULL, PSTR("1"), NULL, NULL), PSTRING_EINVAL
+    );
+
+    /* what pstrftime writes is read back */
+    struct tm date = { 0 };
+    date.tm_year = 1999 - 1900;
+    date.tm_mon = 0;
+    date.tm_mday = 5;
+    date.tm_hour = 7;
+    date.tm_min = 8;
+    date.tm_sec = 9;
+    date.tm_wday = 2;
+    date.tm_yday = 4;
+
+    const char *formats[] = {
+        "%a %b %e %H:%M:%S %Y",
+        "%A, %d %B %Y %I:%M:%S %p",
+        "%F %T",
+        "%D %R:%S %j",
+    };
+    pstring_t text = { 0 };
+    for (size_t i = 0; i < sizeof(formats) / sizeof(formats[0]); i++) {
+        pstrclear(&text);
+        PF_ASSERT_ALWAYS_EQ(pstrftime(&text, formats[i], &date), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrptime(&tm, NULL, &text, NULL, formats[i]), 0);
+        PF_ASSERT_ALWAYS(tm_is(&tm, 1999, 1, 5, 7, 8, 9));
+        PF_ASSERT_ALWAYS(tm.tm_wday == 2 && tm.tm_yday == 4);
+    }
+    pstrfree(&text);
+    return 0;
+}
+
 const pf_test_t suite_format[] = {
     { test_format_int64, "/pstring/format/int64" },
     { test_format_uint64, "/pstring/format/uint64" },
@@ -336,5 +524,6 @@ const pf_test_t suite_format[] = {
     { test_format_specifiers, "/pstring/format/specifiers" },
     { test_format_register, "/pstring/format/register" },
     { test_format_errors, "/pstring/format/errors" },
+    { test_format_ptime, "/pstring/format/ptime" },
     { 0 },
 };
