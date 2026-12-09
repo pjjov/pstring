@@ -76,4 +76,8 @@ if not meson.is_subproject()
     if get_option('fuzz')
         subdir('fuzz')
     endif
+
+    if get_option('benchmarks')
+        subdir('bench')
+    endif
 endif

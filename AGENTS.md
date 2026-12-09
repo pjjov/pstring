@@ -23,6 +23,7 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 | `src/unicode_table.h`, `test/unicode_data.h` | The same, by `tools/unicode.py`. Use one Unicode version for both. |
 | `test/*.c` | One test file per module; `test/main.c` registers the suites. |
 | `fuzz/*.c` | One libFuzzer target per file, built with `-Dfuzz=true`. |
+| `bench/simd.c` | Benchmarks of the functions in `simd.c`, built with `-Dbenchmarks=true`. |
 | `docs/reference/*.md`, `docs/manual/*.3` | Generated from the header doc comments by `nanodoc`. |
 | `subprojects/*.wrap` | Dependencies: `cpolyfill` (required), `allocator_t` (required), `xxhash` (optional). |
 
@@ -61,7 +62,13 @@ meson test -C build                       # all suites, TAP
   example) when you touch `core.h` or code that depends on the size of inline
   strings.
 - The default build only uses SSE2. When you touch `simd.c`, also test with
-  `-Dc_args=-mssse3` and `-Dc_args=-mavx2`.
+  `-Dc_args=-mssse3` and `-Dc_args=-mavx2`, and compare the benchmarks
+  before and after the change in a release build:
+  ```sh
+  meson setup build-bench -Dbenchmarks=true -Dbuildtype=release -Db_ndebug=true
+  meson compile -C build-bench
+  ./build-bench/bench/pstring-bench [--time SECONDS] [FILTER...]
+  ```
 - When you touch a parser, encoder or decoder, run its fuzzing target for a
   while. It needs clang, and saves the input of a crash in the working
   directory:

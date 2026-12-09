@@ -59,3 +59,10 @@ option(
     value: false,
     description: 'Build fuzzing targets (requires clang)'
 )
+
+option(
+    'benchmarks',
+    type: 'boolean',
+    value: false,
+    description: 'Build benchmarks of the SIMD functions (run with meson test --benchmark)'
+)
