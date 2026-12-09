@@ -474,6 +474,94 @@ int pstrcmpb(const pstring_t *left, const char *right, size_t length) {
     return pstrcmp(left, &tmp);
 }
 
+/* Natural order */
+
+static int nat_isdigit(unsigned char c) { return c >= '0' && c <= '9'; }
+
+static unsigned char nat_lower(unsigned char c, int nocase) {
+    return nocase && c >= 'A' && c <= 'Z' ? (unsigned char)(c + 'a' - 'A') : c;
+}
+
+/** Compares bytewise, folding ASCII case if `nocase` is set. Used to order
+    strings that are equal in natural order. */
+static int nat_bytes(
+    const pstring_t *left, const pstring_t *right, int nocase
+) {
+    const unsigned char *a = (const unsigned char *)pstrbuf(left);
+    const unsigned char *b = (const unsigned char *)pstrbuf(right);
+    size_t alen = pstrlen(left);
+    size_t blen = pstrlen(right);
+
+    for (size_t i = 0; i < alen && i < blen; i++) {
+        unsigned char x = nat_lower(a[i], nocase);
+        unsigned char y = nat_lower(b[i], nocase);
+        if (x != y)
+            return x < y ? -1 : 1;
+    }
+    return alen < blen ? -1 : alen > blen;
+}
+
+static int nat_compare(
+    const pstring_t *left, const pstring_t *right, int nocase
+) {
+    const unsigned char *a = (const unsigned char *)pstrbuf(left);
+    const unsigned char *b = (const unsigned char *)pstrbuf(right);
+    size_t alen = pstrlen(left);
+    size_t blen = pstrlen(right);
+    size_t i = 0, j = 0;
+
+    while (i < alen && j < blen) {
+        if (nat_isdigit(a[i]) && nat_isdigit(b[j])) {
+            /* skip leading zeros, then the longer number is larger and
+               numbers of the same length compare digit by digit */
+            while (i < alen && a[i] == '0')
+                i++;
+            while (j < blen && b[j] == '0')
+                j++;
+
+            size_t as = i, bs = j;
+            while (i < alen && nat_isdigit(a[i]))
+                i++;
+            while (j < blen && nat_isdigit(b[j]))
+                j++;
+
+            size_t an = i - as, bn = j - bs;
+            if (an != bn)
+                return an < bn ? -1 : 1;
+
+            int rc = memcmp(a + as, b + bs, an);
+            if (rc)
+                return rc < 0 ? -1 : 1;
+            continue;
+        }
+
+        unsigned char x = nat_lower(a[i], nocase);
+        unsigned char y = nat_lower(b[j], nocase);
+        if (x != y)
+            return x < y ? -1 : 1;
+        i++, j++;
+    }
+
+    if (i < alen || j < blen)
+        return i < alen ? 1 : -1;
+
+    /* equal apart from leading zeros (or case) */
+    int rc = nat_bytes(left, right, nocase);
+    return rc || !nocase ? rc : nat_bytes(left, right, 0);
+}
+
+int pstrnatcmp(const pstring_t *left, const pstring_t *right) {
+    if (left == right)
+        return 0;
+    return nat_compare(left, right, 0);
+}
+
+int pstrnatcasecmp(const pstring_t *left, const pstring_t *right) {
+    if (left == right)
+        return 0;
+    return nat_compare(left, right, 1);
+}
+
 int pstrcpy(pstring_t *dst, const pstring_t *src) {
     if (!dst || !src)
         return PSTRTHROW_EINVAL;

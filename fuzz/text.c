@@ -98,6 +98,22 @@ static void fuzz_transform(const pstring_t *src, int count) {
     pstrfree(&str);
 }
 
+static int sign(int value) { return (value > 0) - (value < 0); }
+
+/* Natural order is a total order that agrees with equality. */
+static void fuzz_natural(const pstring_t *src) {
+    size_t half = pstrlen(src) / 2;
+    pstring_t a, b;
+    pstrslice(&a, src, 0, half);
+    pstrslice(&b, src, half, pstrlen(src));
+
+    CHECK(sign(pstrnatcmp(&a, &b)) == -sign(pstrnatcmp(&b, &a)));
+    CHECK((pstrnatcmp(&a, &b) == 0) == pstrequal(&a, &b));
+    CHECK(sign(pstrnatcasecmp(&a, &b)) == -sign(pstrnatcasecmp(&b, &a)));
+    CHECK((pstrnatcasecmp(&a, &b) == 0) == pstrequal(&a, &b));
+    CHECK(pstrnatcmp(&a, &a) == 0);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (size == 0)
         return 0;
@@ -107,5 +123,6 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     fuzz_numbers(&src);
     fuzz_unicode(&src, data[0] % 32);
     fuzz_transform(&src, data[0] % 8);
+    fuzz_natural(&src);
     return 0;
 }

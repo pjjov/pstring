@@ -495,6 +495,25 @@ PSTR_API int pstrcmp(const pstring_t *left, const pstring_t *right);
 PSTR_API int pstrcmps(const pstring_t *left, const char *right, size_t length);
 PSTR_API int pstrcmpb(const pstring_t *left, const char *right, size_t length);
 
+/** Compares `left` and `right` in natural order, where runs of ASCII digits
+    are compared by their numeric value, so `file2` comes before `file10`.
+    Other bytes are compared like in `pstrcmp`, and `pstrnatcasecmp` also
+    ignores the case of ASCII letters. Numbers of any length are supported.
+
+    Numbers that only differ in leading zeros (`7` and `007`) are equal at
+    first, and the strings are then ordered by `pstrcmp` (or by `pstrcmp` of
+    the ASCII lowercase forms), so only equal strings compare as `0`. Signs,
+    decimal points and digit grouping are not interpreted.
+
+    Both functions can be used with `pstrarray_sort`:
+
+    ```c
+    pstrarray_sort(&files, pstrnatcmp); // a1, a2, a10, b
+    ```
+*/
+PSTR_API int pstrnatcmp(const pstring_t *left, const pstring_t *right);
+PSTR_API int pstrnatcasecmp(const pstring_t *left, const pstring_t *right);
+
 /** Copies the contents of `src` into `dst`
     Errors: EINVAL, ENOMEM.
 */

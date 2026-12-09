@@ -873,6 +873,61 @@ int test_pstring_drop(int seed, int rep) {
     return 0;
 }
 
+static int nat_sign(int value) { return (value > 0) - (value < 0); }
+
+#define NAT(fn, a, b) nat_sign(fn(PSTR(a), PSTR(b)))
+
+int test_pstring_natcmp(int seed, int rep) {
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "file2", "file10") < 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "file10", "file2") > 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "file10", "file10") == 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "a1b2", "a1b10") < 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "x9y", "x10") < 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "", "") == 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "", "a") < 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "a", "a1") < 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "1", "a") < 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "B", "a") < 0);
+
+    /* longer than any integer type */
+    PF_ASSERT_ALWAYS(
+        NAT(pstrnatcmp, "v99999999999999999999999", "v100000000000000000000000")
+        < 0
+    );
+
+    /* leading zeros only break ties, so the order stays total */
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "a007b", "a7c") < 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "a007", "a8") < 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "a007", "a7") != 0);
+    PF_ASSERT_ALWAYS(
+        NAT(pstrnatcmp, "a007", "a7") == -NAT(pstrnatcmp, "a7", "a007")
+    );
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "0", "00") != 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "x0", "x") > 0);
+
+    /* case */
+    PF_ASSERT_ALWAYS(NAT(pstrnatcasecmp, "B", "a") > 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcasecmp, "File2", "file10") < 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcasecmp, "FILE", "file") != 0);
+    PF_ASSERT_ALWAYS(NAT(pstrnatcasecmp, "abc", "abc") == 0);
+    PF_ASSERT_ALWAYS(
+        NAT(pstrnatcasecmp, "FILE", "file")
+        == -NAT(pstrnatcasecmp, "file", "FILE")
+    );
+
+    /* sorting */
+    const char *names[] = { "a10", "b", "a2", "A1", "a1" };
+    const char *sorted[] = { "A1", "a1", "a2", "a10", "b" };
+    pstrarray_t array = { 0 };
+    for (size_t i = 0; i < 5; i++)
+        PF_ASSERT_ALWAYS_EQ(pstrarray_adds(&array, names[i], 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_sort(&array, pstrnatcasecmp), 0);
+    for (size_t i = 0; i < 5; i++)
+        PF_ASSERT_ALWAYS(pstrequals(&array.items[i], sorted[i], 0));
+    pstrarray_free(&array);
+    return 0;
+}
+
 const pf_test_t suite_pstring[] = {
     { test_pstring_new, "/pstring/new" },
     { test_pstring_alloc, "/pstring/alloc" },
@@ -882,6 +937,7 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_drop, "/pstring/drop" },
     { test_pstring_resize, "/pstring/resize" },
     { test_pstring_compare, "/pstring/compare" },
+    { test_pstring_natcmp, "/pstring/natcmp" },
     { test_pstring_concat, "/pstring/concat" },
     { test_pstring_join, "/pstring/join" },
     { test_pstring_copy, "/pstring/copy" },
