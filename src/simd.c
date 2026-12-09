@@ -23,58 +23,82 @@
 
 #include <cpolyfill/bitwise.h>
 #include <cpolyfill/macro.h>
+#include <cpolyfill/stdc.h>
 
 #include <stdint.h>
 #include <string.h>
 
-#if !defined(PSTRING_NO_AVX) && defined(__AVX2__)
+/* Instruction sets
+
+   With GCC and Clang on x86, every vector path is compiled, using function
+   attributes instead of compiler flags, and the best one for the CPU is
+   chosen when the library is loaded (unless PSTRING_NO_DISPATCH is
+   defined). Elsewhere the flags given to the compiler decide, as `__AVX2__`
+   and friends tell. */
+
+#if (defined(__x86_64__) || defined(__i386__))                               \
+    && (defined(__GNUC__) || defined(__clang__)) && !defined(PSTRING_NO_SSE) \
+    && !defined(PSTRING_NO_DISPATCH)
+    #define PSTRING_DISPATCH
     #include <immintrin.h>
-    #define PSTRING_AVX
-#endif
-
-#if !defined(PSTRING_NO_SSE) && defined(__SSE2__)
-    #include <emmintrin.h>
     #define PSTRING_SSE
-#endif
-
-/* The nibble-lookup set matcher needs SSSE3's `pshufb`. Without it we still
-   use SIMD for single-character and equality scans, and fall back to the
-   scalar bitmap for character sets. */
-#if defined(PSTRING_SSE) && !defined(PSTRING_NO_SSSE3) && defined(__SSSE3__)
-    #include <tmmintrin.h>
-    #define PSTRING_SSSE3
-#endif
-
-/* Only for 64-bit ARM, where NEON is always present. 32-bit NEON has neither
-   the 16-byte table lookup nor the horizontal add. */
-#if !defined(PSTRING_NO_NEON) && defined(__aarch64__) && defined(__ARM_NEON)
-    #include <arm_neon.h>
-    #define PSTRING_NEON
-#endif
-
-#ifdef PSTRING_AVX
-    #define ALIGNMENT (_Alignof(__m256i))
-#elif defined(PSTRING_SSE)
-    #define ALIGNMENT (_Alignof(__m128i))
+    #define TARGET_SSE2 __attribute__((target("sse2")))
+    #ifndef PSTRING_NO_SSSE3
+        #define PSTRING_SSSE3
+        #define TARGET_SSSE3 __attribute__((target("ssse3")))
+    #endif
+    #ifndef PSTRING_NO_AVX
+        #define PSTRING_AVX
+        #define TARGET_AVX2 __attribute__((target("avx2")))
+    #endif
 #else
-    #define ALIGNMENT (_Alignof(char))
+    #if !defined(PSTRING_NO_AVX) && defined(__AVX2__)
+        #include <immintrin.h>
+        #define PSTRING_AVX
+    #endif
+    #if !defined(PSTRING_NO_SSE) && defined(__SSE2__)
+        #include <emmintrin.h>
+        #define PSTRING_SSE
+    #endif
+    /* The nibble-lookup set matcher needs SSSE3's `pshufb`. */
+    #if defined(PSTRING_SSE) && !defined(PSTRING_NO_SSSE3) && defined(__SSSE3__)
+        #include <tmmintrin.h>
+        #define PSTRING_SSSE3
+    #endif
+    /* Only for 64-bit ARM, where NEON is always present. 32-bit NEON has
+       neither the 16-byte table lookup nor the horizontal add. */
+    #if !defined(PSTRING_NO_NEON) && defined(__aarch64__) && defined(__ARM_NEON)
+        #include <arm_neon.h>
+        #define PSTRING_NEON
+    #endif
+    #define TARGET_SSE2
+    #define TARGET_SSSE3
+    #define TARGET_AVX2
+#endif
+
+/* Each configuration leaves some of the generated functions unused. */
+#if defined(__GNUC__) || defined(__clang__)
+    #define MAYBE_UNUSED __attribute__((unused))
+#else
+    #define MAYBE_UNUSED
 #endif
 
 #define PSTRING_MAX_SET 256
 
-/** A character set is compiled once per call into two representations:
-
-    - `map`, a 256-bit bitmap used by the scalar tail, and
-    - `low` and `high`, 16-byte tables used by the vectorised `pshufb` or `tbl`
-      lookup, for bytes below 0x80 and for the others.
+/** A character set is compiled once per call into two 16-byte tables, used
+    by the vectorised `pshufb` or `tbl` lookup and by the scalar code alike:
+    `low` for bytes below 0x80 and `high` for the others.
 
     Entry `i` of `low` holds a bitmask of every high nibble `h` such that the
     byte `(h << 4) | i` is a member of the set, and `high` does the same for
     `((h + 8) << 4) | i`. Both lookups give 0 for an index with the top bit
     set, so a byte only finds its row in the table that covers it. Testing a
-    vector of bytes then takes three lookups, however large the set is. */
+    vector of bytes then takes three lookups, however large the set is.
+
+    There is no separate bitmap for the scalar code: updating it made a
+    chain of dependent loads and stores, as neighbouring characters share
+    its bytes, which took most of the time of a call with a large set. */
 typedef struct pstr_set {
-    unsigned char map[32];
     unsigned char low[16];
     unsigned char high[16];
 } pstr_set_t;
@@ -84,8 +108,6 @@ static void pstr__set_build(pstr_set_t *s, const char *set, size_t length) {
 
     for (size_t i = 0; i < length; i++) {
         unsigned char c = (unsigned char)set[i];
-        s->map[c >> 3] |= (unsigned char)(1u << (c & 7));
-
         unsigned char *table = c < 0x80 ? s->low : s->high;
         table[c & 0x0F] |= (unsigned char)(1u << ((c >> 4) & 7));
     }
@@ -93,29 +115,47 @@ static void pstr__set_build(pstr_set_t *s, const char *set, size_t length) {
 
 static inline int pstr__set_test(const pstr_set_t *s, char c) {
     unsigned char u = (unsigned char)c;
-    return (s->map[u >> 3] >> (u & 7)) & 1;
+    const unsigned char *table = u < 0x80 ? s->low : s->high;
+    return (table[u & 0x0F] >> ((u >> 4) & 7)) & 1;
 }
 
+/** Mask covering the `size` low bits, avoiding the undefined `1 << 32`. */
+static inline uint32_t pstr__width_mask(size_t size) {
+    return size >= 32 ? UINT32_MAX : (uint32_t)((1u << size) - 1);
+}
+
+/** Index of the highest set bit, i.e. the last matching byte in a block.
+    `x` must be non-zero. */
+static inline int pstr__last_bit(uint32_t x) {
+#if defined(__GNUC__) || defined(__clang__)
+    return 31 - __builtin_clz(x);
+#else
+    int n = 0;
+    while (x >>= 1)
+        n++;
+    return n;
+#endif
+}
+
+/* Primitives: each one looks at one vector and returns a mask with a bit
+   for every byte. */
+
 #ifdef PSTRING_AVX
-static uint32_t pstr__match_chr_avx(const char *buffer, int ch) {
+TARGET_AVX2 static inline uint32_t pstr__chr_avx2(const char *buffer, int ch) {
     __m256i vec = _mm256_set1_epi8((char)ch);
     __m256i chars = _mm256_loadu_si256((const __m256i *)buffer);
     return (uint32_t)_mm256_movemask_epi8(_mm256_cmpeq_epi8(vec, chars));
 }
 
-static uint32_t pstr__compare_avx(const char *left, const char *right) {
-    __m256i leftVec = _mm256_loadu_si256((const __m256i *)left);
-    __m256i rightVec = _mm256_loadu_si256((const __m256i *)right);
-    return (uint32_t)_mm256_movemask_epi8(_mm256_cmpeq_epi8(leftVec, rightVec));
-}
-
-static uint32_t pstr__match_high_avx(const char *buffer) {
+TARGET_AVX2 static inline uint32_t pstr__high_avx2(const char *buffer) {
     return (uint32_t)_mm256_movemask_epi8(
         _mm256_loadu_si256((const __m256i *)buffer)
     );
 }
 
-static void pstr__flip_avx(char *dst, const char *src, char first) {
+TARGET_AVX2 static inline void pstr__flip_avx2(
+    char *dst, const char *src, char first
+) {
     __m256i vec = _mm256_loadu_si256((const __m256i *)src);
     /* ASCII bytes are never negative, so signed comparisons are fine */
     __m256i above = _mm256_cmpgt_epi8(vec, _mm256_set1_epi8((char)(first - 1)));
@@ -128,7 +168,9 @@ static void pstr__flip_avx(char *dst, const char *src, char first) {
     _mm256_storeu_si256((__m256i *)dst, _mm256_xor_si256(vec, bit));
 }
 
-static uint32_t pstr__match_set_avx(const char *buffer, const pstr_set_t *s) {
+TARGET_AVX2 static inline uint32_t pstr__set_avx2(
+    const char *buffer, const pstr_set_t *s
+) {
     __m256i low = _mm256_broadcastsi128_si256(
         _mm_loadu_si128((const __m128i *)s->low)
     );
@@ -162,25 +204,21 @@ static uint32_t pstr__match_set_avx(const char *buffer, const pstr_set_t *s) {
 #endif
 
 #ifdef PSTRING_SSE
-static uint32_t pstr__match_chr_sse(const char *buffer, int ch) {
+TARGET_SSE2 static inline uint32_t pstr__chr_sse2(const char *buffer, int ch) {
     __m128i vec = _mm_set1_epi8((char)ch);
     __m128i chars = _mm_loadu_si128((const __m128i *)buffer);
     return (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(vec, chars));
 }
 
-static uint32_t pstr__compare_sse(const char *left, const char *right) {
-    __m128i leftVec = _mm_loadu_si128((const __m128i *)left);
-    __m128i rightVec = _mm_loadu_si128((const __m128i *)right);
-    return (uint32_t)_mm_movemask_epi8(_mm_cmpeq_epi8(leftVec, rightVec));
-}
-
-static uint32_t pstr__match_high_sse(const char *buffer) {
+TARGET_SSE2 static inline uint32_t pstr__high_sse2(const char *buffer) {
     return (uint32_t)_mm_movemask_epi8(
         _mm_loadu_si128((const __m128i *)buffer)
     );
 }
 
-static void pstr__flip_sse(char *dst, const char *src, char first) {
+TARGET_SSE2 static inline void pstr__flip_sse2(
+    char *dst, const char *src, char first
+) {
     __m128i vec = _mm_loadu_si128((const __m128i *)src);
     /* ASCII bytes are never negative, so signed comparisons are fine */
     __m128i above = _mm_cmpgt_epi8(vec, _mm_set1_epi8((char)(first - 1)));
@@ -193,7 +231,9 @@ static void pstr__flip_sse(char *dst, const char *src, char first) {
 #endif
 
 #ifdef PSTRING_SSSE3
-static uint32_t pstr__match_set_sse(const char *buffer, const pstr_set_t *s) {
+TARGET_SSSE3 static inline uint32_t pstr__set_ssse3(
+    const char *buffer, const pstr_set_t *s
+) {
     __m128i low = _mm_loadu_si128((const __m128i *)s->low);
     __m128i high = _mm_loadu_si128((const __m128i *)s->high);
     __m128i bits = _mm_setr_epi8(
@@ -228,23 +268,17 @@ static inline uint32_t pstr__movemask_neon(uint8x16_t vec) {
         | (uint32_t)vaddv_u8(vget_high_u8(bits)) << 8;
 }
 
-static uint32_t pstr__match_chr_neon(const char *buffer, int ch) {
+static inline uint32_t pstr__chr_neon(const char *buffer, int ch) {
     uint8x16_t chars = vld1q_u8((const uint8_t *)buffer);
     return pstr__movemask_neon(vceqq_u8(chars, vdupq_n_u8((uint8_t)ch)));
 }
 
-static uint32_t pstr__compare_neon(const char *left, const char *right) {
-    uint8x16_t leftVec = vld1q_u8((const uint8_t *)left);
-    uint8x16_t rightVec = vld1q_u8((const uint8_t *)right);
-    return pstr__movemask_neon(vceqq_u8(leftVec, rightVec));
-}
-
-static uint32_t pstr__match_high_neon(const char *buffer) {
+static inline uint32_t pstr__high_neon(const char *buffer) {
     uint8x16_t chars = vld1q_u8((const uint8_t *)buffer);
     return pstr__movemask_neon(vcgeq_u8(chars, vdupq_n_u8(0x80)));
 }
 
-static void pstr__flip_neon(char *dst, const char *src, char first) {
+static inline void pstr__flip_neon(char *dst, const char *src, char first) {
     uint8x16_t vec = vld1q_u8((const uint8_t *)src);
     /* bytes below `first` wrap around to large values */
     uint8x16_t index = vsubq_u8(vec, vdupq_n_u8((uint8_t)first));
@@ -254,7 +288,7 @@ static void pstr__flip_neon(char *dst, const char *src, char first) {
     vst1q_u8((uint8_t *)dst, veorq_u8(vec, bit));
 }
 
-static uint32_t pstr__match_set_neon(const char *buffer, const pstr_set_t *s) {
+static inline uint32_t pstr__set_neon(const char *buffer, const pstr_set_t *s) {
     uint8x16_t vec = vld1q_u8((const uint8_t *)buffer);
     uint8x16_t lo = vandq_u8(vec, vdupq_n_u8(0x8F));
     uint8x16_t hi = vshrq_n_u8(vec, 4);
@@ -270,122 +304,184 @@ static uint32_t pstr__match_set_neon(const char *buffer, const pstr_set_t *s) {
 }
 #endif
 
-static struct {
-    size_t size; /* vector width in bytes, 0 when SIMD is unavailable */
-    uint32_t (*match_set)(const char *buffer, const pstr_set_t *set);
-    uint32_t (*match_chr)(const char *buffer, int ch);
-    uint32_t (*compare)(const char *left, const char *right);
-    uint32_t (*match_high)(const char *buffer);
-    void (*flip)(char *dst, const char *src, char first);
-} g_impl = {
-#if !defined(PSTRING_DETECT) && defined(PSTRING_AVX)
-    .size = 32,
-    .match_set = &pstr__match_set_avx,
-    .match_chr = &pstr__match_chr_avx,
-    .compare = &pstr__compare_avx,
-    .match_high = &pstr__match_high_avx,
-    .flip = &pstr__flip_avx,
-#elif !defined(PSTRING_DETECT) && defined(PSTRING_SSE)
-    .size = 16,
+/* Loops, generated from simd_loops.h */
+
+#ifdef PSTRING_SSE
+    #define LOOP_ISA sse2
+    #define LOOP_WIDTH 16
+    #define LOOP_TARGET TARGET_SSE2 MAYBE_UNUSED
+    #define LOOP_CHR pstr__chr_sse2
+    #define LOOP_HIGH pstr__high_sse2
+    #define LOOP_FLIP pstr__flip_sse2
+    #include "simd_loops.h"
+#endif
+
+#ifdef PSTRING_SSSE3
+    #define LOOP_ISA ssse3
+    #define LOOP_WIDTH 16
+    #define LOOP_TARGET TARGET_SSSE3 MAYBE_UNUSED
+    #define LOOP_CHR pstr__chr_sse2
+    #define LOOP_HIGH pstr__high_sse2
+    #define LOOP_FLIP pstr__flip_sse2
+    #define LOOP_SET pstr__set_ssse3
+    #include "simd_loops.h"
+#endif
+
+#ifdef PSTRING_AVX
+    #define LOOP_ISA avx2
+    #define LOOP_WIDTH 32
+    #define LOOP_TARGET TARGET_AVX2 MAYBE_UNUSED
+    #define LOOP_CHR pstr__chr_avx2
+    #define LOOP_HIGH pstr__high_avx2
+    #define LOOP_FLIP pstr__flip_avx2
+    #define LOOP_SET pstr__set_avx2
     #ifdef PSTRING_SSSE3
-    .match_set = &pstr__match_set_sse,
-    #else
-    .match_set = NULL,
+        #define LOOP_SHORT ssse3
     #endif
-    .match_chr = &pstr__match_chr_sse,
-    .compare = &pstr__compare_sse,
-    .match_high = &pstr__match_high_sse,
-    .flip = &pstr__flip_sse,
-#elif defined(PSTRING_NEON)
-    /* needs no detection */
-    .size = 16,
-    .match_set = &pstr__match_set_neon,
-    .match_chr = &pstr__match_chr_neon,
-    .compare = &pstr__compare_neon,
-    .match_high = &pstr__match_high_neon,
-    .flip = &pstr__flip_neon,
-#else
-    0
-#endif
-};
-
-#ifdef PSTRING_DETECT
-    #include <cpolyfill/cpuid.h>
+    #include "simd_loops.h"
 #endif
 
-void pstrdetect(void) {
-#ifdef PSTRING_DETECT
-    #ifdef PSTRING_SSE
-    if (pf_cpu_has(PF_CPU_SSE2)) {
-        g_impl.size = 16;
-        g_impl.match_chr = &pstr__match_chr_sse;
-        g_impl.compare = &pstr__compare_sse;
-        g_impl.match_high = &pstr__match_high_sse;
-        g_impl.flip = &pstr__flip_sse;
-        #ifdef PSTRING_SSSE3
-        g_impl.match_set = &pstr__match_set_sse;
-        #endif
-    }
-    #endif
-    #ifdef PSTRING_AVX
-    if (pf_cpu_has(PF_CPU_AVX2)) {
-        g_impl.size = 32;
-        g_impl.match_set = &pstr__match_set_avx;
-        g_impl.match_chr = &pstr__match_chr_avx;
-        g_impl.compare = &pstr__compare_avx;
-        g_impl.match_high = &pstr__match_high_avx;
-        g_impl.flip = &pstr__flip_avx;
-    }
-    #endif
+#ifdef PSTRING_NEON
+    #define LOOP_ISA neon
+    #define LOOP_WIDTH 16
+    #define LOOP_TARGET MAYBE_UNUSED
+    #define LOOP_CHR pstr__chr_neon
+    #define LOOP_HIGH pstr__high_neon
+    #define LOOP_FLIP pstr__flip_neon
+    #define LOOP_SET pstr__set_neon
+    #include "simd_loops.h"
 #endif
+
+/* Scalar loops, for the paths without vectors */
+
+MAYBE_UNUSED static size_t pstr__rchr_scalar(
+    const char *buffer, size_t length, int ch
+) {
+    size_t left = length;
+    while (left-- > 0)
+        if (buffer[left] == (char)ch)
+            return left;
+    return length;
 }
 
-/** Mask covering the `size` low bits, avoiding the undefined `1 << 32`. */
-static inline uint32_t pstr__width_mask(size_t size) {
-    return size >= 32 ? UINT32_MAX : (uint32_t)((1u << size) - 1);
-}
-
-/** Index of the highest set bit, i.e. the last matching byte in a block.
-    `x` must be non-zero. */
-static inline int pstr__last_bit(uint32_t x) {
-#if defined(__GNUC__) || defined(__clang__)
-    return 31 - __builtin_clz(x);
-#else
-    int n = 0;
-    while (x >>= 1)
-        n++;
-    return n;
-#endif
-}
-
-size_t pstr__ascii_span(const char *str, size_t length) {
+MAYBE_UNUSED static size_t pstr__ascii_span_scalar(
+    const char *str, size_t length
+) {
     size_t i = 0;
-
-    if (g_impl.size > 0) {
-        for (; length - i >= g_impl.size; i += g_impl.size) {
-            uint32_t result = g_impl.match_high(&str[i]);
-            if (result)
-                return i + pf_ctz32(result);
-        }
-    }
-
     while (i < length && !(str[i] & 0x80))
         i++;
-
     return i;
 }
 
-void pstr__ascii_flip(char *dst, const char *src, size_t length, char first) {
-    size_t i = 0;
-
-    if (g_impl.size > 0)
-        for (; length - i >= g_impl.size; i += g_impl.size)
-            g_impl.flip(&dst[i], &src[i], first);
-
-    for (; i < length; i++)
+MAYBE_UNUSED static void pstr__ascii_flip_scalar(
+    char *dst, const char *src, size_t length, char first
+) {
+    for (size_t i = 0; i < length; i++)
         dst[i] = src[i] >= first && src[i] < first + 26 ? src[i] ^ 0x20
                                                         : src[i];
 }
+
+MAYBE_UNUSED static size_t pstr__scan_scalar(
+    const char *buffer, size_t length, const pstr_set_t *set, int wanted
+) {
+    for (size_t i = 0; i < length; i++)
+        if (pstr__set_test(set, buffer[i]) == !!wanted)
+            return i;
+    return length;
+}
+
+MAYBE_UNUSED static size_t pstr__rscan_scalar(
+    const char *buffer, size_t length, const pstr_set_t *set, int wanted
+) {
+    size_t left = length;
+    while (left-- > 0)
+        if (pstr__set_test(set, buffer[left]) == !!wanted)
+            return left;
+    return length;
+}
+
+/* Dispatch: one indirect call per operation, not per vector. */
+
+typedef struct simd_impl {
+    size_t (*rchr)(const char *buffer, size_t length, int ch);
+    size_t (*ascii_span)(const char *str, size_t length);
+    void (*flip)(char *dst, const char *src, size_t length, char first);
+    size_t (*scan)(
+        const char *buffer, size_t length, const pstr_set_t *set, int wanted
+    );
+    size_t (*rscan)(
+        const char *buffer, size_t length, const pstr_set_t *set, int wanted
+    );
+} simd_impl_t;
+
+#define IMPL(isa, scan_isa)                                                    \
+    {                                                                          \
+        pstr__rchr_##isa,      pstr__ascii_span_##isa, pstr__ascii_flip_##isa, \
+        pstr__scan_##scan_isa, pstr__rscan_##scan_isa,                         \
+    }
+
+/* What the compiler flags allow, before any detection */
+static simd_impl_t g_impl =
+#if defined(PSTRING_DISPATCH) && defined(__AVX2__) && defined(PSTRING_AVX)
+    IMPL(avx2, avx2);
+#elif defined(PSTRING_DISPATCH) && defined(__SSSE3__) && defined(PSTRING_SSSE3)
+    IMPL(ssse3, ssse3);
+#elif defined(PSTRING_DISPATCH) && defined(__SSE2__)
+    IMPL(sse2, scalar);
+#elif defined(PSTRING_DISPATCH)
+    IMPL(scalar, scalar);
+#elif defined(PSTRING_AVX)
+    IMPL(avx2, avx2);
+#elif defined(PSTRING_SSSE3)
+    IMPL(ssse3, ssse3);
+#elif defined(PSTRING_SSE)
+    IMPL(sse2, scalar);
+#elif defined(PSTRING_NEON)
+    IMPL(neon, neon);
+#else
+    IMPL(scalar, scalar);
+#endif
+
+void pstrdetect(void) {
+#ifdef PSTRING_DISPATCH
+    __builtin_cpu_init();
+
+    #ifdef PSTRING_AVX
+    if (__builtin_cpu_supports("avx2")) {
+        simd_impl_t avx2 = IMPL(avx2, avx2);
+        g_impl = avx2;
+        return;
+    }
+    #endif
+    #ifdef PSTRING_SSSE3
+    if (__builtin_cpu_supports("ssse3")) {
+        simd_impl_t ssse3 = IMPL(ssse3, ssse3);
+        g_impl = ssse3;
+        return;
+    }
+    #endif
+    if (__builtin_cpu_supports("sse2")) {
+        simd_impl_t sse2 = IMPL(sse2, scalar);
+        g_impl = sse2;
+    }
+#endif
+}
+
+#ifdef PSTRING_DISPATCH
+/* Runs when the library is loaded, before any thread could use it. */
+__attribute__((constructor)) static void pstr__simd_init(void) { pstrdetect(); }
+#endif
+
+size_t pstr__ascii_span(const char *str, size_t length) {
+    return g_impl.ascii_span(str, length);
+}
+
+void pstr__ascii_flip(char *dst, const char *src, size_t length, char first) {
+    g_impl.flip(dst, src, length, first);
+}
+
+/* Comparisons and single bytes go to the C library, which has the fastest
+   code for the CPU: glibc, for one, chooses it at run time. */
 
 int pstrequal(const pstring_t *left, const pstring_t *right) {
     if (left == right)
@@ -394,24 +490,11 @@ int pstrequal(const pstring_t *left, const pstring_t *right) {
     size_t length = pstrlen(left);
     if (length != pstrlen(right))
         return PSTRING_FALSE;
+    if (length == 0)
+        return PSTRING_TRUE;
 
-    const char *leftBuf = pstrbuf(left);
-    const char *rightBuf = pstrbuf(right);
-    size_t i = 0;
-
-    if (g_impl.size > 0) {
-        uint32_t mask = pstr__width_mask(g_impl.size);
-
-        for (; length - i >= g_impl.size; i += g_impl.size)
-            if (mask != (g_impl.compare(&leftBuf[i], &rightBuf[i]) & mask))
-                return PSTRING_FALSE;
-    }
-
-    for (; i < length; i++)
-        if (leftBuf[i] != rightBuf[i])
-            return PSTRING_FALSE;
-
-    return PSTRING_TRUE;
+    return memcmp(pstrbuf(left), pstrbuf(right), length) == 0 ? PSTRING_TRUE
+                                                              : PSTRING_FALSE;
 }
 
 int pstrcmp(const pstring_t *left, const pstring_t *right) {
@@ -422,36 +505,15 @@ int pstrcmp(const pstring_t *left, const pstring_t *right) {
     size_t rlen = pstrlen(right);
     size_t length = PF_MIN(llen, rlen);
 
-    const unsigned char *leftBuf = (const unsigned char *)pstrbuf(left);
-    const unsigned char *rightBuf = (const unsigned char *)pstrbuf(right);
-    size_t i = 0;
-
-    if (g_impl.size > 0) {
-        uint32_t mask = pstr__width_mask(g_impl.size);
-
-        for (; length - i >= g_impl.size; i += g_impl.size) {
-            uint32_t equal = g_impl.compare(
-                (const char *)&leftBuf[i], (const char *)&rightBuf[i]
-            );
-            uint32_t diff = ~equal & mask;
-
-            if (diff) {
-                /* movemask bit 0 is the first byte, so the earliest
-                   difference is the lowest set bit, not the highest */
-                size_t at = i + pf_ctz32(diff);
-                return leftBuf[at] - rightBuf[at];
-            }
-        }
+    if (length > 0) {
+        int rc = memcmp(pstrbuf(left), pstrbuf(right), length);
+        if (rc)
+            return rc;
     }
-
-    for (; i < length; i++)
-        if (leftBuf[i] != rightBuf[i])
-            return leftBuf[i] - rightBuf[i];
 
     /* a proper prefix sorts before the longer string */
     if (llen != rlen)
         return llen < rlen ? -1 : 1;
-
     return 0;
 }
 
@@ -460,22 +522,9 @@ char *pstrchr(const pstring_t *str, int ch) {
         return PSTRTHROW_NULL(PSTRING_EINVAL);
 
     size_t length = pstrlen(str);
-    char *buffer = pstrbuf(str);
-    size_t i = 0;
-
-    if (g_impl.size > 0) {
-        for (; length - i >= g_impl.size; i += g_impl.size) {
-            uint32_t result = g_impl.match_chr(&buffer[i], ch);
-            if (result)
-                return &buffer[i + pf_ctz32(result)];
-        }
-    }
-
-    for (; i < length; i++)
-        if (buffer[i] == (char)ch)
-            return &buffer[i];
-
-    return NULL;
+    if (length == 0)
+        return NULL;
+    return memchr(pstrbuf(str), (unsigned char)ch, length);
 }
 
 char *pstrrchr(const pstring_t *str, int ch) {
@@ -484,82 +533,58 @@ char *pstrrchr(const pstring_t *str, int ch) {
 
     size_t length = pstrlen(str);
     char *buffer = pstrbuf(str);
-    size_t left = length;
-
-    if (g_impl.size > 0) {
-        for (; left >= g_impl.size; left -= g_impl.size) {
-            const char *slot = &buffer[left - g_impl.size];
-            uint32_t result = g_impl.match_chr(slot, ch);
-            if (result)
-                return (char *)&slot[pstr__last_bit(result)];
-        }
-    }
-
-    while (left-- > 0)
-        if (buffer[left] == (char)ch)
-            return &buffer[left];
-
-    return NULL;
+    size_t at = g_impl.rchr(buffer, length, ch);
+    return at == length ? NULL : &buffer[at];
 }
 
-/** Scans forward for the first byte whose set membership equals `wanted`,
-    returning the index of that byte or `length` when there is none. */
 static size_t pstr__scan(
     const char *buffer, size_t length, const pstr_set_t *set, int wanted
 ) {
-    size_t i = 0;
-
-    if (g_impl.size > 0 && g_impl.match_set) {
-        uint32_t keep = pstr__width_mask(g_impl.size);
-
-        for (; length - i >= g_impl.size; i += g_impl.size) {
-            uint32_t hits = g_impl.match_set(&buffer[i], set) & keep;
-            uint32_t result = wanted ? hits : (~hits & keep);
-
-            if (result)
-                return i + pf_ctz32(result);
-        }
-    }
-
-    for (; i < length; i++)
-        if (pstr__set_test(set, buffer[i]) == !!wanted)
-            return i;
-
-    return length;
+    return g_impl.scan(buffer, length, set, wanted);
 }
 
-/** Reverse counterpart of `pstr__scan`. Returns the index of the last byte
-    whose membership equals `wanted`, or `length` when there is none. */
 static size_t pstr__rscan(
     const char *buffer, size_t length, const pstr_set_t *set, int wanted
 ) {
-    size_t left = length;
-
-    if (g_impl.size > 0 && g_impl.match_set) {
-        uint32_t keep = pstr__width_mask(g_impl.size);
-
-        for (; left >= g_impl.size; left -= g_impl.size) {
-            const char *slot = &buffer[left - g_impl.size];
-            uint32_t hits = g_impl.match_set(slot, set) & keep;
-            uint32_t result = wanted ? hits : (~hits & keep);
-
-            if (result)
-                return (left - g_impl.size) + pstr__last_bit(result);
-        }
-    }
-
-    while (left-- > 0)
-        if (pstr__set_test(set, buffer[left]) == !!wanted)
-            return left;
-
-    return length;
+    return g_impl.rscan(buffer, length, set, wanted);
 }
+
+/* Building a set costs about a nanosecond per character, so the last large
+   set compiled by each thread is kept, and compared by content: calls in a
+   loop usually pass the same set. */
+#define PSTRING_SMALL_SET 8
+
+#if PF_HAS_THREAD_LOCAL
+typedef struct set_cache {
+    size_t length;
+    char chars[PSTRING_MAX_SET];
+    pstr_set_t set;
+} set_cache_t;
+
+static PF_THREAD_LOCAL set_cache_t g_set_cache;
+#endif
 
 /** Compiles `set` and reports whether the string is usable. */
 static int pstr__set_from(pstr_set_t *out, const char *set) {
     if (!set)
         return 0;
-    pstr__set_build(out, set, pstr__nlen(set, PSTRING_MAX_SET));
+
+    size_t length = pstr__nlen(set, PSTRING_MAX_SET);
+
+#if PF_HAS_THREAD_LOCAL
+    if (length > PSTRING_SMALL_SET) {
+        set_cache_t *cache = &g_set_cache;
+        if (cache->length != length || memcmp(cache->chars, set, length)) {
+            pstr__set_build(&cache->set, set, length);
+            memcpy(cache->chars, set, length);
+            cache->length = length;
+        }
+        *out = cache->set;
+        return 1;
+    }
+#endif
+
+    pstr__set_build(out, set, length);
     return 1;
 }
 

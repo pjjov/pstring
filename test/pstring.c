@@ -928,6 +928,140 @@ int test_pstring_natcmp(int seed, int rep) {
     return 0;
 }
 
+/* Reference versions of the functions with vector paths. */
+
+static int in_set(const char *set, char c) {
+    for (; *set; set++)
+        if (*set == c)
+            return 1;
+    return 0;
+}
+
+/* Index of the first (or last) byte whose membership is `wanted`, or n. */
+static size_t ref_scan(const char *s, size_t n, const char *set, int wanted, int back) {
+    for (size_t k = 0; k < n; k++) {
+        size_t i = back ? n - 1 - k : k;
+        if (in_set(set, s[i]) == wanted)
+            return i;
+    }
+    return n;
+}
+
+static size_t ref_chr(const char *s, size_t n, char c, int back) {
+    for (size_t k = 0; k < n; k++) {
+        size_t i = back ? n - 1 - k : k;
+        if (s[i] == c)
+            return i;
+    }
+    return n;
+}
+
+static size_t offset_of(const pstring_t *str, const char *at) {
+    return at ? (size_t)(at - pstrbuf(str)) : pstrlen(str);
+}
+
+/* Each length goes through the 4-vector loops, single vectors, the vector
+   that overlaps the end and the scalar code, and each position of the
+   interesting byte lands in all of them. */
+static void check_simd(char *buf, size_t n, const char *small, const char *big) {
+    pstring_t str;
+    pstrwrapb(&str, buf, n, n);
+    const char *sets[] = { small, big };
+
+    for (int k = 0; k < 2; k++) {
+        const char *set = sets[k];
+        PF_ASSERT_ALWAYS(pstrspn(&str, set) == ref_scan(buf, n, set, 0, 0));
+        PF_ASSERT_ALWAYS(pstrcspn(&str, set) == ref_scan(buf, n, set, 1, 0));
+
+        size_t at = ref_scan(buf, n, set, 0, 1);
+        PF_ASSERT_ALWAYS(pstrrspn(&str, set) == (at == n ? n : n - at - 1));
+        at = ref_scan(buf, n, set, 1, 1);
+        PF_ASSERT_ALWAYS(pstrrcspn(&str, set) == (at == n ? n : n - at - 1));
+
+        PF_ASSERT_ALWAYS(offset_of(&str, pstrpbrk(&str, set)) == ref_scan(buf, n, set, 1, 0));
+        PF_ASSERT_ALWAYS(offset_of(&str, pstrcpbrk(&str, set)) == ref_scan(buf, n, set, 0, 0));
+        PF_ASSERT_ALWAYS(offset_of(&str, pstrrpbrk(&str, set)) == ref_scan(buf, n, set, 1, 1));
+        PF_ASSERT_ALWAYS(offset_of(&str, pstrrcpbrk(&str, set)) == ref_scan(buf, n, set, 0, 1));
+    }
+
+    PF_ASSERT_ALWAYS(offset_of(&str, pstrchr(&str, '#')) == ref_chr(buf, n, '#', 0));
+    PF_ASSERT_ALWAYS(offset_of(&str, pstrrchr(&str, '#')) == ref_chr(buf, n, '#', 1));
+    PF_ASSERT_ALWAYS(offset_of(&str, pstrrchr(&str, '\xE9')) == ref_chr(buf, n, '\xE9', 1));
+
+    size_t codes = 0;
+    for (size_t i = 0; i < n; i++)
+        codes += ((unsigned char)buf[i] & 0xC0) != 0x80;
+    if (pstrisutf8(&str))
+        PF_ASSERT_ALWAYS(pstrcount(&str) == codes);
+}
+
+static int test_pstring_simd(int seed, int rep) {
+    static char buf[256], copy[256];
+    const char *small = "#\xE9";
+    const char *big = "#\xE9" "abcdefghijklmnopqrstuvwxyz0123456789";
+
+    for (size_t n = 0; n <= 200; n++) {
+        /* letters, with one '#' or one 2-byte character at each position */
+        for (size_t at = 0; at <= n; at++) {
+            for (size_t i = 0; i < n; i++)
+                buf[i] = (char)('a' + i % 26);
+            if (at < n)
+                buf[at] = '#';
+            check_simd(buf, n, small, big);
+
+            if (at + 1 < n) {
+                buf[at] = '\xC3';
+                buf[at + 1] = '\xA9';
+                check_simd(buf, n, small, big);
+            }
+        }
+
+        /* comparisons that differ at each position */
+        for (size_t i = 0; i < n; i++)
+            buf[i] = copy[i] = (char)('a' + i % 26);
+        pstring_t a, b;
+        pstrwrapb(&a, buf, n, n);
+        pstrwrapb(&b, copy, n, n);
+        PF_ASSERT_ALWAYS(pstrequal(&a, &b) && pstrcmp(&a, &b) == 0);
+        for (size_t at = 0; at < n; at++) {
+            copy[at] = '\xF0';
+            PF_ASSERT_ALWAYS(!pstrequal(&a, &b) && pstrcmp(&a, &b) < 0 && pstrcmp(&b, &a) > 0);
+            copy[at] = buf[at];
+        }
+        if (n > 0) {
+            pstring_t shorter;
+            pstrwrapb(&shorter, buf, n - 1, n - 1);
+            PF_ASSERT_ALWAYS(pstrcmp(&shorter, &a) < 0 && pstrcmp(&a, &shorter) > 0);
+        }
+
+#ifndef PSTRING_NO_UNICODE_TABLES
+        /* case conversion of every length */
+        pstring_t owned = { 0 };
+        for (size_t i = 0; i < n; i++)
+            buf[i] = (char)((i & 1 ? 'A' : 'a') + i % 26);
+        PF_ASSERT_ALWAYS_EQ(pstrnewb(&owned, buf, n, NULL), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrtoupper(&owned), 0);
+        for (size_t i = 0; i < n; i++)
+            PF_ASSERT_ALWAYS(pstrget(&owned, i) == (char)('A' + i % 26));
+        PF_ASSERT_ALWAYS_EQ(pstrtolower(&owned), 0);
+        for (size_t i = 0; i < n; i++)
+            PF_ASSERT_ALWAYS(pstrget(&owned, i) == (char)('a' + i % 26));
+        pstrfree(&owned);
+#endif
+    }
+
+    /* the cache of large sets must notice a different set of the same length */
+    pstring_t text = PSTRWRAP("abcdefghij#");
+    PF_ASSERT_ALWAYS(pstrspn(&text, "abcdefghijklmnop") == 10);
+    PF_ASSERT_ALWAYS(pstrspn(&text, "abcdefghijklmnoq") == 10);
+    PF_ASSERT_ALWAYS(pstrspn(&text, "bcdefghijklmnopq") == 0);
+    char mutable_set[] = "abcdefghijklmnop";
+    PF_ASSERT_ALWAYS(pstrspn(&text, mutable_set) == 10);
+    mutable_set[0] = 'z';
+    PF_ASSERT_ALWAYS(pstrspn(&text, mutable_set) == 0);
+    return 0;
+}
+
 const pf_test_t suite_pstring[] = {
     { test_pstring_new, "/pstring/new" },
     { test_pstring_alloc, "/pstring/alloc" },
@@ -943,6 +1077,7 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_copy, "/pstring/copy" },
     { test_pstring_chr, "/pstring/chr" },
     { test_pstring_span, "/pstring/span" },
+    { test_pstring_simd, "/pstring/simd" },
     { test_pstring_breakset, "/pstring/breakset" },
     { test_pstring_strip, "/pstring/strip" },
     { test_pstring_substring, "/pstring/substring" },

@@ -61,8 +61,12 @@ meson test -C build                       # all suites, TAP
 - `-Dsso_extend=N` changes the layout of `pstring_t`. Check it (40, for
   example) when you touch `core.h` or code that depends on the size of inline
   strings.
-- The default build only uses SSE2. When you touch `simd.c`, also test with
-  `-Dc_args=-mssse3` and `-Dc_args=-mavx2`, and compare the benchmarks
+- With GCC and Clang on x86, `simd.c` compiles the SSE2, SSSE3 and AVX2
+  paths and picks one for the CPU at load time. When you touch it, also
+  test the paths this machine doesn't pick, with `-Dc_args=-DPSTRING_NO_AVX`,
+  `-Dc_args="-DPSTRING_NO_AVX -DPSTRING_NO_SSSE3"`, `-Dc_args=-DPSTRING_NO_SSE`
+  and `-Dc_args=-DPSTRING_NO_DISPATCH` (flags decide, as on other
+  compilers), and compare the benchmarks
   before and after the change in a release build:
   ```sh
   meson setup build-bench -Dbenchmarks=true -Dbuildtype=release -Db_ndebug=true

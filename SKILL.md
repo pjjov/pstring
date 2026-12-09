@@ -298,8 +298,9 @@ pstrarray_free(&caps);
 
 Define these when building pstring itself, not in your own code:
 
-- `PSTRING_DETECT` chooses the SIMD path at run time (call `pstrdetect()`
-  once).
+- With GCC and Clang on x86, the SIMD path (SSE2, SSSE3 or AVX2) is chosen
+  for the CPU when the library is loaded. `PSTRING_NO_DISPATCH` makes the
+  compiler flags decide instead, as with other compilers.
 - `PSTRING_NO_AVX`, `PSTRING_NO_SSE`, `PSTRING_NO_SSSE3` and `PSTRING_NO_NEON`
   disable the SIMD paths.
 - `PSTREXPR_SINGLE_THREADED` drops the locks in the pattern module.

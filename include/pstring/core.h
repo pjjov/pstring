@@ -182,9 +182,9 @@ PSTR_NORETURN PSTR_API int pstrvthrowf(
 /** Emits the exception `e` for the next catcher. */
 PSTR_NORETURN PSTR_API int pstrrethrow(const pf_exception_t *e);
 
-/** When `PSTRING_DETECT` is defined, this function detects the
-    SIMD capabilities of the CPU at runtime. Otherwise, the function
-    immediately exits, while the SIMD detection occurs at compile-time.
+/** Chooses the SIMD code for the CPU. With GCC and Clang on x86 this
+    happens when the library is loaded, so there's no need to call it;
+    elsewhere the compiler flags decide and it does nothing.
 */
 PSTR_API void pstrdetect(void);
 

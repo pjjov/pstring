@@ -8,13 +8,13 @@
 
    Each one is timed at several sizes against a baseline that does the same
    work: libc where it has an equivalent, otherwise a plain loop (which the
-   compiler may vectorize itself, so it's the bar to clear). The vector
-   width is chosen when pstring is compiled, so compare builds to compare
-   instruction sets:
+   compiler may vectorize itself, so it's the bar to clear). With GCC and
+   Clang on x86 the best path for the CPU is chosen at run time; disable the
+   others to compare instruction sets:
 
        meson setup build-bench -Dbenchmarks=true -Dbuildtype=release
-       meson setup build-avx2 -Dbenchmarks=true -Dbuildtype=release \
-           -Dc_args=-mavx2
+       meson setup build-sse2 -Dbenchmarks=true -Dbuildtype=release \
+           "-Dc_args=-DPSTRING_NO_AVX -DPSTRING_NO_SSSE3"
        ./build-bench/bench/pstring-bench [--time SECONDS] [FILTER...]
 
    A FILTER selects the benchmarks whose name contains it.
@@ -314,7 +314,11 @@ static int bench_case(
 }
 
 static const char *vector_paths(void) {
-#if defined(__AVX2__) && !defined(PSTRING_NO_AVX)
+#if (defined(__x86_64__) || defined(__i386__))                   \
+    && (defined(__GNUC__) || defined(__clang__))                 \
+    && !defined(PSTRING_NO_DISPATCH) && !defined(PSTRING_NO_SSE)
+    return "chosen for the CPU when loaded";
+#elif defined(__AVX2__) && !defined(PSTRING_NO_AVX)
     return "AVX2";
 #elif defined(__SSSE3__) && !defined(PSTRING_NO_SSE)
     return "SSSE3";
@@ -351,10 +355,6 @@ int main(int argc, char **argv) {
         count -= 2;
     }
 
-#ifdef PSTRING_DETECT
-    pstrdetect();
-#endif
-
     char *a = malloc(MAX_SIZE + 1);
     char *b = malloc(MAX_SIZE + 1);
     if (!a || !b) {
@@ -362,7 +362,7 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    printf("vector paths when compiled with these flags: %s\n", vector_paths());
+    printf("vector paths: %s\n", vector_paths());
 #ifndef NDEBUG
     printf("warning: assertions are enabled, use a release build\n");
 #endif
