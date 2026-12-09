@@ -38,6 +38,7 @@
 #include <pstring/pattern.h>
 
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #ifndef PCRE2_CODE_UNIT_WIDTH
@@ -63,7 +64,8 @@ PSTR_INLINE int pstrexpr_pcre2_compile(
 
     uint32_t options = 0;
     for (size_t i = 0; i < pstrlen(flags); i++) {
-        switch (pstrget(flags, i)) {
+        char flag = pstrget(flags, i);
+        switch (flag) {
         case 'i':
             options |= PCRE2_CASELESS;
             break;
@@ -95,7 +97,11 @@ PSTR_INLINE int pstrexpr_pcre2_compile(
             options |= PCRE2_DUPNAMES;
             break;
         default:
-            return PSTRTHROW(PSTRING_EINVAL, "pcre2: unknown flag");
+            snprintf(
+                info->message, sizeof(info->message), "unknown flag '%c'", flag
+            );
+            info->offset = pstrlen(pattern) + 1 + i;
+            return PSTRING_EINVAL;
         }
     }
 
@@ -111,12 +117,17 @@ PSTR_INLINE int pstrexpr_pcre2_compile(
     );
 
     if (!code) {
-        PCRE2_UCHAR message[256];
-        if (pcre2_get_error_message(error, message, sizeof(message)) < 0)
-            message[0] = '\0';
-        return PSTRTHROWF(
-            PSTRING_EINVAL, "pcre2: %s (offset %zu)", message, (size_t)offset
-        );
+        if (error == PCRE2_ERROR_NOMEMORY)
+            return PSTRING_ENOMEM;
+
+        /* a message that doesn't fit is truncated */
+        if (pcre2_get_error_message(
+                error, (PCRE2_UCHAR *)info->message, sizeof(info->message)
+            )
+            == PCRE2_ERROR_BADDATA)
+            info->message[0] = '\0';
+        info->offset = (size_t)offset;
+        return PSTRING_EINVAL;
     }
 
 #ifndef PSTREXPR_PCRE2_NO_JIT

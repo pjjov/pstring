@@ -39,6 +39,7 @@
 #include <allocator.h>
 
 #include <regex.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -56,7 +57,8 @@ PSTR_INLINE int pstrexpr_posix_compile(
 
     int cflags = REG_EXTENDED;
     for (size_t i = 0; i < pstrlen(flags); i++) {
-        switch (pstrget(flags, i)) {
+        char flag = pstrget(flags, i);
+        switch (flag) {
         case 'i':
             cflags |= REG_ICASE;
             break;
@@ -67,7 +69,11 @@ PSTR_INLINE int pstrexpr_posix_compile(
             cflags &= ~REG_EXTENDED;
             break;
         default:
-            return PSTRTHROW(PSTRING_EINVAL, "posix: unknown flag");
+            snprintf(
+                info->message, sizeof(info->message), "unknown flag '%c'", flag
+            );
+            info->offset = pstrlen(pattern) + 1 + i;
+            return PSTRING_EINVAL;
         }
     }
 
@@ -86,10 +92,10 @@ PSTR_INLINE int pstrexpr_posix_compile(
     deallocate(alloc, source, length + 1);
 
     if (rc) {
-        char message[128];
-        regerror(rc, re, message, sizeof(message));
+        /* POSIX doesn't report where the error is */
+        regerror(rc, re, info->message, sizeof(info->message));
         deallocate(alloc, re, sizeof(*re));
-        return PSTRTHROWF(PSTRING_EINVAL, "posix: %s", message);
+        return rc == REG_ESPACE ? PSTRING_ENOMEM : PSTRING_EINVAL;
     }
 
     info->groups = re->re_nsub;

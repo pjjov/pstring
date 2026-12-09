@@ -33,7 +33,12 @@
 
 #include <oniguruma.h>
 
+#include <stdio.h>
 #include <string.h>
+
+#if ONIG_MAX_ERROR_MESSAGE_LEN > PSTREXPR_MESSAGE_SIZE
+    #error "Oniguruma's error messages don't fit in struct pstrexpr_info"
+#endif
 
 PSTR_INLINE int pstrexpr_onig_error(int code, OnigErrorInfo *info) {
     UChar message[ONIG_MAX_ERROR_MESSAGE_LEN];
@@ -57,7 +62,8 @@ PSTR_INLINE int pstrexpr_onig_compile(
     OnigSyntaxType *syntax = ONIG_SYNTAX_PERL_NG;
 
     for (size_t i = 0; i < pstrlen(flags); i++) {
-        switch (pstrget(flags, i)) {
+        char flag = pstrget(flags, i);
+        switch (flag) {
         case 'i':
             options |= ONIG_OPTION_IGNORECASE;
             break;
@@ -74,7 +80,11 @@ PSTR_INLINE int pstrexpr_onig_compile(
             syntax = ONIG_SYNTAX_RUBY;
             break;
         default:
-            return PSTRTHROW(PSTRING_EINVAL, "onig: unknown flag");
+            snprintf(
+                info->message, sizeof(info->message), "unknown flag '%c'", flag
+            );
+            info->offset = pstrlen(pattern) + 1 + i;
+            return PSTRING_EINVAL;
         }
     }
 
@@ -91,8 +101,13 @@ PSTR_INLINE int pstrexpr_onig_compile(
         syntax,
         &error
     );
-    if (rc != ONIG_NORMAL)
-        return pstrexpr_onig_error(rc, &error);
+    if (rc == ONIGERR_MEMORY)
+        return PSTRING_ENOMEM;
+    if (rc != ONIG_NORMAL) {
+        /* Oniguruma doesn't report where the error is */
+        onig_error_code_to_str((UChar *)info->message, rc, &error);
+        return PSTRING_EINVAL;
+    }
 
     info->groups = (size_t)onig_number_of_captures(reg);
     info->props = PSTREXPR_UTF8;

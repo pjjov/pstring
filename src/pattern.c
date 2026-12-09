@@ -184,6 +184,7 @@ static int engine_set(
     return PSTRING_OK;
 }
 
+/** Returns `PSTRING_ENOENT` without throwing if there is no such engine. */
 static int engine_lookup(
     const pstring_t *prefix, const struct pstrexpr_vt **vt, void **user
 ) {
@@ -195,9 +196,7 @@ static int engine_lookup(
     }
     pat_unlock();
 
-    if (!found)
-        return PSTRTHROW(PSTRING_ENOENT, "unknown pattern engine");
-    return PSTRING_OK;
+    return found ? PSTRING_OK : PSTRING_ENOENT;
 }
 
 int pstrexpr_register(
@@ -259,28 +258,47 @@ int pstrexpr_alias(const char *alias, const char *prefix) {
 
 /* Pattern parsing */
 
+/** Describes a compile error in `error` and returns `code`, without
+    throwing.
+*/
+static int pat_fail(
+    pstrexpr_error_t *error, int code, const char *message, size_t offset
+) {
+    size_t length = strlen(message);
+    if (length >= sizeof(error->message))
+        length = sizeof(error->message) - 1;
+
+    memcpy(error->message, message, length);
+    error->message[length] = '\0';
+    error->offset = offset;
+    return code;
+}
+
 /** Splits `pattern` into the engine, body and flags. The returned slices
-    point into `pattern`.
+    point into `pattern`. Errors are described in `error`, not thrown.
 */
 static int pat_parse(
     const char *pattern,
     const struct pstrexpr_vt **vt,
     void **user,
     pstring_t *body,
-    pstring_t *flags
+    pstring_t *flags,
+    pstrexpr_error_t *error
 ) {
     pstring_t all;
     if (!pattern || pstrwrap(&all, (char *)pattern, 0, 0))
-        return PSTRTHROW_EINVAL;
+        return pat_fail(error, PSTRING_EINVAL, "no pattern", PSTREXPR_NOSPAN);
 
     size_t length = pstrlen(&all);
     size_t plen = pstrspn(&all, IDENT_CHARS);
     int delim = (unsigned char)pstrget(&all, plen);
 
     if (plen > PREFIX_MAX)
-        return PSTRTHROW(PSTRING_ENOENT, "unknown pattern engine");
+        return pat_fail(error, PSTRING_ENOENT, "unknown pattern engine", 0);
     if (!pat_isdelim(delim))
-        return PSTRTHROW(PSTRING_EINVAL, "invalid or missing delimiter");
+        return pat_fail(
+            error, PSTRING_EINVAL, "invalid or missing delimiter", plen
+        );
 
     pstring_t prefix;
     if (plen > 0)
@@ -288,13 +306,14 @@ static int pat_parse(
     else
         pstrwrap(&prefix, (char *)DEFAULT_PREFIX, 0, 0);
 
-    int rc = engine_lookup(&prefix, vt, user);
-    if (rc)
-        return rc;
+    if (engine_lookup(&prefix, vt, user))
+        return pat_fail(error, PSTRING_ENOENT, "unknown pattern engine", 0);
 
     int escape = (*vt)->escape ? (*vt)->escape : '\\';
     if (delim == escape)
-        return PSTRTHROW(PSTRING_EINVAL, "delimiter is the escape character");
+        return pat_fail(
+            error, PSTRING_EINVAL, "delimiter is the escape character", plen
+        );
 
     int open = 0;
     int close = delim;
@@ -324,7 +343,9 @@ static int pat_parse(
 
         char *found = pstrpbrk(&rest, set);
         if (!found)
-            return PSTRTHROW(PSTRING_EINVAL, "missing closing delimiter");
+            return pat_fail(
+                error, PSTRING_EINVAL, "missing closing delimiter", plen
+            );
 
         size_t at = (size_t)(found - pstrbuf(&all));
         int c = (unsigned char)*found;
@@ -332,7 +353,9 @@ static int pat_parse(
         if (c == escape) {
             pos = at + 2;
             if (pos > length)
-                return PSTRTHROW(PSTRING_EINVAL, "missing closing delimiter");
+                return pat_fail(
+                    error, PSTRING_EINVAL, "missing closing delimiter", plen
+                );
         } else if (open && c == open) {
             depth++;
             pos = at + 1;
@@ -352,45 +375,73 @@ static int pat_parse(
 
 /* Compiled patterns */
 
-int pstrexpr_compile(
-    pstrexpr_t **out, const char *pattern, allocator_t *alloc
+/** Compiles `pattern` without throwing: errors are described in `error`. */
+static int expr_compile(
+    pstrexpr_t **out,
+    const char *pattern,
+    allocator_t *alloc,
+    pstrexpr_error_t *error
 ) {
+    error->message[0] = '\0';
+    error->offset = PSTREXPR_NOSPAN;
+
     if (!out)
-        return PSTRTHROW_EINVAL;
+        return pat_fail(error, PSTRING_EINVAL, "no output", PSTREXPR_NOSPAN);
     *out = NULL;
 
     const struct pstrexpr_vt *vt = NULL;
     void *user = NULL;
     pstring_t body, flags;
 
-    int rc = pat_parse(pattern, &vt, &user, &body, &flags);
+    int rc = pat_parse(pattern, &vt, &user, &body, &flags, error);
     if (rc)
         return rc;
 
     if (!alloc)
         alloc = &standard_allocator;
 
-    pstrexpr_t *expr = allocate(alloc, sizeof(*expr));
-    if (!expr)
-        return PSTRTHROW_ENOMEM;
+    struct pstrexpr_info info;
+    memset(&info, 0, sizeof(info));
+    info.offset = PSTREXPR_NOSPAN;
 
-    struct pstrexpr_info info = { 0 };
-    expr->prog = NULL;
+    void *prog = NULL;
+    rc = vt->compile(&prog, &info, &body, &flags, alloc, user);
 
-    rc = vt->compile(&expr->prog, &info, &body, &flags, alloc, user);
     if (rc != PSTRING_OK) {
-        deallocate(alloc, expr, sizeof(*expr));
-        return rc < 0 ? rc : PSTRING_EINVAL;
+        if (rc > 0)
+            rc = PSTRING_EINVAL;
+
+        info.message[sizeof(info.message) - 1] = '\0';
+        if (info.message[0])
+            memcpy(error->message, info.message, sizeof(error->message));
+        else if (rc == PSTRING_EINVAL)
+            pat_fail(error, rc, "invalid pattern", PSTREXPR_NOSPAN);
+
+        /* the body starts right after the opening delimiter, and the
+           closing one and the flags follow it */
+        size_t at = (size_t)(pstrbuf(&body) - pattern);
+        size_t limit = pstrlen(&body) + 1 + pstrlen(&flags);
+        error->offset = info.offset < limit ? at + info.offset
+                                            : PSTREXPR_NOSPAN;
+        return rc;
     }
 
     if (info.groups > GROUPS_MAX) {
-        vt->destroy(expr->prog, alloc, user);
-        deallocate(alloc, expr, sizeof(*expr));
-        return PSTRTHROW(PSTRING_EINVAL, "too many capture groups");
+        vt->destroy(prog, alloc, user);
+        return pat_fail(
+            error, PSTRING_EINVAL, "too many capture groups", PSTREXPR_NOSPAN
+        );
+    }
+
+    pstrexpr_t *expr = allocate(alloc, sizeof(*expr));
+    if (!expr) {
+        vt->destroy(prog, alloc, user);
+        return PSTRING_ENOMEM;
     }
 
     expr->vt = vt;
     expr->user = user;
+    expr->prog = prog;
     expr->alloc = alloc;
     expr->groups = info.groups;
     expr->props = info.props;
@@ -398,6 +449,31 @@ int pstrexpr_compile(
 
     *out = expr;
     return PSTRING_OK;
+}
+
+int pstrexpr_compile_error(
+    pstrexpr_t **out,
+    const char *pattern,
+    allocator_t *alloc,
+    pstrexpr_error_t *error
+) {
+    pstrexpr_error_t ignored;
+    return expr_compile(out, pattern, alloc, error ? error : &ignored);
+}
+
+int pstrexpr_compile(
+    pstrexpr_t **out, const char *pattern, allocator_t *alloc
+) {
+    pstrexpr_error_t error;
+    int rc = expr_compile(out, pattern, alloc, &error);
+
+    if (rc == PSTRING_OK)
+        return rc;
+    if (!error.message[0])
+        return PSTRTHROW(rc, NULL);
+    if (error.offset == PSTREXPR_NOSPAN)
+        return PSTRTHROWF(rc, "%s", error.message);
+    return PSTRTHROWF(rc, "%s (offset %zu)", error.message, error.offset);
 }
 
 void pstrexpr_free(pstrexpr_t *expr) {
@@ -411,6 +487,30 @@ void pstrexpr_free(pstrexpr_t *expr) {
 
 size_t pstrexpr_groups(const pstrexpr_t *expr) {
     return expr ? expr->groups : 0;
+}
+
+/** Resolves a group name with the engine. Returns `PSTRING_ENOENT` without
+    throwing if there is no such group.
+*/
+static int expr_group(const pstrexpr_t *expr, const pstring_t *name) {
+    if (!expr->vt->group)
+        return PSTRING_ENOENT;
+
+    int rc = expr->vt->group(expr->prog, name, expr->user);
+    if (rc == PSTRING_ENOENT)
+        return rc;
+    if (rc < 0)
+        return PSTRTHROW(rc, "cannot resolve group name");
+    if ((size_t)rc > expr->groups)
+        return PSTRTHROW(PSTRING_EINVAL, "engine returned an invalid group");
+    return rc;
+}
+
+int pstrexpr_group(const pstrexpr_t *expr, const char *name) {
+    pstring_t wrapped;
+    if (!expr || !name || pstrwrap(&wrapped, (char *)name, 0, 0))
+        return PSTRTHROW_EINVAL;
+    return expr_group(expr, &wrapped);
 }
 
 /* Scratch space for spans, which lives on the stack for typical patterns. */
@@ -441,6 +541,34 @@ static void scratch_free(scratch_t *scratch) {
             &standard_allocator,
             scratch->spans,
             scratch->count * sizeof(pstrexpr_span_t)
+        );
+}
+
+/* Captures handed to callbacks, which live on the stack for typical
+   patterns. */
+
+typedef struct view_t {
+    pstring_t stack[SCRATCH_ITEMS];
+    pstring_t *items;
+    size_t count;
+} view_t;
+
+static int view_init(view_t *view, size_t count) {
+    view->count = count;
+    view->items = view->stack;
+
+    if (count > SCRATCH_ITEMS) {
+        view->items = allocate(&standard_allocator, count * sizeof(pstring_t));
+        if (!view->items)
+            return PSTRTHROW_ENOMEM;
+    }
+    return PSTRING_OK;
+}
+
+static void view_free(view_t *view) {
+    if (view->items != view->stack)
+        deallocate(
+            &standard_allocator, view->items, view->count * sizeof(pstring_t)
         );
 }
 
@@ -520,6 +648,22 @@ static void slice_span(
 
     size_t length = span->end - span->start;
     pstrwrapb(out, pstrbuf(src) + span->start, length, length);
+}
+
+/** Fills `view` with the groups of a match and returns it as an array. */
+static pstrarray_t view_fill(
+    view_t *view, const pstring_t *src, const pstrexpr_span_t *spans
+) {
+    for (size_t i = 0; i < view->count; i++)
+        slice_span(&view->items[i], src, &spans[i]);
+
+    pstrarray_t array = {
+        .capacity = view->count,
+        .length = view->count,
+        .items = view->items,
+        .allocator = NULL,
+    };
+    return array;
 }
 
 /* Searching */
@@ -630,15 +774,26 @@ static int expr_each(
 int pstrexpr_match(
     const pstrexpr_t *expr, const pstring_t *src, pstrarray_t *captures
 ) {
+    return pstrexpr_match_at(expr, src, 0, captures);
+}
+
+int pstrexpr_match_at(
+    const pstrexpr_t *expr,
+    const pstring_t *src,
+    size_t start,
+    pstrarray_t *captures
+) {
     if (!expr || !src)
         return PSTRTHROW_EINVAL;
+    if (start > pstrlen(src))
+        return PSTRTHROW(PSTRING_EINVAL, "start is past the end");
 
     scratch_t scratch;
     int rc = scratch_init(&scratch, expr->groups + 1);
     if (rc)
         return rc;
 
-    rc = expr_exec(expr, src, 0, scratch.spans);
+    rc = expr_exec(expr, src, start, scratch.spans);
 
     if (captures && rc >= 0) {
         out_t out;
@@ -809,7 +964,7 @@ static int repl_expand(
                         PSTRING_EINVAL, "engine has no named groups"
                     );
 
-                rc = expr->vt->group(expr->prog, &name, expr->user);
+                rc = expr_group(expr, &name);
                 if (rc < 0)
                     return rc;
                 group = (size_t)rc;
@@ -838,10 +993,14 @@ static int repl_expand(
 
 typedef struct repl_ctx {
     const pstrexpr_t *expr;
-    const char *repl;
+    const char *repl; /* a template, or NULL if `fn` is used */
+    pstrreplp_fn *fn;
+    void *user;
+    view_t view;
     const pstring_t *src;
     pstring_t *out;
     size_t last;
+    size_t index;
 } repl_ctx_t;
 
 static int repl_each(void *data, const pstrexpr_span_t *spans) {
@@ -854,31 +1013,28 @@ static int repl_each(void *data, const pstrexpr_span_t *spans) {
         return rc;
 
     ctx->last = spans[0].end;
-    return repl_expand(ctx->expr, ctx->repl, ctx->src, spans, ctx->out);
+    if (!ctx->fn)
+        return repl_expand(ctx->expr, ctx->repl, ctx->src, spans, ctx->out);
+
+    pstrarray_t groups = view_fill(&ctx->view, ctx->src, spans);
+    return ctx->fn(ctx->out, &groups, ctx->index++, ctx->user);
 }
 
-int pstrexpr_repl(
-    const pstrexpr_t *expr, const char *repl, pstring_t *str, size_t max
-) {
-    if (!expr || !repl || !str)
-        return PSTRTHROW_EINVAL;
-    if (!pstrowned(str))
-        return PSTRTHROW(PSTRING_EINVAL, "cannot modify a slice");
-
-    int rc = repl_expand(expr, repl, str, NULL, NULL);
-    if (rc)
-        return rc;
-
+/** Replaces the matches in `str`, which is only modified on success. */
+static int repl_run(repl_ctx_t *ctx, pstring_t *str, size_t max) {
     pstring_t out;
     if (pstralloc(&out, pstrlen(str), pstrallocator(str)))
-        return PSTRING_ENOMEM;
+        return PSTRTHROW_ENOMEM;
 
-    repl_ctx_t ctx = { expr, repl, str, &out, 0 };
-    rc = expr_each(expr, str, max, repl_each, &ctx);
+    ctx->src = str;
+    ctx->out = &out;
+    ctx->last = 0;
+
+    int rc = expr_each(ctx->expr, str, max, repl_each, ctx);
 
     if (rc > 0) {
         int err = pstrcatb(
-            &out, pstrbuf(str) + ctx.last, pstrlen(str) - ctx.last
+            &out, pstrbuf(str) + ctx->last, pstrlen(str) - ctx->last
         );
         if (err)
             rc = err;
@@ -894,30 +1050,58 @@ int pstrexpr_repl(
     return rc;
 }
 
+int pstrexpr_repl(
+    const pstrexpr_t *expr, const char *repl, pstring_t *str, size_t max
+) {
+    if (!expr || !repl || !str)
+        return PSTRTHROW_EINVAL;
+    if (!pstrowned(str))
+        return PSTRTHROW(PSTRING_EINVAL, "cannot modify a slice");
+
+    int rc = repl_expand(expr, repl, str, NULL, NULL);
+    if (rc)
+        return rc;
+
+    repl_ctx_t ctx = { .expr = expr, .repl = repl };
+    return repl_run(&ctx, str, max);
+}
+
+int pstrexpr_repl_with(
+    const pstrexpr_t *expr,
+    pstrreplp_fn *fn,
+    void *user,
+    pstring_t *str,
+    size_t max
+) {
+    if (!expr || !fn || !str)
+        return PSTRTHROW_EINVAL;
+    if (!pstrowned(str))
+        return PSTRTHROW(PSTRING_EINVAL, "cannot modify a slice");
+
+    repl_ctx_t ctx = { .expr = expr, .fn = fn, .user = user };
+    int rc = view_init(&ctx.view, expr->groups + 1);
+    if (rc)
+        return rc;
+
+    rc = repl_run(&ctx, str, max);
+    view_free(&ctx.view);
+    return rc;
+}
+
 /* Iterating */
 
 typedef struct iter_ctx {
     const pstring_t *src;
     pstriterp_fn *fn;
     void *user;
-    pstring_t *items;
-    size_t count;
+    view_t view;
     size_t index;
 } iter_ctx_t;
 
 static int iter_each(void *data, const pstrexpr_span_t *spans) {
     iter_ctx_t *ctx = data;
-
-    for (size_t i = 0; i < ctx->count; i++)
-        slice_span(&ctx->items[i], ctx->src, &spans[i]);
-
-    pstrarray_t view = {
-        .capacity = ctx->count,
-        .length = ctx->count,
-        .items = ctx->items,
-        .allocator = NULL,
-    };
-    return ctx->fn(&view, ctx->index++, ctx->user);
+    pstrarray_t groups = view_fill(&ctx->view, ctx->src, spans);
+    return ctx->fn(&groups, ctx->index++, ctx->user);
 }
 
 int pstrexpr_iter(
@@ -926,23 +1110,13 @@ int pstrexpr_iter(
     if (!expr || !src || !iter)
         return PSTRTHROW_EINVAL;
 
-    pstring_t stack[SCRATCH_ITEMS];
-    iter_ctx_t ctx = { src, iter, user, stack, expr->groups + 1, 0 };
+    iter_ctx_t ctx = { .src = src, .fn = iter, .user = user };
+    int rc = view_init(&ctx.view, expr->groups + 1);
+    if (rc)
+        return rc;
 
-    if (ctx.count > SCRATCH_ITEMS) {
-        ctx.items = allocate(
-            &standard_allocator, ctx.count * sizeof(pstring_t)
-        );
-        if (!ctx.items)
-            return PSTRTHROW_ENOMEM;
-    }
-
-    int rc = expr_each(expr, src, 0, iter_each, &ctx);
-
-    if (ctx.items != stack)
-        deallocate(
-            &standard_allocator, ctx.items, ctx.count * sizeof(pstring_t)
-        );
+    rc = expr_each(expr, src, 0, iter_each, &ctx);
+    view_free(&ctx.view);
     return rc;
 }
 
@@ -985,7 +1159,9 @@ static int engine_resolve(
     if (!pat_prefix(&name, prefix))
         return PSTRTHROW(PSTRING_EINVAL, "invalid engine prefix");
 
-    return engine_lookup(&name, vt, user);
+    if (engine_lookup(&name, vt, user))
+        return PSTRTHROW(PSTRING_ENOENT, "unknown pattern engine");
+    return PSTRING_OK;
 }
 
 static int pat_escape(
@@ -1219,6 +1395,23 @@ int pstrreplp(
         return rc;
 
     rc = pstrexpr_repl(expr, repl, str, max);
+    pstrexpr_free(expr);
+    return rc;
+}
+
+int pstrreplp_with(
+    const char *pattern,
+    pstrreplp_fn *fn,
+    void *user,
+    pstring_t *str,
+    size_t max
+) {
+    pstrexpr_t *expr;
+    int rc = cache_acquire(pattern, &expr);
+    if (rc)
+        return rc;
+
+    rc = pstrexpr_repl_with(expr, fn, user, str, max);
     pstrexpr_free(expr);
     return rc;
 }

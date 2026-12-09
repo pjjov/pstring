@@ -6,6 +6,7 @@
 */
 
 #include <cpolyfill/assert.h>
+#include <cpolyfill/exception.h>
 #include <cpolyfill/test.h>
 
 #include <pstring/pattern.h>
@@ -78,8 +79,13 @@ static int lit_compile(
 
     unsigned props = 0;
     for (size_t i = 0; i < pstrlen(flags); i++) {
-        if (pstrget(flags, i) != 'u')
+        if (pstrget(flags, i) == 'w') /* fails without a description */
             return PSTRING_EINVAL;
+        if (pstrget(flags, i) != 'u') {
+            strcpy(info->message, "bad flag");
+            info->offset = pstrlen(pattern) + 1 + i;
+            return PSTRING_EINVAL;
+        }
         props |= PSTREXPR_UTF8;
     }
 
@@ -147,6 +153,20 @@ static int lit_exec(
     return PSTRING_TRUE;
 }
 
+/* "litq" calls the whole match "all", and reports "bad" as a group it
+   doesn't have. */
+static int litq_group(void *prog, const pstring_t *name, void *user) {
+    (void)prog;
+    (void)user;
+    if (pstrequals(name, "all", 0))
+        return 0;
+    if (pstrequals(name, "bad", 0))
+        return 5;
+    if (pstrequals(name, "fail", 0))
+        return PSTRING_EINVAL;
+    return PSTRING_ENOENT;
+}
+
 static int litq_quote(pstring_t *out, const pstring_t *text, void *user) {
     (void)user;
     int rc = pstrcats(out, "<", 1);
@@ -181,7 +201,7 @@ static const struct pstrexpr_vt lit_vt = {
 };
 
 static const struct pstrexpr_vt litq_vt = {
-    "litq", 0, 0, lit_compile, lit_destroy, lit_exec, NULL, litq_quote,
+    "litq", 0, 0, lit_compile, lit_destroy, lit_exec, litq_group, litq_quote,
 };
 
 static const struct pstrexpr_vt any_vt = {
@@ -364,6 +384,94 @@ int test_pattern_compile(int seed, int rep) {
     return 0;
 }
 
+int test_pattern_compile_error(int seed, int rep) {
+    init();
+
+    counting_t counting = { { counting_fn }, 0 };
+    pstrexpr_error_t error;
+    pstrexpr_t *expr = (pstrexpr_t *)1;
+
+    /* errors of the engine are moved to the whole pattern */
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "lit/abc/uq", &counting.base, &error)
+        == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_NULL(expr);
+    PF_ASSERT_ALWAYS(strcmp(error.message, "bad flag") == 0);
+    PF_ASSERT_ALWAYS(error.offset == 9);
+    PF_ASSERT_ALWAYS(counting.live == 0);
+
+    /* an engine that gives no description */
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "lit/a/w", NULL, &error) == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(strcmp(error.message, "invalid pattern") == 0);
+    PF_ASSERT_ALWAYS(error.offset == PSTREXPR_NOSPAN);
+
+    /* errors of the syntax */
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "lit(a(b)", NULL, &error)
+        == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(strcmp(error.message, "missing closing delimiter") == 0);
+    PF_ASSERT_ALWAYS(error.offset == 3);
+
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "nope/a/", NULL, &error) == PSTRING_ENOENT
+    );
+    PF_ASSERT_ALWAYS(strcmp(error.message, "unknown pattern engine") == 0);
+    PF_ASSERT_ALWAYS(error.offset == 0);
+
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "lit abc ", NULL, &error)
+        == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(error.offset == 3);
+
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, NULL, NULL, &error) == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(error.offset == PSTREXPR_NOSPAN);
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(NULL, "lit/a/", NULL, &error) == PSTRING_EINVAL
+    );
+
+    /* the error is optional, and success clears it */
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "lit/a/q", NULL, NULL) == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrexpr_compile_error(&expr, "lit/a/", NULL, &error), 0
+    );
+    PF_ASSERT_ALWAYS(error.message[0] == '\0');
+    PF_ASSERT_ALWAYS(error.offset == PSTREXPR_NOSPAN);
+    pstrexpr_free(expr);
+
+    /* nothing is thrown, even inside a try block */
+    /* clang-format off */
+    volatile int thrown = 0;
+    volatile int rc = 0;
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        rc = pstrexpr_compile_error(&expr, "lit/a/q", NULL, &error);
+    } PF_CATCH(e) {
+        (void)e;
+        thrown = 1;
+    } PF_TRY_END;
+    PF_ASSERT_ALWAYS(!thrown && rc == PSTRING_EINVAL);
+
+    /* pstrexpr_compile throws the description */
+    thrown = 0;
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        rc = pstrexpr_compile(&expr, "lit/abc/uq", NULL);
+    } PF_CATCH(e) {
+        thrown = e->code == PSTRING_EINVAL && e->msg
+            && strstr(e->msg, "bad flag (offset 9)") != NULL;
+    } PF_TRY_END;
+    /* clang-format on */
+    PF_ASSERT_ALWAYS(thrown);
+    return 0;
+}
+
 int test_pattern_captures(int seed, int rep) {
     init();
 
@@ -501,6 +609,161 @@ int test_pattern_repl(int seed, int rep) {
     pstring_t slice = PSTRWRAP("banana");
     PF_ASSERT_ALWAYS(pstrreplp("lit/a/", "x", &slice, 0) == PSTRING_EINVAL);
     PF_ASSERT_ALWAYS(pstrequals(&slice, "banana", 0));
+    return 0;
+}
+
+int test_pattern_match_at(int seed, int rep) {
+    init();
+
+    pstrexpr_t *expr;
+    PF_ASSERT_ALWAYS_EQ(pstrexpr_compile(&expr, "lit/ab/", NULL), 0);
+
+    pstring_t src = PSTRWRAP("ab-ab");
+    pstrarray_t caps = { 0 };
+    PF_ASSERT_ALWAYS(pstrexpr_match_at(expr, &src, 0, &caps) == PSTRING_TRUE);
+    PF_ASSERT_ALWAYS(pstrbuf(&caps.items[0]) == pstrbuf(&src));
+    PF_ASSERT_ALWAYS(pstrexpr_match_at(expr, &src, 1, &caps) == PSTRING_TRUE);
+    PF_ASSERT_ALWAYS(pstrbuf(&caps.items[0]) == pstrbuf(&src) + 3);
+    PF_ASSERT_ALWAYS(pstrexpr_match_at(expr, &src, 4, &caps) == PSTRING_FALSE);
+    PF_ASSERT_ALWAYS(caps.length == 0);
+    PF_ASSERT_ALWAYS(pstrexpr_match_at(expr, &src, 5, NULL) == PSTRING_FALSE);
+    PF_ASSERT_ALWAYS(pstrexpr_match_at(expr, &src, 6, NULL) == PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(pstrexpr_match_at(NULL, &src, 0, NULL) == PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(pstrexpr_match_at(expr, NULL, 0, NULL) == PSTRING_EINVAL);
+    pstrarray_free(&caps);
+    pstrexpr_free(expr);
+
+    /* an empty pattern matches at the end */
+    PF_ASSERT_ALWAYS_EQ(pstrexpr_compile(&expr, "lit//", NULL), 0);
+    PF_ASSERT_ALWAYS(pstrexpr_match_at(expr, &src, 5, &caps) == PSTRING_TRUE);
+    PF_ASSERT_ALWAYS(caps.length == 1 && pstrlen(&caps.items[0]) == 0);
+    pstrarray_free(&caps);
+    pstrexpr_free(expr);
+    return 0;
+}
+
+int test_pattern_group(int seed, int rep) {
+    init();
+
+    pstrexpr_t *expr;
+    PF_ASSERT_ALWAYS_EQ(pstrexpr_compile(&expr, "litq/a/", NULL), 0);
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "all") == 0);
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "nope") == PSTRING_ENOENT);
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "") == PSTRING_ENOENT);
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "bad") == PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "fail") == PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, NULL) == PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(pstrexpr_group(NULL, "all") == PSTRING_EINVAL);
+
+    /* replacement templates use the same lookup */
+    pstring_t str;
+    own(&str, "banana");
+    PF_ASSERT_ALWAYS(pstrexpr_repl(expr, "<${all}>", &str, 0) == 3);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "b<a>n<a>n<a>", 0));
+    PF_ASSERT_ALWAYS(pstrexpr_repl(expr, "${bad}", &str, 0) == PSTRING_EINVAL);
+    pstrfree(&str);
+    pstrexpr_free(expr);
+
+    /* engines without named groups */
+    PF_ASSERT_ALWAYS_EQ(pstrexpr_compile(&expr, "lit/a/", NULL), 0);
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "all") == PSTRING_ENOENT);
+    pstrexpr_free(expr);
+    return 0;
+}
+
+static int repl_tag(
+    pstring_t *out, const pstrarray_t *groups, size_t index, void *user
+) {
+    size_t *calls = user;
+    (*calls)++;
+
+    if (groups->length != 1 || !pstrexpr_isset(&groups->items[0]))
+        return PSTRING_EINVAL;
+
+    int rc = pstrcatc(out, '[');
+    if (!rc)
+        rc = pstrcatc(out, (char)('0' + index));
+    if (!rc)
+        rc = pstrcat(out, &groups->items[0]);
+    if (!rc)
+        rc = pstrcatc(out, ']');
+    return rc;
+}
+
+static int repl_stop(
+    pstring_t *out, const pstrarray_t *groups, size_t index, void *user
+) {
+    (void)groups;
+    (void)user;
+    int rc = pstrcatc(out, 'X');
+    return rc ? rc : index == 1;
+}
+
+static int repl_fail(
+    pstring_t *out, const pstrarray_t *groups, size_t index, void *user
+) {
+    (void)groups;
+    (void)user;
+    pstrcatc(out, 'X');
+    return index == 1 ? PSTRING_EDOM : 0;
+}
+
+int test_pattern_repl_with(int seed, int rep) {
+    init();
+    pstring_t str;
+    size_t calls = 0;
+
+    own(&str, "banana");
+    PF_ASSERT_ALWAYS(pstrreplp_with("lit/a/", repl_tag, &calls, &str, 0) == 3);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "b[0a]n[1a]n[2a]", 0));
+    PF_ASSERT_ALWAYS(calls == 3);
+    pstrfree(&str);
+
+    own(&str, "banana");
+    PF_ASSERT_ALWAYS(pstrreplp_with("lit/a/", repl_tag, &calls, &str, 2) == 2);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "b[0a]n[1a]na", 0));
+    pstrfree(&str);
+
+    /* empty matches, and a result that leaves SSO */
+    own(&str, "abc");
+    PF_ASSERT_ALWAYS(pstrreplp_with("lit//", repl_tag, &calls, &str, 0) == 4);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "[0]a[1]b[2]c[3]", 0));
+    pstrfree(&str);
+
+    /* a positive result stops after the current match */
+    own(&str, "banana");
+    PF_ASSERT_ALWAYS(pstrreplp_with("lit/a/", repl_stop, NULL, &str, 0) == 2);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "bXnXna", 0));
+    pstrfree(&str);
+
+    /* an error leaves the string alone */
+    own(&str, "banana");
+    PF_ASSERT_ALWAYS(
+        pstrreplp_with("lit/a/", repl_fail, NULL, &str, 0) == PSTRING_EDOM
+    );
+    PF_ASSERT_ALWAYS(pstrequals(&str, "banana", 0));
+
+    /* no match */
+    calls = 0;
+    PF_ASSERT_ALWAYS(pstrreplp_with("lit/x/", repl_tag, &calls, &str, 0) == 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "banana", 0));
+    PF_ASSERT_ALWAYS(calls == 0);
+
+    PF_ASSERT_ALWAYS(
+        pstrreplp_with("lit/a/", NULL, NULL, &str, 0) == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(
+        pstrreplp_with("lit/a/", repl_tag, &calls, NULL, 0) == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(
+        pstrreplp_with("nope/a/", repl_tag, &calls, &str, 0) == PSTRING_ENOENT
+    );
+    pstrfree(&str);
+
+    pstring_t slice = PSTRWRAP("banana");
+    PF_ASSERT_ALWAYS(
+        pstrreplp_with("lit/a/", repl_tag, &calls, &slice, 0) == PSTRING_EINVAL
+    );
     return 0;
 }
 
@@ -800,6 +1063,32 @@ int test_pattern_posix(int seed, int rep) {
     PF_ASSERT_ALWAYS(pstrmatch("posix/(/", PSTR("a"), NULL) == PSTRING_EINVAL);
     PF_ASSERT_ALWAYS(pstrmatch("posix/a/z", PSTR("a"), NULL) == PSTRING_EINVAL);
 
+    pstrexpr_t *expr = NULL;
+    pstrexpr_error_t error;
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "posix/(/", NULL, &error)
+        == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(error.message[0] != '\0');
+    PF_ASSERT_ALWAYS(error.offset == PSTREXPR_NOSPAN);
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "posix/a/iz", NULL, &error)
+        == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(strcmp(error.message, "unknown flag 'z'") == 0);
+    PF_ASSERT_ALWAYS(error.offset == 9);
+
+    /* a later start still sees the text before it */
+    PF_ASSERT_ALWAYS_EQ(pstrexpr_compile(&expr, "posix/^a/", NULL), 0);
+    PF_ASSERT_ALWAYS(
+        pstrexpr_match_at(expr, PSTR("aaa"), 0, NULL) == PSTRING_TRUE
+    );
+    PF_ASSERT_ALWAYS(
+        pstrexpr_match_at(expr, PSTR("aaa"), 1, NULL) == PSTRING_FALSE
+    );
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "x") == PSTRING_ENOENT);
+    pstrexpr_free(expr);
+
     /* the generic prefix goes to the first regex flavour registered */
     PF_ASSERT_ALWAYS(pstrexpr_alias("re", "posix") == PSTRING_OK);
     PF_ASSERT_ALWAYS(pstrmatch("/a+/", PSTR("caat"), NULL) == PSTRING_TRUE);
@@ -942,6 +1231,54 @@ int test_pattern_pcre2(int seed, int rep) {
     PF_ASSERT_ALWAYS(pstrmatch("pcre/a/z", PSTR("a"), NULL) == PSTRING_EINVAL);
     PF_ASSERT_ALWAYS(pstrmatch("pcre/a/u", PSTR("\xFF"), NULL) < 0);
 
+    /* compile errors */
+    pstrexpr_t *expr = NULL;
+    pstrexpr_error_t error;
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "pcre/ab(c/", NULL, &error)
+        == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(strstr(error.message, "parenthesis") != NULL);
+    PF_ASSERT_ALWAYS(error.offset == 9);
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "pcre/a{2,1}/", NULL, &error)
+        == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(error.offset >= 5 && error.offset <= 11);
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "pcre/a/iz", NULL, &error)
+        == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(strcmp(error.message, "unknown flag 'z'") == 0);
+    PF_ASSERT_ALWAYS(error.offset == 8);
+
+    /* named groups */
+    PF_ASSERT_ALWAYS_EQ(
+        pstrexpr_compile(&expr, "pcre/(?<y>\\d{4})-(?<m>\\d\\d)/", NULL), 0
+    );
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "y") == 1);
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "m") == 2);
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "d") == PSTRING_ENOENT);
+    pstrexpr_free(expr);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrexpr_compile(&expr, "pcre/(?<a>x)|(?<a>y)/J", NULL), 0
+    );
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "a") == PSTRING_EINVAL);
+    pstrexpr_free(expr);
+
+    /* a later start still sees the text before it */
+    PF_ASSERT_ALWAYS_EQ(pstrexpr_compile(&expr, "pcre/(?<=a)b/", NULL), 0);
+    PF_ASSERT_ALWAYS(
+        pstrexpr_match_at(expr, PSTR("ab"), 1, &caps) == PSTRING_TRUE
+    );
+    PF_ASSERT_ALWAYS(part_is(&caps, 0, "b"));
+    PF_ASSERT_ALWAYS(
+        pstrexpr_match_at(expr, PSTR("ab"), 2, &caps) == PSTRING_FALSE
+    );
+    pstrexpr_free(expr);
+    pstrarray_free(&caps);
+
     /* empty matches */
     own(&str, "abxd");
     PF_ASSERT_ALWAYS(pstrreplp("pcre/x*/", "-", &str, 0) == 5);
@@ -1014,6 +1351,25 @@ int test_pattern_onig(int seed, int rep) {
     PF_ASSERT_ALWAYS(pstrmatch("onig/(/", PSTR("a"), NULL) == PSTRING_EINVAL);
     PF_ASSERT_ALWAYS(pstrmatch("onig/a/z", PSTR("a"), NULL) == PSTRING_EINVAL);
 
+    pstrexpr_t *expr = NULL;
+    pstrexpr_error_t error;
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "onig/(/", NULL, &error) == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(error.message[0] != '\0');
+    PF_ASSERT_ALWAYS(error.offset == PSTREXPR_NOSPAN);
+    PF_ASSERT_ALWAYS(
+        pstrexpr_compile_error(&expr, "onig/a/z", NULL, &error) == PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(error.offset == 7);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrexpr_compile(&expr, "onig/(?<k>\\w+)=(?<v>\\d+)/", NULL), 0
+    );
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "v") == 2);
+    PF_ASSERT_ALWAYS(pstrexpr_group(expr, "x") == PSTRING_ENOENT);
+    pstrexpr_free(expr);
+
     own(&str, "\xC3\xA9!");
     PF_ASSERT_ALWAYS(pstrreplp("onig//", "-", &str, 0) == 3);
     PF_ASSERT_ALWAYS(pstrequals(&str, "-\xC3\xA9-!-", 0));
@@ -1031,9 +1387,13 @@ const pf_test_t suite_pattern[] = {
     { test_pattern_register, "/pstring/pattern/register" },
     { test_pattern_alias, "/pstring/pattern/alias" },
     { test_pattern_compile, "/pstring/pattern/compile" },
+    { test_pattern_compile_error, "/pstring/pattern/compile_error" },
     { test_pattern_captures, "/pstring/pattern/captures" },
     { test_pattern_split, "/pstring/pattern/split" },
     { test_pattern_repl, "/pstring/pattern/repl" },
+    { test_pattern_repl_with, "/pstring/pattern/repl_with" },
+    { test_pattern_match_at, "/pstring/pattern/match_at" },
+    { test_pattern_group, "/pstring/pattern/group" },
     { test_pattern_iter, "/pstring/pattern/iter" },
     { test_pattern_utf8_steps, "/pstring/pattern/utf8_steps" },
     { test_pattern_escape, "/pstring/pattern/escape" },

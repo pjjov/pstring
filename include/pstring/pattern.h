@@ -146,13 +146,33 @@ typedef struct pstrexpr_span {
     size_t end;
 } pstrexpr_span_t;
 
+    /** Size of the message buffers of `struct pstrexpr_info` and
+    `pstrexpr_error_t`, terminating null included. */
+    #define PSTREXPR_MESSAGE_SIZE 128
+
 /** Information about a pattern, reported by `pstrexpr_vt.compile`. */
 struct pstrexpr_info {
     /** Number of capture groups, not counting the whole match (group 0). */
     size_t groups;
     /** Bitmask of `enum pstrexpr_prop`. */
     unsigned props;
+    /** On failure, a null-terminated description of the error, without the
+        engine name. Starts empty. */
+    char message[PSTREXPR_MESSAGE_SIZE];
+    /** On failure, the byte offset of the error in the pattern body, or
+        `PSTREXPR_NOSPAN` (the initial value) if it's unknown. A bad flag
+        number `i` is at `pstrlen(pattern) + 1 + i`, past the delimiter. */
+    size_t offset;
 };
+
+/** Why a pattern failed to compile, reported by `pstrexpr_compile_error`. */
+typedef struct pstrexpr_error {
+    /** Null-terminated description, empty if there is none. */
+    char message[PSTREXPR_MESSAGE_SIZE];
+    /** Byte offset of the error in the whole pattern string (prefix and
+        delimiters included), or `PSTREXPR_NOSPAN` if it's unknown. */
+    size_t offset;
+} pstrexpr_error_t;
 
 /** Callback for `pstriterp` and `pstrexpr_iter`. `groups` holds the captures
     of the match number `index` (see CAPTURES). The array and its items are
@@ -162,6 +182,20 @@ struct pstrexpr_info {
     a negative `pstring_error` to abort with that error.
 */
 typedef int(pstriterp_fn)(const pstrarray_t *groups, size_t index, void *user);
+
+/** Callback for `pstrreplp_with` and `pstrexpr_repl_with`. It appends the
+    replacement of the match number `index` to `out`, which holds the result
+    so far and must not be changed otherwise. `groups` holds the captures
+    (see CAPTURES); they are slices of the original string, valid during the
+    call.
+
+    Returns `0` to continue, a positive value to stop after this match
+    (the rest of the string is kept), or a negative `pstring_error` to
+    abort with that error, leaving the string untouched.
+*/
+typedef int(pstrreplp_fn)(
+    pstring_t *out, const pstrarray_t *groups, size_t index, void *user
+);
 
 /** Pattern matching engine vtable.
 
@@ -186,8 +220,12 @@ struct pstrexpr_vt {
         must be stored in `info`. If possible, memory should be taken from
         `alloc`, which is never `NULL`.
 
-        Returns `PSTRING_OK`, `PSTRING_EINVAL` for a malformed pattern
-        or flags, or `PSTRING_ENOMEM`.
+        For a malformed pattern or flags, describe the error in
+        `info->message` and `info->offset` and return `PSTRING_EINVAL`
+        without throwing: the library throws it, unless the caller asked
+        for the error with `pstrexpr_compile_error`.
+
+        Returns `PSTRING_OK`, `PSTRING_EINVAL` or `PSTRING_ENOMEM`.
     */
     int (*compile)(
         void **prog,
@@ -310,6 +348,33 @@ PSTR_API int pstrreplp(
     const char *pattern, const char *repl, pstring_t *str, size_t max
 );
 
+/** Like `pstrreplp`, but `fn` appends the replacement of each match, so it
+    can be computed (see `pstrreplp_fn`). At most `max` matches are replaced
+    (`0` means all of them). The string must be owned (not a slice) and is
+    left untouched on failure.
+
+    ```c
+    static int mask(pstring_t *out, const pstrarray_t *groups, size_t index,
+                    void *user) {
+        int rc = PSTRING_OK;
+        for (size_t i = 0; !rc && i < pstrlen(&groups->items[0]); i++)
+            rc = pstrcatc(out, '*');
+        return rc;
+    }
+
+    pstrreplp_with("re/[0-9]{4,}/", mask, NULL, &str, 0);
+    ```
+
+    Returns the number of replacements or a negative error.
+*/
+PSTR_API int pstrreplp_with(
+    const char *pattern,
+    pstrreplp_fn *fn,
+    void *user,
+    pstring_t *str,
+    size_t max
+);
+
 /** Calls `iter` for every match of `pattern` in `src`, until it asks
     to stop. Returns the number of matches visited or a negative error.
 */
@@ -321,11 +386,33 @@ PSTR_API int pstriterp(
 
 /** Compiles `pattern` and stores it in `out`, which must be released with
     `pstrexpr_free`. If `alloc` is `NULL`, the standard allocator is used.
+    The exception thrown for a malformed pattern carries the engine's
+    message and the offset of the error.
 
     Errors: EINVAL, ENOENT, ENOMEM, and any error reported by the engine.
 */
 PSTR_API int pstrexpr_compile(
     pstrexpr_t **out, const char *pattern, allocator_t *alloc
+);
+
+/** Like `pstrexpr_compile`, but it never throws: on failure the error is
+    described in `error` (optional) instead, which is meant for reporting
+    mistakes in patterns that come from users or configuration files.
+
+    ```c
+    pstrexpr_error_t error;
+    if (pstrexpr_compile_error(&expr, "pcre/a(b/", NULL, &error))
+        fprintf(stderr, "%s at offset %zu\n", error.message, error.offset);
+    ```
+
+    Errors: EINVAL (malformed pattern), ENOENT (unknown engine), ENOMEM, and
+    any error reported by the engine.
+*/
+PSTR_API int pstrexpr_compile_error(
+    pstrexpr_t **out,
+    const char *pattern,
+    allocator_t *alloc,
+    pstrexpr_error_t *error
 );
 
 /** Releases a pattern created by `pstrexpr_compile`. */
@@ -334,11 +421,43 @@ PSTR_API void pstrexpr_free(pstrexpr_t *expr);
 /** Returns the number of capture groups, not counting the whole match. */
 PSTR_API size_t pstrexpr_groups(const pstrexpr_t *expr);
 
-/** Variants of `pstrmatch`, `pstrsplitp`, `pstrreplp` and `pstriterp` which
-    take a precompiled pattern.
+/** Returns the index of the capture group called `name`, or `PSTRING_ENOENT`
+    if there is none or the engine has no named groups. The index can be used
+    with the captures of a match:
+
+    ```c
+    int year = pstrexpr_group(expr, "year");
+    if (year >= 0 && pstrexpr_match(expr, src, &caps) == PSTRING_TRUE)
+        print(&caps.items[year]);
+    ```
+
+    Errors: EINVAL (also for a name shared by several groups, if the engine
+    can't tell which one is meant), ENOENT.
+*/
+PSTR_API int pstrexpr_group(const pstrexpr_t *expr, const char *name);
+
+/** Variants of `pstrmatch`, `pstrsplitp`, `pstrreplp`, `pstrreplp_with` and
+    `pstriterp` which take a precompiled pattern.
 */
 PSTR_API int pstrexpr_match(
     const pstrexpr_t *expr, const pstring_t *src, pstrarray_t *captures
+);
+
+/** Like `pstrexpr_match`, but the search begins at byte `start` of `src`.
+    The text before it is still visible to anchors and look-behinds, so
+    `^` doesn't match at `start` unless it's also the beginning of `src` (or
+    of a line, in multiline mode). For patterns that operate on UTF-8, `start`
+    should be at the beginning of a character.
+
+    Returns `PSTRING_TRUE`, `PSTRING_FALSE` or a negative error:
+    EINVAL (also for `start` past the end of `src`), ENOMEM, ERANGE, and any
+    error reported by the engine.
+*/
+PSTR_API int pstrexpr_match_at(
+    const pstrexpr_t *expr,
+    const pstring_t *src,
+    size_t start,
+    pstrarray_t *captures
 );
 PSTR_API int pstrexpr_split(
     const pstrexpr_t *expr,
@@ -348,6 +467,13 @@ PSTR_API int pstrexpr_split(
 );
 PSTR_API int pstrexpr_repl(
     const pstrexpr_t *expr, const char *repl, pstring_t *str, size_t max
+);
+PSTR_API int pstrexpr_repl_with(
+    const pstrexpr_t *expr,
+    pstrreplp_fn *fn,
+    void *user,
+    pstring_t *str,
+    size_t max
 );
 PSTR_API int pstrexpr_iter(
     const pstrexpr_t *expr, const pstring_t *src, pstriterp_fn *iter, void *user

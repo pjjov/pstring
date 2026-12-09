@@ -261,7 +261,14 @@ pstrarray_free(&caps);
 - Bracket delimiters nest: `"re{a{2}}"`.
 - `pstrsplitp`, `pstrreplp` and `pstriterp` operate on all matches.
 - To reuse a pattern, compile it once with `pstrexpr_compile` and free it
-  with `pstrexpr_free`.
+  with `pstrexpr_free`. `pstrexpr_compile_error` never throws and reports
+  the message and offset of a bad pattern in a `pstrexpr_error_t`.
+- `pstrexpr_match_at` searches from a byte offset; anchors and look-behinds
+  still see the text before it.
+- `pstrreplp_with` and `pstrexpr_repl_with` call a function that appends
+  each replacement to the output, instead of expanding a `$1` template.
+- `pstrexpr_group(expr, "name")` returns the index of a named group, or
+  `PSTRING_ENOENT`.
 - A group that did not participate is distinct from an empty match: test
   it with `pstrexpr_isset`.
 
