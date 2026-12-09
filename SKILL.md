@@ -194,7 +194,10 @@ pstrfree(&s);
 - **Files:** `pstrreadall(&s, path)` appends a file's content;
   `pstrwriteall(&s, path)` writes one, and `pstrwriteatomic` replaces it only
   if everything was written. `pstrgetline(&line, &stream)` reads lines until
-  `ENOENT`.
+  `ENOENT`, one byte at a time. For many lines use `pstrreader_t`
+  (`pstrreader_init`, `pstrreader_getline`, `pstrreader_free`): it reads
+  ahead in blocks and returns each line as a slice of its buffer, valid
+  until the next call.
 
 ### Streams (`<pstring/io.h>`, `<cpolyfill/io.h>`)
 

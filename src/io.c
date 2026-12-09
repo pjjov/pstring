@@ -97,6 +97,140 @@ int pstrgetline(pstring_t *out, pf_stream_t *stream) {
     return any ? PSTRING_OK : PSTRING_ENOENT;
 }
 
+/* Buffered line reader */
+
+#define READER_BLOCK 4096
+
+int pstrreader_init(
+    pstrreader_t *reader, pf_stream_t *stream, size_t max, allocator_t *alloc
+) {
+    if (!reader || !stream)
+        return PSTRTHROW_EINVAL;
+
+    memset(reader, 0, sizeof(*reader));
+    reader->stream = stream;
+    reader->allocator = alloc ? alloc : &standard_allocator;
+    reader->max = max;
+    return PSTRING_OK;
+}
+
+/** Makes room for at least one more byte at the end of the buffer. */
+static int reader_room(pstrreader_t *reader) {
+    if (reader->end < reader->capacity)
+        return PSTRING_OK;
+
+    /* move the pending data to the front before growing */
+    if (reader->start > 0) {
+        size_t pending = reader->end - reader->start;
+        memmove(reader->buffer, reader->buffer + reader->start, pending);
+        reader->start = 0;
+        reader->end = pending;
+        return PSTRING_OK;
+    }
+
+    size_t capacity = reader->capacity ? reader->capacity * 2 : READER_BLOCK;
+    if (capacity < reader->capacity)
+        return PSTRING_ENOMEM;
+
+    char *buffer = reallocate(
+        reader->allocator, reader->buffer, reader->capacity, capacity
+    );
+    if (!buffer)
+        return PSTRING_ENOMEM;
+
+    reader->buffer = buffer;
+    reader->capacity = capacity;
+    return PSTRING_OK;
+}
+
+/** Hands out `length` bytes from `start` as a line, consuming `used`. */
+static int reader_emit(
+    pstrreader_t *reader, pstring_t *line, size_t length, size_t used
+) {
+    char *text = reader->buffer + reader->start;
+    if (length > 0 && text[length - 1] == '\r' && used > length)
+        length--;
+
+    if (reader->max && length > reader->max)
+        return PSTRTHROW(PSTRING_ERANGE, "line is too long");
+
+    *line = (pstring_t) { 0 };
+    if (length > 0)
+        pstrwrapb(line, text, length, length);
+
+    reader->start += used;
+    reader->scanned = 0;
+    return PSTRING_OK;
+}
+
+int pstrreader_getline(pstrreader_t *reader, pstring_t *line) {
+    if (!reader || !line || !reader->stream)
+        return PSTRTHROW_EINVAL;
+
+    for (;;) {
+        size_t pending = reader->end - reader->start;
+        char *text = reader->buffer + reader->start;
+
+        if (pending > reader->scanned) {
+            char *found = memchr(
+                text + reader->scanned, '\n', pending - reader->scanned
+            );
+            if (found) {
+                size_t length = (size_t)(found - text);
+                return reader_emit(reader, line, length, length + 1);
+            }
+            reader->scanned = pending;
+        }
+
+        if (reader->eof) {
+            if (pending == 0) {
+                *line = (pstring_t) { 0 };
+                return PSTRING_ENOENT;
+            }
+            return reader_emit(reader, line, pending, pending);
+        }
+
+        /* the line may still end with "\r\n" */
+        if (reader->max && pending > 1 && pending - 1 > reader->max)
+            return PSTRTHROW(PSTRING_ERANGE, "line is too long");
+
+        if (reader_room(reader))
+            return PSTRTHROW_ENOMEM;
+
+        pf_ssize_t count = pf_stream_read(
+            reader->stream,
+            reader->buffer + reader->end,
+            reader->capacity - reader->end
+        );
+
+        if (count < 0)
+            return PSTRTHROW((int)count, NULL);
+        if (count == 0)
+            reader->eof = 1;
+        reader->end += (size_t)count;
+    }
+}
+
+int pstrreader_buffered(const pstrreader_t *reader, pstring_t *out) {
+    if (!reader || !out)
+        return PSTRTHROW_EINVAL;
+
+    size_t pending = reader->end - reader->start;
+    *out = (pstring_t) { 0 };
+    if (pending > 0)
+        pstrwrapb(out, reader->buffer + reader->start, pending, pending);
+    return PSTRING_OK;
+}
+
+void pstrreader_free(pstrreader_t *reader) {
+    if (!reader)
+        return;
+    if (reader->buffer)
+        deallocate(reader->allocator, reader->buffer, reader->capacity);
+    reader->buffer = NULL;
+    reader->capacity = reader->start = reader->end = reader->scanned = 0;
+}
+
 int pf_stream_putp(pf_stream_t *stream, const pstring_t *str) {
     if (!stream || !str)
         return PSTRTHROW_EINVAL;

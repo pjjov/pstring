@@ -8,6 +8,8 @@
 
 #include "fuzz.h"
 
+#include <cpolyfill/io.h>
+
 #include <string.h>
 
 static void fuzz_search(const pstring_t *src) {
@@ -114,6 +116,32 @@ static void fuzz_natural(const pstring_t *src) {
     CHECK(pstrnatcmp(&a, &a) == 0);
 }
 
+/* The buffered reader returns the same lines as pstrgetline. */
+static void fuzz_lines(pstring_t *src) {
+    pf_stream_t one, many;
+    pstrreader_t reader;
+    pstring_t expected = { 0 }, line;
+
+    CHECK(0 == pf_stream_pstring(&one, src));
+    CHECK(0 == pf_stream_pstring(&many, src));
+    CHECK(0 == pf_stream_seek(&one, 0, PSTR_SEEK_SET));
+    CHECK(0 == pf_stream_seek(&many, 0, PSTR_SEEK_SET));
+    CHECK(0 == pstrreader_init(&reader, &many, 0, NULL));
+
+    int rc;
+    while ((rc = pstrgetline(&expected, &one)) == PSTRING_OK) {
+        CHECK(0 == pstrreader_getline(&reader, &line));
+        CHECK(pstrequal(&line, &expected));
+    }
+    CHECK(rc == PSTRING_ENOENT);
+    CHECK(PSTRING_ENOENT == pstrreader_getline(&reader, &line));
+
+    pstrreader_free(&reader);
+    pf_stream_close(&one);
+    pf_stream_close(&many);
+    pstrfree(&expected);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (size == 0)
         return 0;
@@ -124,5 +152,6 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     fuzz_unicode(&src, data[0] % 32);
     fuzz_transform(&src, data[0] % 8);
     fuzz_natural(&src);
+    fuzz_lines(&src);
     return 0;
 }

@@ -10,6 +10,7 @@
 #include <cpolyfill/test.h>
 
 #include <stdint.h>
+#include <string.h>
 #include <time.h>
 
 #include <pstring/io.h>
@@ -197,6 +198,138 @@ int test_io_getline(int seed, int rep) {
     return 0;
 }
 
+/* A stream that returns at most `chunk` bytes per read, to put line endings
+   on the edges of reads. */
+typedef struct chunked_t {
+    const char *text;
+    size_t length;
+    size_t pos;
+    size_t chunk;
+    int fail;
+} chunked_t;
+
+static pf_ssize_t chunked_read(void *ctx, void *buf, size_t n) {
+    chunked_t *c = ctx;
+    if (c->pos == c->length && c->fail)
+        return PSTRING_EIO;
+
+    size_t count = c->length - c->pos;
+    if (count > n)
+        count = n;
+    if (count > c->chunk)
+        count = c->chunk;
+    memcpy(buf, c->text + c->pos, count);
+    c->pos += count;
+    return (pf_ssize_t)count;
+}
+
+static const struct pf_stream_vt chunked_vt = {
+    chunked_read, NULL, NULL, NULL, NULL
+};
+
+static void chunked_open(
+    pf_stream_t *stream, chunked_t *c, const char *text, size_t chunk
+) {
+    *c = (chunked_t) { text, strlen(text), 0, chunk, 0 };
+    pf_stream_init(stream, &chunked_vt, c);
+}
+
+int test_io_reader(int seed, int rep) {
+    static const char text[] = "one\r\ntwo\n\nthree\rx\nlast";
+    static const char *lines[] = { "one", "two", "", "three\rx", "last" };
+
+    pstrreader_t reader;
+    pstring_t line;
+    pf_stream_t stream;
+    chunked_t c;
+
+    for (size_t chunk = 1; chunk <= sizeof(text); chunk++) {
+        chunked_open(&stream, &c, text, chunk);
+        PF_ASSERT_ALWAYS_EQ(pstrreader_init(&reader, &stream, 0, NULL), 0);
+
+        for (size_t i = 0; i < 5; i++) {
+            PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), 0);
+            PF_ASSERT_ALWAYS(pstrequals(&line, lines[i], 0));
+            PF_ASSERT_ALWAYS(!pstrowned(&line) || pstrlen(&line) == 0);
+        }
+        PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), PSTRING_ENOENT);
+        PF_ASSERT_ALWAYS(pstrlen(&line) == 0);
+        PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), PSTRING_ENOENT);
+        pstrreader_free(&reader);
+    }
+
+    /* empty streams, and a line feed at the end */
+    chunked_open(&stream, &c, "", 4);
+    pstrreader_init(&reader, &stream, 0, NULL);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), PSTRING_ENOENT);
+    pstrreader_free(&reader);
+
+    chunked_open(&stream, &c, "a\n", 4);
+    pstrreader_init(&reader, &stream, 0, NULL);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&line, "a", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), PSTRING_ENOENT);
+    pstrreader_free(&reader);
+
+    /* lines longer than the buffer */
+    pstring_t big = { 0 };
+    for (int i = 0; i < 3000; i++)
+        pstrcats(&big, "abc", 3);
+    pstrcats(&big, "\nshort\n", 0);
+    pstrterm(&big, NULL);
+    chunked_open(&stream, &c, pstrbuf(&big), 1000);
+    pstrreader_init(&reader, &stream, 0, NULL);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&line) == 9000);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&line, "short", 0));
+    pstrreader_free(&reader);
+
+    /* the limit counts the line without its ending */
+    chunked_open(&stream, &c, "abcd\r\nabcde\n", 2);
+    pstrreader_init(&reader, &stream, 4, NULL);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&line, "abcd", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), PSTRING_ERANGE);
+    pstrreader_free(&reader);
+
+    chunked_open(&stream, &c, pstrbuf(&big), 1000);
+    pstrreader_init(&reader, &stream, 100, NULL);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), PSTRING_ERANGE);
+    PF_ASSERT_ALWAYS(c.pos < 9000);
+    pstrreader_free(&reader);
+    pstrfree(&big);
+
+    /* data after the lines that were read */
+    chunked_open(&stream, &c, "header\n\nbody", 64);
+    pstrreader_init(&reader, &stream, 0, NULL);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&line) == 0);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_buffered(&reader, &line), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&line, "body", 0));
+    pstrreader_free(&reader);
+
+    /* stream errors are passed on */
+    chunked_open(&stream, &c, "a\nb", 64);
+    c.fail = 1;
+    pstrreader_init(&reader, &stream, 0, NULL);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(&reader, &line), PSTRING_EIO);
+    pstrreader_free(&reader);
+    pstrreader_free(NULL);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrreader_init(NULL, &stream, 0, NULL), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrreader_init(&reader, NULL, 0, NULL), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(pstrreader_getline(NULL, &line), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrreader_buffered(NULL, &line), PSTRING_EINVAL);
+    return 0;
+}
+
 const pf_test_t suite_io[] = {
     { test_io_read, "/pstring/io/read" },
     { test_io_write, "/pstring/io/write" },
@@ -204,5 +337,6 @@ const pf_test_t suite_io[] = {
     { test_io_files, "/pstring/io/files" },
     { test_io_atomic, "/pstring/io/atomic" },
     { test_io_getline, "/pstring/io/getline" },
+    { test_io_reader, "/pstring/io/reader" },
     { 0 },
 };

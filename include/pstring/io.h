@@ -101,12 +101,78 @@ PSTR_API int pf_stream_putp(pf_stream_t *stream, const pstring_t *str);
 
     Bytes are read one at a time, so nothing after the line is consumed. Streams
     from `pf_stream_from_fd` make a system call for each of them; prefer
-    `pf_stream_fopen` and `pf_stream_from_file`, which are buffered.
+    `pstrreader_t`, or `pf_stream_fopen` and `pf_stream_from_file`, which
+    are buffered.
 
     After an error, `out` contains the part of the line that was read.
     Errors: EINVAL, ENOMEM, ENOENT, stream error codes.
 */
 PSTR_API int pstrgetline(pstring_t *out, pf_stream_t *stream);
+
+/** Buffered line reader. It reads from its stream in blocks and hands out
+    lines as slices of its buffer, so it's much faster than `pstrgetline`
+    on unbuffered streams, but it reads ahead: the stream's position is past
+    the lines that were returned.
+
+    The fields are private; initialize it with `pstrreader_init`.
+*/
+typedef struct pstrreader {
+    pf_stream_t *stream;
+    allocator_t *allocator;
+    char *buffer;
+    size_t capacity;
+    size_t start;   /* first byte that wasn't handed out */
+    size_t end;     /* end of the data in the buffer */
+    size_t scanned; /* bytes after `start` without a line feed */
+    size_t max;
+    int eof;
+} pstrreader_t;
+
+/** Prepares `reader` to read lines from `stream`, which has to outlive it.
+    A line longer than `max` bytes, without its line ending, is an error
+    (`0` means no limit, but then a stream without line feeds is read into
+    memory whole). The buffer is taken from `alloc`, or the standard
+    allocator if it's `NULL`, when the first line is read.
+
+    Errors: EINVAL.
+*/
+PSTR_API int pstrreader_init(
+    pstrreader_t *reader, pf_stream_t *stream, size_t max, allocator_t *alloc
+);
+
+/** Reads the next line, like `pstrgetline`: the line ending (`\n` or `\r\n`)
+    is not included, the last line doesn't need one, and `PSTRING_ENOENT` is
+    returned after the last line.
+
+    `line` is replaced with a slice of the reader's buffer, without being
+    freed. It stays valid until the next call or `pstrreader_free`.
+
+    ```c
+    pstrreader_t reader;
+    pstring_t line;
+    pstrreader_init(&reader, &stream, 1 << 20, NULL);
+    while ((rc = pstrreader_getline(&reader, &line)) == PSTRING_OK)
+        pstrprintf("%P\n", &line);
+    pstrreader_free(&reader);
+    ```
+
+    After an error the reader can only be freed.
+    Errors: EINVAL, ENOMEM, ENOENT, ERANGE (line longer than `max`), stream
+    error codes.
+*/
+PSTR_API int pstrreader_getline(pstrreader_t *reader, pstring_t *line);
+
+/** Changes `out` to a slice of the data that was read from the stream but
+    not returned as a line yet, for example to read a body that follows
+    the header lines. The slice is valid until the next call of
+    `pstrreader_getline` or `pstrreader_free`.
+
+    Errors: EINVAL.
+*/
+PSTR_API int pstrreader_buffered(const pstrreader_t *reader, pstring_t *out);
+
+/** Releases the reader's buffer. The stream is not closed. */
+PSTR_API void pstrreader_free(pstrreader_t *reader);
 
 #ifdef __cplusplus
 }
