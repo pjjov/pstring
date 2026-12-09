@@ -359,11 +359,6 @@ PSTR_API char *pstrterms(const pstring_t *str, char *buffer, size_t size);
 /** Checks if `str` is null-terminated. */
 PSTR_INLINE int pstristerm(const pstring_t *str) { return pstrowned(str); }
 
-/** Returns the character buffer of `str`. If `str` is using SSO,
-    the contents of `str` will be copied to a brand new buffer.
-*/
-PSTR_API char *pstrunwrap(const pstring_t *str, allocator_t *allocator);
-
 /** Initializes `out` as a slice, using the `buffer` for storage.
     If `length` is `0`, `strlen` is used to calculate it's length.
     If `length` is `0` and capacity is not, `strnlen` is used instead.

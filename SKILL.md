@@ -57,8 +57,8 @@ Rules that prevent most bugs:
   `pstring_t s = { 0 };`.
 - **`pstrbuf` is not always NUL-terminated.** Slices usually are not. To get
   a C string, use `pstrterms(str, buf, size)`, which returns `buf` or the
-  string's own buffer. Use its return value, not `buf`. `pstrterm` and
-  `pstrunwrap` allocate instead.
+  string's own buffer. Use its return value, not `buf`. `pstrterm`
+  allocates instead.
 - **Pointers from `pstrbuf`/`pstrend` are invalidated** by anything that
   can grow the string. Because of SSO, they are also invalidated by moving
   or copying the `pstring_t` struct. Slices and captures of an SSO string

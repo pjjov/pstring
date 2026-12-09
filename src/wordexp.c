@@ -1055,12 +1055,8 @@ static int default_expand_pid(pstring_t *out) {
     always removes trailing newlines (but nothing else) from the
     captured output. */
 static int default_expand_command(pstring_t *out, const pstring_t *cmd) {
-    /* `cmd` is a slice into the word currently being expanded, not an
-       owned string -- `pstrunwrap` hands back ownership of an existing
-       heap buffer (or duplicates an SSO one), neither of which applies
-       to a plain slice, so the pointer it returned here was not one
-       `free()` could safely take. Make an explicit owned copy (which is
-       always NUL-terminated) and free it the pstring way instead. */
+    /* `cmd` is a slice into the word being expanded, which isn't
+       null-terminated, so the shell gets an owned copy. */
     pstring_t owned = { 0 };
     if (pstrdup(&owned, cmd, NULL))
         return PSTRING_ENOMEM;
