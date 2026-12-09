@@ -294,6 +294,59 @@ int pstrarray_adds(pstrarray_t *array, const char *str, size_t length) {
     return pstrarray_add(array, &tmp);
 }
 
+int pstrarray_insert(pstrarray_t *array, size_t index, const pstring_t *str) {
+    if (!array || !str || index > array->length)
+        return PSTRTHROW_EINVAL;
+
+    /* `str` could be in the array */
+    pstring_t item = *str;
+    int res = pstrarray_reserve(array, 1);
+    if (res)
+        return res;
+
+    memmove(
+        &array->items[index + 1],
+        &array->items[index],
+        (array->length - index) * sizeof(pstring_t)
+    );
+    array->items[index] = item;
+    array->length++;
+    return PSTRING_OK;
+}
+
+int pstrarray_remove(pstrarray_t *array, size_t index, size_t count) {
+    if (!array || index > array->length || count > array->length - index)
+        return PSTRTHROW_EINVAL;
+
+    for (size_t i = index; i < index + count; i++)
+        pstrfree(&array->items[i]);
+
+    size_t after = array->length - index - count;
+    if (after > 0)
+        memmove(
+            &array->items[index],
+            &array->items[index + count],
+            after * sizeof(pstring_t)
+        );
+
+    array->length -= count;
+    return PSTRING_OK;
+}
+
+int pstrarray_pop(pstrarray_t *array, pstring_t *out) {
+    if (!array)
+        return PSTRTHROW_EINVAL;
+    if (array->length == 0)
+        return PSTRING_ENOENT;
+
+    pstring_t *last = &array->items[--array->length];
+    if (out)
+        *out = *last;
+    else
+        pstrfree(last);
+    return PSTRING_OK;
+}
+
 int pstrarray_split(
     pstrarray_t *array, const pstring_t *src, const pstring_t *sep
 ) {
@@ -366,6 +419,34 @@ int pstrarray_sort(pstrarray_t *array, pstrcmp_fn *cmp) {
     merge_sort(array->items, array->length, tmp, cmp ? cmp : pstrcmp);
     deallocate(&standard_allocator, tmp, size);
     return PSTRING_OK;
+}
+
+int pstrarray_bsearch(
+    const pstrarray_t *array,
+    const pstring_t *str,
+    pstrcmp_fn *cmp,
+    size_t *index
+) {
+    if (!array || !str)
+        return PSTRTHROW_EINVAL;
+    if (!cmp)
+        cmp = pstrcmp;
+
+    /* the first position whose string isn't less than `str` */
+    size_t low = 0, high = array->length;
+    while (low < high) {
+        size_t mid = low + (high - low) / 2;
+        if (cmp(&array->items[mid], str) < 0)
+            low = mid + 1;
+        else
+            high = mid;
+    }
+
+    if (index)
+        *index = low;
+    return low < array->length && cmp(&array->items[low], str) == 0
+        ? PSTRING_TRUE
+        : PSTRING_FALSE;
 }
 
 int pstrdump(const pstring_t *str, char *buffer, size_t size) {

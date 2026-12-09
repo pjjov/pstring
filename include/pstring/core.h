@@ -307,6 +307,43 @@ PSTR_API int pstrarray_push(pstrarray_t *array, const pstring_t *str);
 PSTR_API int pstrarray_add(pstrarray_t *array, const pstring_t *str);
 PSTR_API int pstrarray_adds(pstrarray_t *array, const char *str, size_t length);
 
+/** Inserts `str` at `index` in `array`, moving the strings after it up. Like
+    `pstrarray_push`, it doesn't copy the contents of `str`. `index` can be the
+    length of the array. On error, nothing changes.
+
+    ```c
+    size_t index;
+    if (pstrarray_bsearch(&names, &name, NULL, &index) == PSTRING_FALSE)
+        pstrarray_insert(&names, index, &name);
+    ```
+    Errors: EINVAL (also if `index` is past the end), ENOMEM, ERANGE.
+*/
+PSTR_API int pstrarray_insert(
+    pstrarray_t *array, size_t index, const pstring_t *str
+);
+
+/** Removes `count` strings from `array`, starting at `index`, and moves the
+    strings after them down. The removed strings are freed if they are owned.
+    On error, nothing changes.
+    Errors: EINVAL (also if the strings are past the end).
+*/
+PSTR_API int pstrarray_remove(pstrarray_t *array, size_t index, size_t count);
+
+/** Removes the last string of `array` and moves it to `out`, which becomes
+    its owner. If `out` is `NULL`, the string is freed instead. `ENOENT` is
+    returned, without throwing, if the array is empty.
+
+    ```c
+    pstring_t str;
+    while (pstrarray_pop(&stack, &str) == PSTRING_OK) {
+        ...
+        pstrfree(&str);
+    }
+    ```
+    Errors: EINVAL, ENOENT.
+*/
+PSTR_API int pstrarray_pop(pstrarray_t *array, pstring_t *out);
+
 /** Adds the parts of `src` separated by `sep` to the end of `array`. They are
     slices of `src`, which has to outlive them. Empty parts are included, like
     in `pstrsplit`. On error, nothing is added.
@@ -338,6 +375,26 @@ typedef int(pstrcmp_fn)(const pstring_t *left, const pstring_t *right);
     Errors: EINVAL, ENOMEM.
 */
 PSTR_API int pstrarray_sort(pstrarray_t *array, pstrcmp_fn *cmp);
+
+/** Looks for `str` in `array`, which has to be sorted with `cmp`, or with
+    `pstrcmp` if it's `NULL`. Returns `PSTRING_TRUE` if it's found, and
+    `PSTRING_FALSE` if not. If `index` isn't `NULL`, it's set to the position
+    of the first equal string, or to the position where `str` would be
+    inserted to keep the array sorted.
+
+    ```c
+    size_t index;
+    if (pstrarray_bsearch(&names, PSTR("bob"), NULL, &index) == PSTRING_TRUE)
+        printf("found at %zu\n", index);
+    ```
+    Errors: EINVAL.
+*/
+PSTR_API int pstrarray_bsearch(
+    const pstrarray_t *array,
+    const pstring_t *str,
+    pstrcmp_fn *cmp,
+    size_t *index
+);
 
 /** Copies the contents of `str` to `buffer` as a null-terminated string.
     Errors: EINVAL, ENOMEM.

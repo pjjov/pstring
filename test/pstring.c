@@ -743,6 +743,132 @@ int test_pstring_array(int seed, int rep) {
     return 0;
 }
 
+/* Joins `array` with commas into a buffer that the next call reuses. */
+static const char *joined_items(const pstrarray_t *array) {
+    static pstring_t joined;
+    pstrclear(&joined);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrjoinsep(&joined, array->items, array->length, PSTR(",")), 0
+    );
+    return pstrbuf(&joined);
+}
+
+int test_pstring_array_edit(int seed, int rep) {
+    pstrarray_t array = { 0 };
+    pstring_t owned = { 0 }, str;
+
+    /* insert at the end, the start and the middle */
+    PF_ASSERT_ALWAYS_EQ(pstrarray_insert(&array, 0, PSTR("c")), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_insert(&array, 1, PSTR("e")), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_insert(&array, 0, PSTR("a")), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&owned, "d", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_insert(&array, 2, &owned), 0);
+    PF_ASSERT_ALWAYS(pstrowned(&array.items[2]));
+    PF_ASSERT_ALWAYS_STR_EQ(joined_items(&array), "a,c,d,e");
+    PF_ASSERT_ALWAYS_EQ(pstrarray_insert(&array, 5, PSTR("x")), PSTRING_EINVAL);
+
+    /* an item of the array itself, while the array grows */
+    for (int i = 0; i < 20; i++)
+        PF_ASSERT_ALWAYS_EQ(pstrarray_insert(&array, 1, &array.items[0]), 0);
+    PF_ASSERT_ALWAYS(array.length == 24);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_remove(&array, 1, 20), 0);
+    PF_ASSERT_ALWAYS_STR_EQ(joined_items(&array), "a,c,d,e");
+
+    /* frees the owned string */
+    PF_ASSERT_ALWAYS_EQ(pstrarray_remove(&array, 2, 1), 0);
+    PF_ASSERT_ALWAYS_STR_EQ(joined_items(&array), "a,c,e");
+    PF_ASSERT_ALWAYS_EQ(pstrarray_remove(&array, 3, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_remove(&array, 2, 2), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_remove(&array, 4, 0), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_remove(&array, 1, SIZE_MAX), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(array.length == 3);
+
+    PF_ASSERT_ALWAYS_EQ(pstrarray_adds(&array, "f", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_pop(&array, &str), 0);
+    PF_ASSERT_ALWAYS(pstrowned(&str) && pstrequals(&str, "f", 0));
+    pstrfree(&str);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_pop(&array, NULL), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_pop(&array, &str), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "c", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrarray_pop(&array, &str), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_pop(&array, &str), PSTRING_ENOENT);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_pop(NULL, &str), PSTRING_EINVAL);
+    pstrarray_free(&array);
+
+    /* a buffer that can't grow */
+    pstring_t items[2];
+    pstrarray_t fixed = { .items = items, .capacity = 2 };
+    PF_ASSERT_ALWAYS_EQ(pstrarray_insert(&fixed, 0, PSTR("b")), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_insert(&fixed, 0, PSTR("a")), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_insert(&fixed, 0, PSTR("c")), PSTRING_ERANGE);
+    PF_ASSERT_ALWAYS_STR_EQ(joined_items(&fixed), "a,b");
+    pstrarray_free(&fixed);
+
+    PF_ASSERT_ALWAYS_EQ(pstrarray_insert(NULL, 0, PSTR("a")), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_insert(&array, 0, NULL), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrarray_remove(NULL, 0, 0), PSTRING_EINVAL);
+    return 0;
+}
+
+int test_pstring_array_bsearch(int seed, int rep) {
+    pstrarray_t array = { 0 };
+    size_t index = SIZE_MAX;
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrarray_bsearch(&array, PSTR("a"), NULL, &index), PSTRING_FALSE
+    );
+    PF_ASSERT_ALWAYS(index == 0);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrarray_split(&array, PSTR("b,d,d,d,f"), PSTR(",")), 0
+    );
+
+    static const struct {
+        const char *str;
+        int found;
+        size_t index;
+    } cases[] = {
+        { "a", PSTRING_FALSE, 0 }, { "b", PSTRING_TRUE, 0 },
+        { "c", PSTRING_FALSE, 1 }, { "d", PSTRING_TRUE, 1 },
+        { "e", PSTRING_FALSE, 4 }, { "f", PSTRING_TRUE, 4 },
+        { "g", PSTRING_FALSE, 5 },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        pstring_t str;
+        pstrwrap(&str, (char *)cases[i].str, 0, 0);
+        PF_ASSERT_ALWAYS_EQ(
+            pstrarray_bsearch(&array, &str, NULL, &index), cases[i].found
+        );
+        PF_ASSERT_ALWAYS(index == cases[i].index);
+    }
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrarray_bsearch(&array, PSTR("d"), NULL, NULL), PSTRING_TRUE
+    );
+    pstrarray_free(&array);
+
+    /* with a comparison function, inserting the names that aren't there */
+    const char *names[] = { "b1", "a1", "c1", "d1", "a2" };
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        pstring_t name;
+        pstrwrap(&name, (char *)names[i], 0, 0);
+        if (pstrarray_bsearch(&array, &name, compare_first, &index)
+            == PSTRING_FALSE)
+            PF_ASSERT_ALWAYS_EQ(pstrarray_insert(&array, index, &name), 0);
+    }
+    PF_ASSERT_ALWAYS_STR_EQ(joined_items(&array), "a1,b1,c1,d1");
+    pstrarray_free(&array);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrarray_bsearch(NULL, PSTR("a"), NULL, NULL), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrarray_bsearch(&array, NULL, NULL, NULL), PSTRING_EINVAL
+    );
+    return 0;
+}
+
 /* The version in the header has to be changed together with meson.build. */
 int test_pstring_version(int seed, int rep) {
     int major = 0, minor = 0, patch = 0;
@@ -1092,6 +1218,8 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_indent, "/pstring/indent" },
     { test_pstring_distance, "/pstring/distance" },
     { test_pstring_array, "/pstring/array" },
+    { test_pstring_array_edit, "/pstring/array_edit" },
+    { test_pstring_array_bsearch, "/pstring/array_bsearch" },
     { test_pstring_terminated, "/pstring/terminated" },
     { test_pstring_version, "/pstring/version" },
     { 0 },
