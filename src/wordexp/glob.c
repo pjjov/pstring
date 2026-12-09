@@ -25,7 +25,7 @@
 #include <cpolyfill/platform.h>
 
 #define PSTR_ARRAY_DEFAULT_ALLOCATOR NULL
-#include "array.h"
+#include "../array.h"
 
 /* Reads the character at `*chr`, which must be before `end`. Bytes that are
    not valid UTF-8 are separate characters, different from all others. */

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Предраг Јовановић
 # SPDX-License-Identifier: Apache-2.0
-"""Generates the Unicode property tables used by src/unicode_text.c.
+"""Generates the Unicode property tables used by src/unicode/unicode_text.c.
 
 Usage: tools/unicode.py UCD_DIR
 
@@ -11,7 +11,7 @@ emoji-data.txt of one Unicode version, all directly inside of it. They can be
 found in https://www.unicode.org/Public/17.0.0/ucd/ and its `auxiliary` and
 `emoji` directories.
 
-Writes src/unicode_table.h and test/unicode_data.h, which are committed, so
+Writes src/unicode/unicode_table.h and test/unicode_data.h, which are committed, so
 building pstring doesn't require Python or the Unicode data.
 """
 
@@ -215,7 +215,7 @@ def main():
         "GraphemeBreakTest",
     )
     words = load(ucd)
-    (ROOT / "src/unicode_table.h").write_text(
+    (ROOT / "src/unicode/unicode_table.h").write_text(
         table(version, words), encoding="utf-8"
     )
     (ROOT / "test/unicode_data.h").write_text(

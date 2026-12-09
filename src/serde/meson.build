@@ -6,7 +6,7 @@ subdir('format')
 
 serde_lib = library(
     'pstring-serde',
-    sources: format_src + files(
+    sources: serde_format_src + files(
         'object.c',
         'serde.c',
     ),

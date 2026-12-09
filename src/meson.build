@@ -30,19 +30,16 @@ if get_option('fuzz')
 endif
 
 subdir('encoding')
+subdir('format')
+subdir('unicode')
 
-src = encoding_src + files(
+src = encoding_src + format_src + unicode_src + files(
     'core.c',
-    'datetime.c',
-    'encoding.c',
-    'format.c',
     'global.c',
     'io.c',
-    'number.c',
     'search.c',
     'simd.c',
     'transform.c',
-    'unicode.c',
 )
 
 # Users need the same definitions, to hide the functions that aren't built and
@@ -54,20 +51,14 @@ if get_option('sso_extend') > 0
 endif
 
 if get_option('unicode_tables')
-    src += files(
-        'casing.c',
-        'unicode_text.c',
-    )
+    src += unicode_tables_src
 else
     public_args += '-DPSTRING_NO_UNICODE_TABLES'
 endif
 
 if get_option('shell')
-    src += files(
-        'eval.c',
-        'glob.c',
-        'wordexp.c',
-    )
+    subdir('wordexp')
+    src += wordexp_src
 else
     public_args += '-DPSTRING_NO_SHELL'
 endif

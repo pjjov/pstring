@@ -10,7 +10,7 @@
 #include <pstring/format.h>
 #include <pstring/io.h>
 
-#include "stream.h"
+#include "../stream.h"
 #include <cpolyfill/exception.h>
 #include <cpolyfill/io.h>
 #include <wchar.h>

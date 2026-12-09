@@ -14,13 +14,15 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 | ---- | -------- |
 | `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `casing`, `unicode`, `format`, `encoding`, `io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all, except for `object` and `serde`. |
 | `include/pstring/pattern/*.h` | Header-only regex adapters (`posix`, `pcre2`, `onig`). The library never links these engines. |
-| `src/*.c` | One file per module, plus `global.c` (exceptions), `number.c` (number parsing, declared in `format.h`) and `simd.c` (SSE2/SSSE3/AVX2/NEON paths). |
+| `src/*.c` | One file per module, plus `global.c` (exceptions) and `simd.c` (SSE2/SSSE3/AVX2/NEON paths). |
+| `src/format/` | The `format` module: `format.c`, `datetime.c` and `number.c` (number parsing, declared in `format.h`). |
+| `src/wordexp/` | The `eval`, `glob` and `wordexp` modules. `handler.c` has `pstrexpand_default_cb`, and `words.h` the word list they share. |
 | `src/serde/` | The `pstring-serde` library, with its own `meson.build`. It can use `pstring`, but not the other way around. |
-| `src/encoding/`, `src/serde/format/` | Encoders and decoders, and the JSON/XML formats (`backend.h` declares them for `serde.c` and `object.c`). |
+| `src/encoding/`, `src/serde/format/` | The `encoding` module with its encoders and decoders, and the JSON/XML formats (`backend.h` declares them for `serde.c` and `object.c`). |
 | `src/array.h`, `src/stream.h` | Private helpers, never installed (see "cpolyfill" below). |
-| `src/unicode.c`, `src/unicode_text.c` | The `unicode` module: functions without and with Unicode tables. |
-| `src/casing_table.h`, `test/casing_hash.h` | Generated from the Unicode Character Database by `tools/casing.py`. Do not edit. |
-| `src/unicode_table.h`, `test/unicode_data.h` | The same, by `tools/unicode.py`. Use one Unicode version for both. |
+| `src/unicode/` | The `unicode` module (`unicode.c` without Unicode tables, `unicode_text.c` with them) and `casing.c`. |
+| `src/unicode/casing_table.h`, `test/casing_hash.h` | Generated from the Unicode Character Database by `tools/casing.py`. Do not edit. |
+| `src/unicode/unicode_table.h`, `test/unicode_data.h` | The same, by `tools/unicode.py`. Use one Unicode version for both. |
 | `test/*.c` | One test file per module; `test/main.c` registers the suites. |
 | `fuzz/*.c` | One libFuzzer target per file, built with `-Dfuzz=true`. |
 | `bench/simd.c` | Benchmarks of the functions in `simd.c`, built with `-Dbenchmarks=true`. |
@@ -53,7 +55,7 @@ meson test -C build                       # all suites, TAP
   defines `PSTRING_NO_UNICODE_TABLES` for the library and its users. Check
   this build too when you touch either module. Other modules must not depend
   on their functions.
-- `-Dshell=false` leaves out `eval.c`, `glob.c` and `wordexp.c`, and
+- `-Dshell=false` leaves out `src/wordexp/`, and
   `-Dpattern=false` leaves out `pattern.c`. They define `PSTRING_NO_SHELL` and
   `PSTRING_NO_PATTERN`. Other modules must not depend on them either.
 - `-Dserde=false` leaves out the `pstring-serde` library. The private functions
@@ -141,7 +143,8 @@ and tell the user which pages need regenerating.
 ## Adding things
 
 - **Source file:** add it to the `files(...)` list in `src/meson.build`, or
-  to the `meson.build` of `src/encoding/`, `src/serde/` or `src/serde/format/`.
+  to the `meson.build` of its subdirectory (`src/encoding/`, `src/format/`,
+  `src/unicode/`, `src/wordexp/`, `src/serde/` or `src/serde/format/`).
 - **Public header:** add it to `headers` in the root `meson.build`,
   include it from `include/pstring/pstring.h` (unless it belongs to
   `pstring-serde`), and add its man page to

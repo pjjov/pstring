@@ -6,6 +6,7 @@ encoding_src = files(
     'base32.c',
     'base64.c',
     'cstring.c',
+    'encoding.c',
     'hex.c',
     'json.c',
     'shell.c',

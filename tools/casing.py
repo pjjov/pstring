@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Предраг Јовановић
 # SPDX-License-Identifier: Apache-2.0
-"""Generates the Unicode case mapping tables used by src/casing.c.
+"""Generates the Unicode case mapping tables used by src/unicode/casing.c.
 
 Usage: tools/casing.py UCD_DIR
 
@@ -9,7 +9,7 @@ UCD_DIR must contain UnicodeData.txt, SpecialCasing.txt, CaseFolding.txt and
 DerivedCoreProperties.txt of one Unicode version, for example from
 https://www.unicode.org/Public/17.0.0/ucd/
 
-Writes src/casing_table.h and test/casing_hash.h, which are committed, so
+Writes src/unicode/casing_table.h and test/casing_hash.h, which are committed, so
 building pstring doesn't require Python or the Unicode data.
 """
 
@@ -243,7 +243,7 @@ def main():
         ucd, "SpecialCasing", "CaseFolding", "DerivedCoreProperties"
     )
     data = load(ucd)
-    (ROOT / "src/casing_table.h").write_text(
+    (ROOT / "src/unicode/casing_table.h").write_text(
         table(version, *data), encoding="utf-8"
     )
     (ROOT / "test/casing_hash.h").write_text(
