@@ -279,9 +279,10 @@ struct pstrexpr_vt {
     `PSTREXPR_REGEX` and the prefix "re" is not taken, "re" will refer to it.
 
     The same prefix can't be registered twice, except for "re" when it's only
-    an alias. Registration is meant to happen during initialization.
+    an alias. Registration is meant to happen during initialization. There is
+    room for 16 names, aliases included.
 
-    Errors: EINVAL, EEXIST, ENOMEM.
+    Errors: EINVAL, EEXIST, ERANGE (no room for another name).
 */
 PSTR_API int pstrexpr_register(
     const char *prefix, const struct pstrexpr_vt *vtable, void *user
@@ -291,7 +292,8 @@ PSTR_API int pstrexpr_register(
     replacing a previous alias with that name. This can be used to select
     which engine the generic prefix "re" refers to.
 
-    Errors: EINVAL, ENOENT, EEXIST (`alias` is a real engine), ENOMEM.
+    Errors: EINVAL, ENOENT, EEXIST (`alias` is a real engine), ERANGE (no room
+    for another name).
 */
 PSTR_API int pstrexpr_alias(const char *alias, const char *prefix);
 

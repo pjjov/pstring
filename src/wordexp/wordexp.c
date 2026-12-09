@@ -35,8 +35,6 @@
 #include <allocator_std.h>
 #include <cpolyfill/ctype.h>
 
-#include "words.h"
-
 #define MAX_ENV_NAME_LEN 256
 
 /** A private sentinel byte, never meaningful in normal shell-word text,
@@ -66,7 +64,7 @@ typedef struct expand_state_t {
 
 typedef struct split_state_t {
     pstring_t *src;
-    words_t *words;
+    pstrarray_t *words;
     pstring_t ifs;
 
     char ws[64];
@@ -76,8 +74,8 @@ typedef struct split_state_t {
 } split_state_t;
 
 typedef struct path_state_t {
-    words_t *words;
-    words_t *result;
+    pstrarray_t *words;
+    pstrarray_t *result;
 
     pstrexpand_t *handler;
 } path_state_t;
@@ -572,7 +570,7 @@ static int fs_skip_ws(split_state_t *state) {
         if (pstrlen(src) == 0) {
             pstring_t empty;
             pstrslice(&empty, src, 0, 0);
-            return PSTR_ARRAY_PUSH(state->words, &empty, 1);
+            return pstrarray_push(state->words, &empty);
         }
     } else {
         pstrlstrip(src, state->ws);
@@ -645,7 +643,7 @@ static int strip_marks(
 static int field_split(split_state_t *state) {
     if (init_ifs_tables(state)) /* empty IFS -- the whole (expanded)
                                    string is a single field */
-        return words_push_dup(state->words, state->src);
+        return pstrarray_add(state->words, state->src);
 
     pstrlstrip(state->src, state->ws);
 
@@ -664,7 +662,7 @@ static int field_split(split_state_t *state) {
         pstrrstrip(&field, state->ws);
 
         /* the marks are still needed by `expand_pathname` */
-        rc = words_push_dup(state->words, &field);
+        rc = pstrarray_add(state->words, &field);
         if (!rc)
             rc = fs_skip_ws(state);
     }
@@ -675,32 +673,24 @@ static int field_split(split_state_t *state) {
 static int expand_pathname(path_state_t *state) {
     int rc = PSTRING_OK;
 
-    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(state->words); i++) {
+    for (size_t i = 0; !rc && i < state->words->length; i++) {
         pstring_t word = { 0 }, pattern = { 0 };
         int hasGlob;
 
-        rc = strip_marks(
-            &word, &pattern, PSTR_ARRAY_SLOT(state->words, i), &hasGlob
-        );
+        rc = strip_marks(&word, &pattern, &state->words->items[i], &hasGlob);
 
         if (!rc && hasGlob)
             rc = call_handler(
                 state->handler, PSTREXPAND_GLOB, &pattern, state->result
             );
         else if (!rc)
-            rc = words_push_dup(state->result, &word);
+            rc = pstrarray_add(state->result, &word);
 
         pstrfree(&word);
         pstrfree(&pattern);
     }
 
     return rc;
-}
-
-static void words_free(words_t *words) {
-    for (size_t i = 0; i < PSTR_ARRAY_LEN(words); i++)
-        pstrfree(PSTR_ARRAY_SLOT(words, i));
-    PSTR_ARRAY_FREE(words);
 }
 
 /** A run of `src` that is either entirely outside quotes (`quoted ==
@@ -714,155 +704,94 @@ typedef struct {
     int quoted;
 } word_span_t;
 
-typedef PSTR_ARRAY(word_span_t) word_spans_t;
+/** Reads the span of `src` that starts at `*pos` and moves `*pos` past it.
+    Returns 0 at the end of `src`. The spans are what `brace_expand_word`
+    needs: this only tracks *which* regions are quoted, not decode their
+    contents (that's `expand_string`'s job, which still runs on each brace
+    alternative afterwards) -- so it only has to agree with
+    `check_invalid_chars` about where quotes start and end, including the
+    same backslash-escaping rules. */
+static int next_quote_span(
+    const char **pos, const char *end, word_span_t *span
+) {
+    const char *p = *pos;
+    if (p >= end)
+        return 0;
 
-/** Splits `src` into alternating quoted/unquoted spans for
-    `brace_expand_word`. This only needs to track *which* regions are
-    quoted, not decode their contents (that's `expand_string`'s job,
-    which still runs on each brace alternative afterwards) -- so it
-    only has to agree with `check_invalid_chars` about where quotes
-    start and end, including the same backslash-escaping rules. */
-static int split_quote_spans(const pstring_t *src, word_spans_t *spans) {
-    const char *end = pstrend(src);
-    const char *segStart = pstrbuf(src);
-    const char *p = segStart;
+    span->start = p;
+    span->quoted = *p == '\'' || *p == '"';
 
-    while (p < end) {
-        char c = *p;
-
-        if (c == '\\' && p + 1 < end) {
-            p += 2;
-            continue;
-        }
-
-        if (c == '\'' || c == '"') {
-            if (p > segStart) {
-                word_span_t unquoted = { segStart, p, 0 };
-                if (PSTR_ARRAY_PUSH(spans, &unquoted, 1))
-                    return PSTRING_ENOMEM;
-            }
-
-            const char *qstart = p++;
-
-            if (c == '\'') {
-                while (p < end && *p != '\'')
-                    p++;
-            } else {
-                while (p < end) {
-                    if (*p == '\\' && p + 1 < end) {
-                        p += 2;
-                        continue;
-                    }
-                    if (*p == '"')
-                        break;
-                    p++;
-                }
-            }
-
-            if (p < end)
-                p++; /* consume the closing quote */
-
-            word_span_t quoted = { qstart, p, 1 };
-            if (PSTR_ARRAY_PUSH(spans, &quoted, 1))
-                return PSTRING_ENOMEM;
-
-            segStart = p;
-            continue;
-        }
-
-        p++;
+    if (!span->quoted) {
+        while (p < end && *p != '\'' && *p != '"')
+            p += *p == '\\' && p + 1 < end ? 2 : 1;
+    } else if (*p++ == '\'') {
+        while (p < end && *p != '\'')
+            p++;
+    } else {
+        while (p < end && *p != '"')
+            p += *p == '\\' && p + 1 < end ? 2 : 1;
     }
 
-    if (p > segStart) {
-        word_span_t unquoted = { segStart, p, 0 };
-        if (PSTR_ARRAY_PUSH(spans, &unquoted, 1))
-            return PSTRING_ENOMEM;
-    }
+    if (span->quoted && p < end)
+        p++; /* consume the closing quote */
 
-    return PSTRING_OK;
+    span->end = *pos = p;
+    return 1;
 }
 
 /** Brace-expands `src` into one or more raw (still-quoted,
     still-otherwise-unexpanded) alternatives in `out`, which
     `expand_with` then runs through the normal
     expand_string/field_split/expand_pathname pipeline once per
-    alternative. Quoted spans (see `split_quote_spans`) are kept as a
+    alternative. Quoted spans (see `next_quote_span`) are kept as a
     single, unexpanded alternative each -- `'{a,b}'` is not a brace
     expression -- while every unquoted span is expanded with the
     public `pstrbrace`; the whole word's alternatives are the cross
     product of every span's alternatives, in order. */
 static int brace_expand_word(
-    words_t *out, const pstring_t *src, allocator_t *arena
+    pstrarray_t *out, const pstring_t *src, allocator_t *arena
 ) {
-    word_spans_t spans;
-    PSTR_ARRAY_WITH_ALLOCATOR(&spans, arena);
+    pstrarray_t acc = { .allocator = arena };
+    int rc = pstrarray_add(&acc, PSTR(""));
 
-    int rc = split_quote_spans(src, &spans);
-    if (rc) {
-        PSTR_ARRAY_FREE(&spans);
-        return rc;
-    }
+    const char *pos = pstrbuf(src);
+    word_span_t sp;
 
-    words_t acc;
-    PSTR_ARRAY_WITH_ALLOCATOR(&acc, arena);
-
-    pstring_t empty;
-    pstrwrap(&empty, "", 0, 0);
-    if ((rc = words_push_dup(&acc, &empty))) {
-        PSTR_ARRAY_FREE(&spans);
-        words_free(&acc);
-        return rc;
-    }
-
-    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&spans); i++) {
-        word_span_t *sp = PSTR_ARRAY_SLOT(&spans, i);
+    while (!rc && next_quote_span(&pos, pstrend(src), &sp)) {
         pstring_t spanText;
-        pstrrange(&spanText, src, sp->start, sp->end);
+        pstrrange(&spanText, src, sp.start, sp.end);
 
-        words_t spanAlts;
-        PSTR_ARRAY_WITH_ALLOCATOR(&spanAlts, arena);
-
-        if (sp->quoted) {
-            rc = words_push_dup(&spanAlts, &spanText);
-        } else {
-            pstrarray_t braced = { 0 };
-            rc = pstrbrace(&braced, &spanText, NULL);
-            for (size_t k = 0; !rc && k < braced.length; k++)
-                rc = words_push_dup(&spanAlts, &braced.items[k]);
-            pstrarray_free(&braced);
-        }
+        pstrarray_t spanAlts = { .allocator = arena };
+        rc = sp.quoted ? pstrarray_add(&spanAlts, &spanText)
+                       : pstrbrace(&spanAlts, &spanText, arena);
 
         if (rc) {
-            words_free(&spanAlts);
+            pstrarray_free(&spanAlts);
             break;
         }
 
-        words_t next;
-        PSTR_ARRAY_WITH_ALLOCATOR(&next, arena);
+        pstrarray_t next = { .allocator = arena };
 
-        for (size_t a = 0; !rc && a < PSTR_ARRAY_LEN(&acc); a++) {
-            for (size_t b = 0; !rc && b < PSTR_ARRAY_LEN(&spanAlts); b++) {
+        for (size_t a = 0; !rc && a < acc.length; a++) {
+            for (size_t b = 0; !rc && b < spanAlts.length; b++) {
                 pstring_t combined;
-                rc = pstrdup(&combined, PSTR_ARRAY_SLOT(&acc, a), NULL);
+                rc = pstrdup(&combined, &acc.items[a], NULL);
                 if (!rc)
-                    rc = pstrcat(&combined, PSTR_ARRAY_SLOT(&spanAlts, b));
+                    rc = pstrcat(&combined, &spanAlts.items[b]);
                 if (!rc)
-                    rc = PSTR_ARRAY_PUSH(&next, &combined, 1) ? PSTRING_ENOMEM
-                                                              : PSTRING_OK;
+                    rc = pstrarray_push(&next, &combined);
                 if (rc)
                     pstrfree(&combined);
             }
         }
 
-        words_free(&acc);
-        words_free(&spanAlts);
+        pstrarray_free(&acc);
+        pstrarray_free(&spanAlts);
         acc = next;
     }
 
-    PSTR_ARRAY_FREE(&spans); /* word_span_t elements aren't owned */
-
     if (rc) {
-        words_free(&acc);
+        pstrarray_free(&acc);
         return rc;
     }
 
@@ -879,7 +808,7 @@ static int brace_expand_word(
 static int expand_one_word(
     pstrexpand_t *handler,
     allocator_t *arena,
-    words_t *result,
+    pstrarray_t *result,
     pstring_t *rawWord
 ) {
     pstring_t expanded = { 0 };
@@ -902,8 +831,7 @@ static int expand_one_word(
     pstring_t expandedSlice;
     pstrslice(&expandedSlice, &expanded, 0, pstrlen(&expanded));
 
-    words_t splitWords;
-    PSTR_ARRAY_WITH_ALLOCATOR(&splitWords, arena);
+    pstrarray_t splitWords = { .allocator = arena };
 
     split_state_t splitState = { 0 };
     splitState.handler = handler;
@@ -920,7 +848,7 @@ static int expand_one_word(
         rc = expand_pathname(&pathState);
     }
 
-    words_free(&splitWords);
+    pstrarray_free(&splitWords);
     pstrfree(&splitState.ifs);
     return rc;
 }
@@ -932,18 +860,18 @@ static int expand_one_word(
 static int expand_with(
     pstrexpand_t *handler,
     allocator_t *arena,
-    words_t *result,
+    pstrarray_t *result,
     const pstring_t *src
 ) {
-    words_t alts;
+    pstrarray_t alts;
     int rc = brace_expand_word(&alts, src, arena);
     if (rc)
         return rc;
 
-    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&alts); i++)
-        rc = expand_one_word(handler, arena, result, PSTR_ARRAY_SLOT(&alts, i));
+    for (size_t i = 0; !rc && i < alts.length; i++)
+        rc = expand_one_word(handler, arena, result, &alts.items[i]);
 
-    words_free(&alts);
+    pstrarray_free(&alts);
     return rc;
 }
 
@@ -967,42 +895,43 @@ int pstrexpand_with(
     _arena.alignment = 32;
     allocator_t *arena = &_arena.alloc;
 
-    words_t words;
-    PSTR_ARRAY_WITH_ALLOCATOR(&words, &standard_allocator);
+    pstrarray_t words = { .allocator = &standard_allocator };
 
     int rc = expand_with(&handler, arena, &words, src);
 
     arena_allocator_free(&_arena);
 
-    size_t count = PSTR_ARRAY_LEN(&words);
-
-    if (!rc && (flags & PSTREXPAND_APPEND)) {
-        rc = pstrarray_reserve(dst, count);
-        if (!rc) {
-            if (count > 0)
-                memcpy(
-                    &dst->items[dst->length],
-                    PSTR_ARRAY_GET(&words, 0),
-                    count * sizeof(pstring_t)
-                );
-            dst->length += count;
-            PSTR_ARRAY_FREE(&words);
-            return PSTRING_OK;
-        }
-    }
+    if (!rc && (flags & PSTREXPAND_APPEND))
+        rc = pstrarray_reserve(dst, words.length);
 
     if (rc) {
-        words_free(&words);
+        pstrarray_free(&words);
         return rc;
+    }
+
+    if (flags & PSTREXPAND_APPEND) {
+        /* the strings move to `dst`, so only the storage is freed */
+        if (words.length > 0)
+            memcpy(
+                &dst->items[dst->length],
+                words.items,
+                words.length * sizeof(pstring_t)
+            );
+        dst->length += words.length;
+
+        if (words.items)
+            deallocate(
+                &standard_allocator,
+                words.items,
+                words.capacity * sizeof(pstring_t)
+            );
+        return PSTRING_OK;
     }
 
     if (flags & PSTREXPAND_REUSE)
         pstrarray_free(dst);
 
-    dst->items = PSTR_ARRAY_GET(&words, 0);
-    dst->length = count;
-    dst->capacity = PSTR_ARRAY_CAP(&words);
-    dst->allocator = &standard_allocator;
+    *dst = words;
     return PSTRING_OK;
 }
 

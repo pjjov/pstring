@@ -19,7 +19,7 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 | `src/wordexp/` | The `eval`, `glob` and `wordexp` modules. `handler.c` has `pstrexpand_default_cb`, and `words.h` the word list they share. |
 | `src/serde/` | The `pstring-serde` library, with its own `meson.build`. It can use `pstring`, but not the other way around. |
 | `src/encoding/`, `src/serde/format/` | The `encoding` module with its encoders and decoders, and the JSON/XML formats (`backend.h` declares them for `serde.c` and `object.c`). |
-| `src/array.h`, `src/stream.h` | Private helpers, never installed (see "cpolyfill" below). |
+| `src/stream.h` | Private stream helpers, never installed (see "cpolyfill" below). |
 | `src/unicode/` | The `unicode` module (`unicode.c` without Unicode tables, `unicode_text.c` with them) and `casing.c`. |
 | `src/unicode/casing_table.h`, `test/casing_hash.h` | Generated from the Unicode Character Database by `tools/casing.py`. Do not edit. |
 | `src/unicode/unicode_table.h`, `test/unicode_data.h` | The same, by `tools/unicode.py`. Use one Unicode version for both. |
@@ -106,7 +106,7 @@ A change is done when the default build compiles without new warnings and
   - Module prefixes are `pstrenc_`/`pstrdec_`, `pstrobj_`, `pserde_`,
     `pstrexpr_` and `pstrglob_`.
   - Internal symbols use a double underscore (`pstr__setlen`,
-    `PSTR__ARRAY_*`). File-local helpers are `static`.
+    `pstr__read_int64`). File-local helpers are `static`.
 - **Declarations** in public headers use `PSTR_API`, or `PSTR_INLINE` for
   inline helpers, and sit inside the `extern "C"` block. Only `PSTR_API`
   functions are exported, so leave it out for internal ones.
@@ -164,9 +164,9 @@ pstring depends on cpolyfill 2.x, a compiled library (not header-only):
 - Include `<cpolyfill/<name>.h>` and call the `pf_`-prefixed names. Never
   rely on standard names such as `opendir`, `popen`, `mtx_lock` or
   `atomic_*`: cpolyfill provides those only on opt-in.
-- The 1.x `PF_ARRAY` was removed. Use the private copy in `src/array.h`
-  (`PSTR_ARRAY(T)`, `PSTR_ARRAY_PUSH`, ...). Define
-  `PSTR_ARRAY_DEFAULT_ALLOCATOR` before including it.
+- The 1.x `PF_ARRAY` was removed. Use `pstrarray_t` for lists of strings
+  (set its `allocator` to use an arena), and a fixed-size array or a
+  scan of the input for anything else.
 - **Streams:**
   - `pf_stream_printf` returns the number of bytes written. Use
     `pstr__stream_printf` from `src/stream.h` where 0 or an error is

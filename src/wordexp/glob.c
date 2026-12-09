@@ -24,9 +24,6 @@
 #include <cpolyfill/fs.h>
 #include <cpolyfill/platform.h>
 
-#define PSTR_ARRAY_DEFAULT_ALLOCATOR NULL
-#include "../array.h"
-
 /* Reads the character at `*chr`, which must be before `end`. Bytes that are
    not valid UTF-8 are separate characters, different from all others. */
 static uint32_t next_char(const char **chr, const char *end) {
@@ -226,14 +223,6 @@ int pstrglob_match(const char *pattern, const pstring_t *name, int flags) {
 
 #define MAX_PATH_LENGTH 4096
 
-typedef PSTR_ARRAY(pstring_t) pstrglob_words_t;
-
-static void free_words(pstrglob_words_t *words) {
-    for (size_t i = 0; i < PSTR_ARRAY_LEN(words); i++)
-        pstrfree(PSTR_ARRAY_SLOT(words, i));
-    PSTR_ARRAY_FREE(words);
-}
-
 static int is_separator(char c) {
 #if PF_OS_WINDOWS
     return c == '/' || c == '\\';
@@ -285,7 +274,7 @@ static int add_path(
     const char *name,
     int flags,
     allocator_t *alloc,
-    pstrglob_words_t *out
+    pstrarray_t *out
 ) {
     char full[MAX_PATH_LENGTH];
     int n = snprintf(
@@ -303,12 +292,11 @@ static int add_path(
     pstring_t item;
     if (pstrnew(&item, full, 0, alloc))
         return PSTRTHROW(PSTRING_ENOMEM, NULL);
-    if (PSTR_ARRAY_PUSH(out, &item, 1)) {
-        pstrfree(&item);
-        return PSTRTHROW(PSTRING_ENOMEM, NULL);
-    }
 
-    return PSTRING_OK;
+    int rc = pstrarray_push(out, &item);
+    if (rc)
+        pstrfree(&item);
+    return rc;
 }
 
 static int glob_cmp(const void *a, const void *b);
@@ -322,7 +310,7 @@ static int glob_list_dir(
     const char *pattern,
     int flags,
     allocator_t *alloc,
-    pstrglob_words_t *out
+    pstrarray_t *out
 ) {
     struct pf_dirent *entry;
     pf_dir_t *dp;
@@ -344,13 +332,8 @@ static int glob_list_dir(
 
     pf_closedir(dp);
 
-    if (!rc && !(flags & PSTRGLOB_NOSORT) && PSTR_ARRAY_LEN(out) > 1)
-        qsort(
-            PSTR_ARRAY_GET(out, 0),
-            PSTR_ARRAY_LEN(out),
-            sizeof(pstring_t),
-            glob_cmp
-        );
+    if (!rc && !(flags & PSTRGLOB_NOSORT) && out->length > 1)
+        qsort(out->items, out->length, sizeof(pstring_t), glob_cmp);
 
     return rc;
 }
@@ -359,37 +342,43 @@ static int glob_cmp(const void *a, const void *b) {
     return pstrcmp((const pstring_t *)a, (const pstring_t *)b);
 }
 
+/** Moves the strings of `src` to the end of `dst` and frees `src`, which
+    can't be used afterwards. On error, the strings are freed too. */
+static int move_words(pstrarray_t *dst, pstrarray_t *src) {
+    int rc = pstrarray_reserve(dst, src->length);
+    if (rc) {
+        pstrarray_free(src);
+        return rc;
+    }
+
+    if (src->length > 0)
+        memcpy(
+            &dst->items[dst->length],
+            src->items,
+            src->length * sizeof(pstring_t)
+        );
+    dst->length += src->length;
+
+    if (src->items)
+        deallocate(
+            src->allocator, src->items, src->capacity * sizeof(pstring_t)
+        );
+    return PSTRING_OK;
+}
+
 /** Hands the (owned) contents of `words` over to `dst`, following the
     same rule `pstrglob` and `pstrbrace` both document: if `dst` is a
     fresh, zeroed array, it just takes ownership of `words`'s backing
     storage directly; otherwise (the caller is accumulating results
     across several calls) the items are moved to the end of it and
     `words`'s own backing storage is freed. Always consumes `words`. */
-static int merge_words_into(
-    pstrarray_t *dst, pstrglob_words_t *words, allocator_t *alloc
-) {
-    size_t added = PSTR_ARRAY_LEN(words);
-    pstring_t *slots = PSTR_ARRAY_GET(words, 0);
-
+static int merge_words_into(pstrarray_t *dst, pstrarray_t *words) {
     if (dst->items == NULL && dst->length == 0 && dst->capacity == 0) {
-        dst->items = slots;
-        dst->length = added;
-        dst->capacity = PSTR_ARRAY_CAP(words);
-        dst->allocator = alloc;
+        *dst = *words;
         return PSTRING_OK;
     }
 
-    int rc = pstrarray_reserve(dst, added);
-    if (rc) {
-        free_words(words);
-        return rc;
-    }
-
-    memcpy(&dst->items[dst->length], slots, added * sizeof(pstring_t));
-    dst->length += added;
-
-    deallocate(alloc, slots, PSTR_ARRAY_CAP(words) * sizeof(pstring_t));
-    return PSTRING_OK;
+    return move_words(dst, words);
 }
 
 /** Recursively expands one `/`-separated component of the pattern at a
@@ -406,7 +395,7 @@ static int glob_walk(
     size_t patlen,
     int flags,
     allocator_t *alloc,
-    pstrglob_words_t *out
+    pstrarray_t *out
 );
 
 /* Checks if the first component of a pattern is `**`. */
@@ -426,19 +415,18 @@ static int glob_walk_all(
     int isLast,
     int flags,
     allocator_t *alloc,
-    pstrglob_words_t *out
+    pstrarray_t *out
 ) {
     int rc = isLast ? PSTRING_OK
                     : glob_walk(prefix, pat, patlen, flags, alloc, out);
     if (rc)
         return rc;
 
-    pstrglob_words_t entries;
-    PSTR_ARRAY_WITH_ALLOCATOR(&entries, alloc);
+    pstrarray_t entries = { .allocator = alloc };
     rc = glob_list_dir(prefix, "*", flags & ~PSTRGLOB_MARK, alloc, &entries);
 
-    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&entries); i++) {
-        const char *path = pstrbuf(PSTR_ARRAY_SLOT(&entries, i));
+    for (size_t i = 0; !rc && i < entries.length; i++) {
+        const char *path = pstrbuf(&entries.items[i]);
 
         if (isLast)
             rc = add_path("", path, flags, alloc, out);
@@ -446,7 +434,7 @@ static int glob_walk_all(
             rc = glob_walk_all(path, pat, patlen, isLast, flags, alloc, out);
     }
 
-    free_words(&entries);
+    pstrarray_free(&entries);
     return rc;
 }
 
@@ -456,7 +444,7 @@ static int glob_walk(
     size_t patlen,
     int flags,
     allocator_t *alloc,
-    pstrglob_words_t *out
+    pstrarray_t *out
 ) {
     if (is_recursive(pat, patlen, flags)) {
         /* `**` directly after another one doesn't change the result */
@@ -508,46 +496,35 @@ static int glob_walk(
                                  : PSTRING_OK;
     }
 
-    if (isLast) {
-        pstrglob_words_t matches;
-        PSTR_ARRAY_WITH_ALLOCATOR(&matches, alloc);
-
-        int rc = glob_list_dir(prefix, component, flags, alloc, &matches);
-        size_t count = PSTR_ARRAY_LEN(&matches);
-
-        if (!rc && count > 0
-            && PSTR_ARRAY_PUSH(out, PSTR_ARRAY_GET(&matches, 0), count))
-            rc = PSTRTHROW(PSTRING_ENOMEM, NULL);
-
-        if (rc)
-            free_words(&matches);
-        else
-            PSTR_ARRAY_FREE(&matches);
-        return rc;
-    }
-
-    pstrglob_words_t matches;
-    PSTR_ARRAY_WITH_ALLOCATOR(&matches, alloc);
+    pstrarray_t matches = { .allocator = alloc };
     int rc = glob_list_dir(prefix, component, flags, alloc, &matches);
 
-    for (size_t k = 0; !rc && k < PSTR_ARRAY_LEN(&matches); k++) {
-        const char *dir = pstrbuf(PSTR_ARRAY_SLOT(&matches, k));
+    if (isLast) {
+        if (rc) {
+            pstrarray_free(&matches);
+            return rc;
+        }
+        return move_words(out, &matches);
+    }
+
+    for (size_t k = 0; !rc && k < matches.length; k++) {
+        const char *dir = pstrbuf(&matches.items[k]);
         rc = glob_walk(dir, rest, restlen, flags, alloc, out);
     }
 
-    free_words(&matches);
+    pstrarray_free(&matches);
     return rc;
 }
 
 /* With more than one `**`, the same path can be found in different ways. */
-static void remove_duplicates(pstrglob_words_t *words) {
-    size_t count = PSTR_ARRAY_LEN(words);
+static void remove_duplicates(pstrarray_t *words) {
+    size_t count = words->length;
     size_t kept = 1;
 
     if (count < 2)
         return;
 
-    pstring_t *items = PSTR_ARRAY_GET(words, 0);
+    pstring_t *items = words->items;
     qsort(items, count, sizeof(pstring_t), glob_cmp);
 
     for (size_t i = 1; i < count; i++) {
@@ -557,7 +534,7 @@ static void remove_duplicates(pstrglob_words_t *words) {
             items[kept++] = items[i];
     }
 
-    (void)PSTR_ARRAY_SETLEN(words, kept);
+    words->length = kept;
 }
 
 int pstrglob(
@@ -578,8 +555,7 @@ int pstrglob(
     if (!patstr)
         return PSTRTHROW_ENOMEM;
 
-    pstrglob_words_t words;
-    PSTR_ARRAY_WITH_ALLOCATOR(&words, alloc);
+    pstrarray_t words = { .allocator = alloc };
 
     /* an absolute path's leading '/' is not itself a pattern component */
     const char *start = patstr;
@@ -594,33 +570,23 @@ int pstrglob(
     if (!rc && (flags & PSTRGLOB_RECURSIVE))
         remove_duplicates(&words);
 
-    if (!rc && PSTR_ARRAY_LEN(&words) == 0) {
+    if (!rc && words.length == 0) {
         if (flags & PSTRGLOB_NOCHECK) {
-            pstring_t item;
-            if (pstrdup(&item, pattern, alloc)
-                || PSTR_ARRAY_PUSH(&words, &item, 1))
-                rc = PSTRTHROW(PSTRING_ENOMEM, NULL);
+            rc = pstrarray_add(&words, pattern);
         } else {
             rc = PSTRING_ENOENT;
         }
     }
 
     if (rc) {
-        free_words(&words);
+        pstrarray_free(&words);
         return rc;
     }
 
-    return merge_words_into(dst, &words, alloc);
+    return merge_words_into(dst, &words);
 }
 
 /* ---- brace expansion ---------------------------------------------- */
-
-typedef struct {
-    const char *start;
-    const char *end;
-} brace_span_t;
-
-typedef PSTR_ARRAY(brace_span_t) brace_spans_t;
 
 /** Copies [start,end) to `dst`, unescaping only the three characters
     that are meaningful to brace syntax (`{`, `}`, `,`); every other
@@ -674,14 +640,12 @@ static const char *brace_find_close(
     return NULL;
 }
 
-/** Splits [start,end) (a brace pair's contents) into its top-level
-    comma-separated segments, honoring nested `{...}` pairs and
-    backslash escapes the same way `brace_find_close` does. */
-static int brace_split(
-    const char *start, const char *end, brace_spans_t *segs
-) {
+/** Finds the end of the comma-separated segment of a brace pair's contents
+    [start,end) that begins at `start`: the next top-level comma, or `end`.
+    Nested `{...}` pairs and backslash escapes are honored the same way
+    `brace_find_close` does. */
+static const char *brace_segment_end(const char *start, const char *end) {
     int depth = 0;
-    const char *segStart = start;
 
     for (const char *p = start; p < end; p++) {
         if (*p == '\\' && p + 1 < end) {
@@ -689,20 +653,15 @@ static int brace_split(
             continue;
         }
 
-        if (*p == '{') {
+        if (*p == '{')
             depth++;
-        } else if (*p == '}') {
+        else if (*p == '}')
             depth--;
-        } else if (*p == ',' && depth == 0) {
-            brace_span_t span = { segStart, p };
-            if (PSTR_ARRAY_PUSH(segs, &span, 1))
-                return PSTRTHROW_ENOMEM;
-            segStart = p + 1;
-        }
+        else if (*p == ',' && depth == 0)
+            return p;
     }
 
-    brace_span_t span = { segStart, end };
-    return PSTR_ARRAY_PUSH(segs, &span, 1) ? PSTRTHROW_ENOMEM : PSTRING_OK;
+    return end;
 }
 
 #define MAX_RANGE 65536
@@ -776,17 +735,15 @@ static bool brace_read_range(
     return true;
 }
 
-static int brace_push(pstrglob_words_t *out, pstring_t *item, int rc) {
-    if (!rc && PSTR_ARRAY_PUSH(out, item, 1))
-        rc = PSTRTHROW_ENOMEM;
+static int brace_push(pstrarray_t *out, pstring_t *item, int rc) {
+    if (!rc)
+        rc = pstrarray_push(out, item);
     if (rc)
         pstrfree(item);
     return rc;
 }
 
-static int brace_expand_numbers(
-    const brace_range_t *range, pstrglob_words_t *out
-) {
+static int brace_expand_numbers(const brace_range_t *range, pstrarray_t *out) {
     bool down = range->last < range->first;
     uint64_t first = (uint64_t)range->first;
     uint64_t last = (uint64_t)range->last;
@@ -841,7 +798,7 @@ static int brace_expand_range(
     const char *start,
     const char *end,
     allocator_t *alloc,
-    pstrglob_words_t *out,
+    pstrarray_t *out,
     int depth
 ) {
     const char *close = NULL;
@@ -868,24 +825,21 @@ static int brace_expand_range(
         return brace_push(out, &item, brace_copy_literal(&item, start, end));
     }
 
-    pstrglob_words_t alternatives, suffixes;
-    PSTR_ARRAY_WITH_ALLOCATOR(&alternatives, alloc);
-    PSTR_ARRAY_WITH_ALLOCATOR(&suffixes, alloc);
+    pstrarray_t alternatives = { .allocator = alloc };
+    pstrarray_t suffixes = { .allocator = alloc };
     int rc;
 
     if (hasComma) {
-        brace_spans_t segs;
-        PSTR_ARRAY_WITH_ALLOCATOR(&segs, alloc);
-        rc = brace_split(p + 1, close, &segs);
-
-        for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&segs); i++) {
-            brace_span_t *seg = PSTR_ARRAY_SLOT(&segs, i);
+        const char *seg = p + 1;
+        for (;;) {
+            const char *segEnd = brace_segment_end(seg, close);
             rc = brace_expand_range(
-                seg->start, seg->end, alloc, &alternatives, depth + 1
+                seg, segEnd, alloc, &alternatives, depth + 1
             );
+            if (rc || segEnd == close)
+                break;
+            seg = segEnd + 1;
         }
-
-        PSTR_ARRAY_FREE(&segs); /* brace_span_t elements aren't owned */
     } else {
         rc = brace_expand_numbers(&range, &alternatives);
     }
@@ -893,20 +847,20 @@ static int brace_expand_range(
     if (!rc)
         rc = brace_expand_range(close + 1, end, alloc, &suffixes, depth + 1);
 
-    for (size_t i = 0; !rc && i < PSTR_ARRAY_LEN(&alternatives); i++) {
-        for (size_t k = 0; !rc && k < PSTR_ARRAY_LEN(&suffixes); k++) {
+    for (size_t i = 0; !rc && i < alternatives.length; i++) {
+        for (size_t k = 0; !rc && k < suffixes.length; k++) {
             pstring_t item = { 0 };
             rc = brace_copy_literal(&item, start, p);
             if (!rc)
-                rc = pstrcat(&item, PSTR_ARRAY_SLOT(&alternatives, i));
+                rc = pstrcat(&item, &alternatives.items[i]);
             if (!rc)
-                rc = pstrcat(&item, PSTR_ARRAY_SLOT(&suffixes, k));
+                rc = pstrcat(&item, &suffixes.items[k]);
             rc = brace_push(out, &item, rc);
         }
     }
 
-    free_words(&alternatives);
-    free_words(&suffixes);
+    pstrarray_free(&alternatives);
+    pstrarray_free(&suffixes);
     return rc;
 }
 
@@ -917,17 +871,16 @@ int pstrbrace(pstrarray_t *dst, const pstring_t *pattern, allocator_t *alloc) {
     if (!alloc)
         alloc = &standard_allocator;
 
-    pstrglob_words_t words;
-    PSTR_ARRAY_WITH_ALLOCATOR(&words, alloc);
+    pstrarray_t words = { .allocator = alloc };
 
     int rc = brace_expand_range(
         pstrbuf(pattern), pstrend(pattern), alloc, &words, 0
     );
 
     if (rc) {
-        free_words(&words);
+        pstrarray_free(&words);
         return rc;
     }
 
-    return merge_words_into(dst, &words, alloc);
+    return merge_words_into(dst, &words);
 }

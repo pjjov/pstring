@@ -20,8 +20,6 @@
 #include <cpolyfill/fs.h>
 #include <cpolyfill/process.h>
 
-#include "words.h"
-
 static int default_expand_tilde(
     pstring_t *out, const pstring_t *username, int flags
 ) {
@@ -293,7 +291,7 @@ static int default_expand_named(pstring_t *out, pstring_t *name, int flags) {
     return rc;
 }
 
-static int default_expand_glob(words_t *result, pstring_t *pattern) {
+static int default_expand_glob(pstrarray_t *result, pstring_t *pattern) {
     pstrarray_t matches = { 0 };
     int rc = pstrglob(&matches, pattern, 0, NULL);
 
@@ -310,7 +308,7 @@ static int default_expand_glob(words_t *result, pstring_t *pattern) {
         }
 
         if (!rc)
-            rc = words_push_dup(result, &word);
+            rc = pstrarray_add(result, &word);
         pstrfree(&word);
         return rc;
     }
@@ -319,7 +317,7 @@ static int default_expand_glob(words_t *result, pstring_t *pattern) {
         return rc;
 
     for (size_t i = 0; i < matches.length; i++) {
-        if (words_push_dup(result, &matches.items[i])) {
+        if (pstrarray_add(result, &matches.items[i])) {
             pstrarray_free(&matches);
             return PSTRING_ENOMEM;
         }

@@ -92,9 +92,9 @@ enum pstrexpand_hook {
         space, tab and newline. */
     PSTREXPAND_IFS,
     /** A word with wildcards: `src` is a pattern for `pstrglob`, in which
-        quoted wildcards and all backslashes are escaped. `dst` is a private
-        type, so pass this kind on to `pstrexpand_default_cb`. If the callback
-        does nothing, the word is removed. */
+        quoted wildcards and all backslashes are escaped. `dst` is a
+        `pstrarray_t *`, to which the matching words are added as owned
+        strings. If the callback adds nothing, the word is removed. */
     PSTREXPAND_GLOB,
     /** Pattern removal: `src` is a `pstrexpand_trim_t *`. It's never used for
         calling the callback, but `pstrexpand_default_cb` accepts it, to help

@@ -23,9 +23,6 @@
    Define PSTREXPR_SINGLE_THREADED to drop all locking.
 */
 
-#define PSTR_ARRAY_DEFAULT_ALLOCATOR (&standard_allocator)
-#include "array.h"
-
 #ifndef PSTREXPR_SINGLE_THREADED
     #include <cpolyfill/atomic.h>
     #include <cpolyfill/threads.h>
@@ -84,6 +81,7 @@ static int pat_unref(pat_refs_t *refs) {
 #define QUOTE_CHARS " \t\n\r\v\f!\"#$%&'()*+,-./:;<=>?@[\\]^`{|}~"
 #define DEFAULT_PREFIX "re"
 #define PREFIX_MAX 32
+#define ENGINES_MAX 16
 #define GROUPS_MAX 65535
 #define SCRATCH_SPANS 32
 #define SCRATCH_ITEMS 16
@@ -116,15 +114,16 @@ static int pat_isescape(int c) {
 /* Engine registry */
 
 typedef struct engine_t {
-    pstring_t prefix;
+    pstring_t prefix; /* wraps `name` */
+    char name[PREFIX_MAX + 1];
     const struct pstrexpr_vt *vt;
     void *user;
     int alias;
 } engine_t;
 
-/* Starts empty, ready to grow with the standard allocator. */
-static PSTR_ARRAY(engine_t) registry = { .base = {
-                                           .alloc = &standard_allocator } };
+/* Programs register only a few engines, so the size is fixed. */
+static engine_t registry[ENGINES_MAX];
+static size_t registry_length;
 
 /** Wraps `prefix` in `out` if it's a valid engine name. */
 static int pat_prefix(pstring_t *out, const char *prefix) {
@@ -138,10 +137,9 @@ static int pat_prefix(pstring_t *out, const char *prefix) {
 
 /** The caller must hold the lock. */
 static engine_t *engine_find(const pstring_t *prefix) {
-    for (size_t i = 0; i < PSTR_ARRAY_LEN(&registry); i++) {
-        engine_t *engine = PSTR_ARRAY_GET(&registry, i);
-        if (pstrequal(&engine->prefix, prefix))
-            return engine;
+    for (size_t i = 0; i < registry_length; i++) {
+        if (pstrequal(&registry[i].prefix, prefix))
+            return &registry[i];
     }
     return NULL;
 }
@@ -169,15 +167,14 @@ static int engine_set(
         return PSTRING_OK;
     }
 
-    engine_t *slot = PSTR_ARRAY_INCR(&registry, 1);
-    if (!slot)
-        return PSTRTHROW_ENOMEM;
+    if (registry_length == ENGINES_MAX)
+        return PSTRTHROW(PSTRING_ERANGE, "too many pattern engines");
 
-    if (pstrdup(&slot->prefix, prefix, NULL)) {
-        (void)PSTR_ARRAY_DECR(&registry, 1);
-        return PSTRTHROW_ENOMEM;
-    }
-
+    /* `pat_prefix` has checked the length */
+    engine_t *slot = &registry[registry_length++];
+    memcpy(slot->name, pstrbuf(prefix), pstrlen(prefix));
+    slot->name[pstrlen(prefix)] = '\0';
+    pstrwrap(&slot->prefix, slot->name, pstrlen(prefix), pstrlen(prefix));
     slot->vt = vt;
     slot->user = user;
     slot->alias = alias;
@@ -243,7 +240,6 @@ int pstrexpr_alias(const char *alias, const char *prefix) {
     if (!target) {
         rc = PSTRTHROW(PSTRING_ENOENT, "unknown pattern engine");
     } else {
-        /* engine_set may move the registry, so copy what we need */
         const struct pstrexpr_vt *vt = target->vt;
         void *user = target->user;
         rc = engine_set(&from, vt, user, 1, &replaced);
@@ -572,71 +568,6 @@ static void view_free(view_t *view) {
         );
 }
 
-/* Output arrays
-   A pstrarray_t counts items while the array counts bytes, so the two can't
-   share memory layout. Instead, an output array is borrowed as a growable
-   array for the duration of an operation and handed back by `out_close`.
-   Arrays with a buffer but no allocator are caller-owned and never grow. */
-
-typedef PSTR_ARRAY(pstring_t) items_t;
-
-typedef struct out_t {
-    items_t items;
-    pstrarray_t *array;
-    allocator_t *alloc;
-    int fixed;
-} out_t;
-
-/** Borrows `array`, discarding its old items without freeing them. */
-static void out_open(out_t *out, pstrarray_t *array) {
-    out->array = array;
-    out->fixed = array->items && !array->allocator;
-    out->alloc = array->allocator ? array->allocator : &standard_allocator;
-
-    (void)PSTR_ARRAY_MAKE(
-        &out->items, array->items, 0, array->items ? array->capacity : 0
-    );
-    out->items.base.alloc = out->alloc;
-}
-
-/** Hands the (possibly moved or grown) storage back to the caller's array. */
-static void out_close(out_t *out) {
-    pstrarray_t *array = out->array;
-
-    array->items = PSTR_ARRAY_SLOT(&out->items, 0);
-    array->capacity = PSTR_ARRAY_CAP(&out->items);
-    array->length = PSTR_ARRAY_LEN(&out->items);
-
-    if (array->items && !out->fixed)
-        array->allocator = out->alloc;
-}
-
-/** Discards all items, keeping the storage. */
-static void out_clear(out_t *out) { (void)PSTR_ARRAY_SETLEN(&out->items, 0); }
-
-/** Makes room for `count` more items. */
-static int out_reserve(out_t *out, size_t count) {
-    size_t length = PSTR_ARRAY_LEN(&out->items);
-
-    if (out->fixed && length + count > PSTR_ARRAY_CAP(&out->items))
-        return PSTRTHROW(PSTRING_ERANGE, "output array is too small");
-
-    if (count > (SIZE_MAX / 2 - length) / sizeof(pstring_t))
-        return PSTRTHROW_ENOMEM;
-    if (PSTR_ARRAY_RESERVE(&out->items, count))
-        return PSTRTHROW_ENOMEM;
-    return PSTRING_OK;
-}
-
-static int out_push(out_t *out, const pstring_t *item) {
-    int rc = out_reserve(out, 1);
-    if (rc)
-        return rc;
-
-    pstring_t copy = *item;
-    return PSTR_ARRAY_PUSH(&out->items, &copy, 1) ? PSTRTHROW_ENOMEM : PSTRING_OK;
-}
-
 /** Slices the group described by `span`, or zeroes `out` if it's unset. */
 static void slice_span(
     pstring_t *out, const pstring_t *src, const pstrexpr_span_t *span
@@ -796,23 +727,19 @@ int pstrexpr_match_at(
     rc = expr_exec(expr, src, start, scratch.spans);
 
     if (captures && rc >= 0) {
-        out_t out;
-        out_open(&out, captures);
+        /* the old items are discarded without freeing them */
+        captures->length = 0;
 
         if (rc > 0) {
-            int err = out_reserve(&out, scratch.count);
-            pstring_t *slots = err ? NULL
-                                   : PSTR_ARRAY_INCR(&out.items, scratch.count);
-
-            if (slots) {
-                for (size_t i = 0; i < scratch.count; i++)
-                    slice_span(&slots[i], src, &scratch.spans[i]);
+            int err = pstrarray_reserve(captures, scratch.count);
+            if (err) {
+                rc = err;
             } else {
-                rc = err ? err : PSTRTHROW_ENOMEM;
+                for (size_t i = 0; i < scratch.count; i++)
+                    slice_span(&captures->items[i], src, &scratch.spans[i]);
+                captures->length = scratch.count;
             }
         }
-
-        out_close(&out);
     }
 
     scratch_free(&scratch);
@@ -822,7 +749,7 @@ int pstrexpr_match_at(
 /* Splitting */
 
 typedef struct split_ctx {
-    out_t *out;
+    pstrarray_t *parts;
     const pstring_t *src;
     size_t piece;
     size_t length;
@@ -833,7 +760,7 @@ typedef struct split_ctx {
 static int split_push(split_ctx_t *ctx, size_t from, size_t to) {
     pstring_t part;
     pstrwrapb(&part, pstrbuf(ctx->src) + from, to - from, to - from);
-    return out_push(ctx->out, &part);
+    return pstrarray_push(ctx->parts, &part);
 }
 
 static int split_each(void *data, const pstrexpr_span_t *spans) {
@@ -863,11 +790,11 @@ int pstrexpr_split(
     if (!expr || !src || !parts)
         return PSTRTHROW_EINVAL;
 
-    out_t out;
-    out_open(&out, parts);
+    /* the old items are discarded without freeing them */
+    parts->length = 0;
 
     split_ctx_t ctx = {
-        .out = &out,
+        .parts = parts,
         .src = src,
         .length = pstrlen(src),
         .max = maxSplit,
@@ -877,13 +804,11 @@ int pstrexpr_split(
     if (rc >= 0)
         rc = split_push(&ctx, ctx.piece, ctx.length);
 
-    size_t count = PSTR_ARRAY_LEN(&out.items);
-    if (rc < 0)
-        out_clear(&out);
-
-    out_close(&out);
-    if (rc < 0)
+    size_t count = parts->length;
+    if (rc < 0) {
+        parts->length = 0;
         return rc;
+    }
 
     return count > INT_MAX ? INT_MAX : (int)count;
 }
