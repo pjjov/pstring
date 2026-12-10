@@ -86,7 +86,8 @@ meson install
 
 To make the library smaller, some functions can be excluded:
 
-- `-Dunicode_tables=false`: letter casing and others that need Unicode tables.
+- `-Dunicode_tables=false`: letter casing, normalization and others that need
+  Unicode tables.
 - `-Dshell=false`: arithmetic evaluation, globbing and word expansion.
 - `-Dpattern=false`: pattern matching.
 

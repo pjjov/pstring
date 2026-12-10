@@ -171,6 +171,9 @@ pstrfree(&s);
     and `pstrpad`, since `%10s` pads by bytes. `pstrtruncwidth` shortens to a
     width and `pstrwordwrap` breaks lines at one.
   - `pstrcode_isalpha`, `pstrcode_isspace` and others classify codepoints.
+  - `pstrnormalize(&s, PSTR_NFC)` (or `PSTR_NFD`) normalizes in place, so
+    that equivalent text compares equal; `pstrisnormalized` checks. Like the
+    case conversions, it writes to the memory of slices.
 - **Format** (appends):
   - `pstrfmt(dst, fmt, ...)` takes printf formats plus:
     - `%P` a `pstring_t *`
@@ -307,9 +310,9 @@ Define these when building pstring itself, not in your own code:
 - `PSTREXPR_SINGLE_THREADED` drops the locks in the pattern module.
 - `PSTRING_SKIP_NULL_CHECKS` removes the NULL checks in inline accessors.
 
-The Meson option `-Dunicode_tables=false` makes the library about 70 KB
-smaller by leaving out `<pstring/casing.h>`, graphemes, width, padding and
-character classes. Those functions are then not declared, and
+The Meson option `-Dunicode_tables=false` makes the library about 130 KB
+smaller by leaving out `<pstring/casing.h>`, graphemes, width, padding,
+character classes and normalization. Those functions are then not declared, and
 `PSTRING_NO_UNICODE_TABLES` is defined through pkg-config and Meson.
 
 The Meson options `-Dshell=false` (`eval`, `glob` and `wordexp`) and

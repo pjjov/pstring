@@ -7,5 +7,6 @@ unicode_src = files('unicode.c')
 # The functions that need the tables from the Unicode Character Database.
 unicode_tables_src = files(
     'casing.c',
+    'normal.c',
     'unicode_text.c',
 )

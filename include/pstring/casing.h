@@ -25,6 +25,7 @@
 
     Strings are not normalized: a letter with a combining accent and the
     equivalent precomposed letter are different, even when ignoring case.
+    Use `pstrnormalize` first to treat them as equal.
 
     Bytes that are not valid UTF-8 have no case. They are left unchanged by
     conversions and only match the same bytes in comparisons.

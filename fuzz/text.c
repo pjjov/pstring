@@ -120,6 +120,34 @@ static void fuzz_iterate(const pstring_t *src) {
 #endif
 }
 
+#ifndef PSTRING_NO_UNICODE_TABLES
+/* Normalizes `src` to `form` and checks the result. */
+static void normalize(pstring_t *out, const pstring_t *src, int form) {
+    CHECK(0 == pstrdup(out, src, NULL));
+    CHECK(0 == pstrnormalize(out, form));
+    CHECK(pstrisnormalized(out, form));
+    CHECK(pstrisnormalized(src, form) == pstrequal(out, src));
+}
+
+static void fuzz_normalize(const pstring_t *src) {
+    pstring_t nfc = { 0 }, nfd = { 0 }, again = { 0 };
+
+    normalize(&nfc, src, PSTR_NFC);
+    normalize(&nfd, src, PSTR_NFD);
+    CHECK(pstrcount(&nfd) >= pstrcount(&nfc));
+
+    normalize(&again, &nfd, PSTR_NFC);
+    CHECK(pstrequal(&again, &nfc));
+    pstrfree(&again);
+    normalize(&again, &nfc, PSTR_NFD);
+    CHECK(pstrequal(&again, &nfd));
+
+    pstrfree(&nfc);
+    pstrfree(&nfd);
+    pstrfree(&again);
+}
+#endif
+
 static void fuzz_transform(const pstring_t *src, int count) {
     pstring_t str = { 0 };
 
@@ -182,6 +210,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     fuzz_numbers(&src);
     fuzz_unicode(&src, data[0] % 32);
     fuzz_iterate(&src);
+#ifndef PSTRING_NO_UNICODE_TABLES
+    fuzz_normalize(&src);
+#endif
     fuzz_transform(&src, data[0] % 8);
     fuzz_natural(&src);
     fuzz_lines(&src);

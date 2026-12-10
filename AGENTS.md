@@ -20,9 +20,10 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 | `src/serde/` | The `pstring-serde` library, with its own `meson.build`. It can use `pstring`, but not the other way around. |
 | `src/encoding/`, `src/serde/format/` | The `encoding` module with its encoders and decoders, and the JSON/XML formats (`backend.h` declares them for `serde.c` and `object.c`). |
 | `src/stream.h` | Private stream helpers, never installed (see "cpolyfill" below). |
-| `src/unicode/` | The `unicode` module (`unicode.c` without Unicode tables, `unicode_text.c` with them) and `casing.c`. |
+| `src/unicode/` | The `unicode` module (`unicode.c` without Unicode tables, `unicode_text.c` and `normal.c` with them) and `casing.c`. |
 | `src/unicode/casing_table.h`, `test/casing_hash.h` | Generated from the Unicode Character Database by `tools/casing.py`. Do not edit. |
-| `src/unicode/unicode_table.h`, `test/unicode_data.h` | The same, by `tools/unicode.py`. Use one Unicode version for both. |
+| `src/unicode/unicode_table.h`, `test/unicode_data.h` | The same, by `tools/unicode.py`. |
+| `src/unicode/normal_table.h`, `test/normal_data.h` | The same, by `tools/normal.py`. Use one Unicode version for all three tools. |
 | `test/*.c` | One test file per module; `test/main.c` registers the suites. |
 | `fuzz/*.c` | One libFuzzer target per file, built with `-Dfuzz=true`. |
 | `bench/simd.c` | Benchmarks of the functions in `simd.c`, built with `-Dbenchmarks=true`. |
@@ -51,9 +52,9 @@ meson test -C build                       # all suites, TAP
   touch code guarded by `NDEBUG`.
 - `-Dtest_onig=enabled` tests the Oniguruma adapter. It replaces the POSIX
   adapter test, because Oniguruma exports its own `regcomp`/`regexec`.
-- `-Dunicode_tables=false` leaves out `casing.c` and `unicode_text.c`, and
-  defines `PSTRING_NO_UNICODE_TABLES` for the library and its users. Check
-  this build too when you touch either module. Other modules must not depend
+- `-Dunicode_tables=false` leaves out `casing.c`, `normal.c` and
+  `unicode_text.c`, and defines `PSTRING_NO_UNICODE_TABLES` for the library
+  and its users. Check this build too when you touch either module. Other modules must not depend
   on their functions.
 - `-Dshell=false` leaves out `src/wordexp/`, and
   `-Dpattern=false` leaves out `pattern.c`. They define `PSTRING_NO_SHELL` and

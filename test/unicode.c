@@ -9,12 +9,15 @@
 
 #include <pstring/pstring.h>
 
+#include <cpolyfill/unicode.h>
+
 #include <stdint.h>
 #include <string.h>
 
 #ifndef PSTRING_NO_UNICODE_TABLES
     #include <ctype.h>
 
+    #include "normal_data.h"
     #include "unicode_data.h"
 #endif
 
@@ -498,6 +501,140 @@ int test_unicode_classes(int seed, int rep) {
 
 #ifndef PSTRING_NO_UNICODE_TABLES
 
+/* Checks that `src` is `expected` in the normalization form `form`. */
+static void check_normal(const char *src, const char *expected, int form) {
+    pstring_t str = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&str, src, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrnormalize(&str, form), PSTRING_OK);
+    PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&str), expected);
+    PF_ASSERT_ALWAYS(pstrisnormalized(&str, form));
+    PF_ASSERT_ALWAYS(
+        pstrisnormalized(PSTR(""), form) && !pstrisnormalized(NULL, form)
+    );
+
+    pstring_t tmp = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&tmp, src, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrisnormalized(&tmp, form), strcmp(src, expected) == 0
+    );
+    pstrfree(&tmp);
+    pstrfree(&str);
+}
+
+int test_unicode_normalize(int seed, int rep) {
+    for (size_t i = 0; i < sizeof(g_normal) / sizeof(g_normal[0]); i++) {
+        const char *forms[] = { g_normal[i].source,
+                                g_normal[i].nfc,
+                                g_normal[i].nfd };
+        for (int j = 0; j < 3; j++) {
+            check_normal(forms[j], g_normal[i].nfc, PSTR_NFC);
+            check_normal(forms[j], g_normal[i].nfd, PSTR_NFD);
+        }
+    }
+
+    /* compared with a hash of NormalizationTest.txt, from tools/normal.py */
+    uint64_t hash = 0xCBF29CE484222325ull;
+    pstring_t str = { 0 };
+    for (uint32_t code = 0; code <= 0x10FFFF; code++) {
+        if (code >= 0xD800 && code <= 0xDFFF)
+            continue;
+
+        for (int form = PSTR_NFC; form <= PSTR_NFD; form++) {
+            char buffer[4];
+            pstrclear(&str);
+            PF_ASSERT_ALWAYS_EQ(
+                pstrcatb(&str, buffer, (size_t)pf_utf8_encode(code, buffer)), 0
+            );
+            PF_ASSERT_ALWAYS_EQ(pstrnormalize(&str, form), PSTRING_OK);
+
+            for (size_t i = 0; i <= pstrlen(&str); i++) {
+                unsigned char byte = i < pstrlen(&str)
+                    ? (unsigned char)pstrbuf(&str)[i]
+                    : 0xFF;
+                hash = (hash ^ byte) * 0x100000001B3ull;
+            }
+        }
+    }
+    PF_ASSERT_ALWAYS(hash == NORMAL_HASH);
+
+    /* Hangul syllables and their jamo */
+    check_normal("\u1100\u1161\u11A8\u1100\u1161", "\uAC01\uAC00", PSTR_NFC);
+    check_normal("\uAC01\uAC00", "\u1100\u1161\u11A8\u1100\u1161", PSTR_NFD);
+    check_normal("\uAC00\u11A8", "\uAC01", PSTR_NFC);
+    check_normal("\uAC01\u0301", "\uAC01\u0301", PSTR_NFC);
+
+    /* invalid bytes are kept, and keep characters apart */
+    check_normal("e\xFF\u0301", "e\xFF\u0301", PSTR_NFC);
+    check_normal(
+        "\xFF"
+        "e\u0301\xE2\x82",
+        "\xFF\u00E9\xE2\x82",
+        PSTR_NFC
+    );
+    check_normal(
+        "\xFF\u00E9\xE2\x82",
+        "\xFF"
+        "e\u0301\xE2\x82",
+        PSTR_NFD
+    );
+
+    /* marks are sorted by combining class, more than fit on the stack */
+    pstring_t marks = { 0 }, nfd = { 0 }, nfc = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&marks, "a", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&nfd, "a", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&nfc, "\u00E1", 0), 0);
+    for (int i = 0; i < 40; i++) {
+        /* classes 220 and 230 */
+        PF_ASSERT_ALWAYS_EQ(pstrcats(&marks, "\u0316\u0301", 0), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcats(&nfd, "\u0316", 0), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcats(&nfc, "\u0316", 0), 0);
+    }
+    for (int i = 0; i < 40; i++)
+        PF_ASSERT_ALWAYS_EQ(pstrcats(&nfd, "\u0301", 0), 0);
+    /* only the first acute accent is composed, the others are blocked */
+    for (int i = 1; i < 40; i++)
+        PF_ASSERT_ALWAYS_EQ(pstrcats(&nfc, "\u0301", 0), 0);
+
+    PF_ASSERT_ALWAYS(!pstrisnormalized(&marks, PSTR_NFD));
+    PF_ASSERT_ALWAYS(!pstrisnormalized(&marks, PSTR_NFC));
+    PF_ASSERT_ALWAYS_EQ(pstrnormalize(&marks, PSTR_NFD), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrequal(&marks, &nfd));
+    PF_ASSERT_ALWAYS(pstrisnormalized(&marks, PSTR_NFD));
+    PF_ASSERT_ALWAYS_EQ(pstrnormalize(&marks, PSTR_NFC), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrequal(&marks, &nfc));
+    PF_ASSERT_ALWAYS(pstrisnormalized(&marks, PSTR_NFC));
+    pstrfree(&marks);
+    pstrfree(&nfd);
+    pstrfree(&nfc);
+
+    /* a slice is changed in place, if the result fits */
+    char buffer[4] = "A\u030A";
+    pstring_t slice;
+    PF_ASSERT_ALWAYS_EQ(pstrwrapb(&slice, buffer, 3, 4), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrnormalize(&slice, PSTR_NFC), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrequals(&slice, "\u00C5", 0));
+    PF_ASSERT_ALWAYS(pstrbuf(&slice) == buffer);
+    PF_ASSERT_ALWAYS_EQ(pstrnormalize(&slice, PSTR_NFD), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrequals(&slice, "A\u030A", 0));
+
+    /* U+1E69 has two marks, which take five bytes */
+    memcpy(buffer, "\u1E69", 3);
+    PF_ASSERT_ALWAYS_EQ(pstrwrapb(&slice, buffer, 3, 4), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrnormalize(&slice, PSTR_NFD), PSTRING_ENOMEM);
+    PF_ASSERT_ALWAYS(pstrequals(&slice, "\u1E69", 0));
+
+    /* already normalized strings are not written to */
+    PF_ASSERT_ALWAYS_EQ(pstrnormalize(PSTR("\u00E9 abc"), PSTR_NFC), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrnormalize(PSTR("e\u0301 abc"), PSTR_NFD), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrnormalize(PSTR("x\u0316\u0300"), PSTR_NFC), 0);
+
+    PF_ASSERT_ALWAYS_EQ(pstrnormalize(NULL, PSTR_NFC), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrnormalize(&str, 2), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(!pstrisnormalized(&str, -1));
+    pstrfree(&str);
+    return 0;
+}
+
 int test_unicode_truncwidth(int seed, int rep) {
     static const struct {
         const char *text;
@@ -593,6 +730,7 @@ const pf_test_t suite_unicode[] = {
     { test_unicode_width, "/pstring/unicode/width" },
     { test_unicode_pad, "/pstring/unicode/pad" },
     { test_unicode_classes, "/pstring/unicode/classes" },
+    { test_unicode_normalize, "/pstring/unicode/normalize" },
     { test_unicode_truncwidth, "/pstring/unicode/truncwidth" },
     { test_unicode_wordwrap, "/pstring/unicode/wordwrap" },
 #endif
