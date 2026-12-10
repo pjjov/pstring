@@ -1189,7 +1189,9 @@ static bool load_text(pserde_t *s, pstring_t *out, char *buf, size_t size) {
     }
 
     if (o->type == PSTROBJ_TOML_DATETIME) {
-        len = pstrobj_toml_datetime_format(buf, &o->as.toml_datetime);
+        len = pstrobj__toml_datetime_format(buf, &o->as.toml_datetime);
+        if (len < 0)
+            len = 0;
         pstrwrapb(out, buf, (size_t)len, (size_t)len);
         return true;
     }

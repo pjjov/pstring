@@ -549,6 +549,15 @@ pstrobj_t *pstrobj__new(allocator_t *allocator);
    Errors: ENOMEM, ERANGE. */
 int pstrobj__assign(pstrobj_t *dst, const pstrobj_t *src);
 
+/* `pstrobj_toml_datetime_parse` with an exact `length`, and
+   `pstrobj_toml_datetime_format`. Errors: EINVAL. */
+int pstrobj__toml_datetime_parse(
+    pstrobj_toml_datetime_t *out, const char *text, size_t length
+);
+int pstrobj__toml_datetime_format(
+    char *buf, const pstrobj_toml_datetime_t *value
+);
+
 /* Appends the detached `item` to a list or dict.
    Errors: EINVAL (no key for a dict), EEXIST, EOBJECT. */
 int pstrobj__append(pstrobj_t *container, pstrobj_t *item);

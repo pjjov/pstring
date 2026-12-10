@@ -757,29 +757,23 @@ static int parse_time(
     return *p > start ? PSTRING_OK : PSTRING_EINVAL;
 }
 
-int pstrobj_toml_datetime_parse(
+int pstrobj__toml_datetime_parse(
     pstrobj_toml_datetime_t *out, const char *text, size_t length
 ) {
     pstrobj_toml_datetime_t v = { 0 };
-
-    if (!out || !text)
-        return PSTRTHROW_EINVAL;
-    if (length == 0)
-        length = strlen(text);
-
     const char *p = text, *end = text + length;
 
     if (length >= 3 && text[2] == ':') {
         v.kind = PSTROBJ_TOML_LOCAL_TIME;
         if (parse_time(&v, &p, end))
-            return PSTRTHROW_EINVAL;
+            return PSTRING_EINVAL;
     } else {
         int year = read_digits(&p, end, 4), month = -1, day = -1;
 
         if (year < 0 || !read_char(&p, end, '-')
             || (month = read_digits(&p, end, 2)) < 0 || !read_char(&p, end, '-')
             || (day = read_digits(&p, end, 2)) < 0)
-            return PSTRTHROW_EINVAL;
+            return PSTRING_EINVAL;
 
         v.year = (int16_t)year;
         v.month = (uint8_t)month;
@@ -788,11 +782,11 @@ int pstrobj_toml_datetime_parse(
 
         if (p < end) {
             if (*p != 'T' && *p != 't' && *p != ' ')
-                return PSTRTHROW_EINVAL;
+                return PSTRING_EINVAL;
             p++;
             v.kind = PSTROBJ_TOML_LOCAL_DATETIME;
             if (parse_time(&v, &p, end))
-                return PSTRTHROW_EINVAL;
+                return PSTRING_EINVAL;
         }
 
         if (p < end && (*p == 'Z' || *p == 'z')) {
@@ -804,7 +798,7 @@ int pstrobj_toml_datetime_parse(
 
             if (hours < 0 || hours > 23 || !read_char(&p, end, ':')
                 || (minutes = read_digits(&p, end, 2)) < 0 || minutes > 59)
-                return PSTRTHROW_EINVAL;
+                return PSTRING_EINVAL;
 
             v.offset = (int16_t)(sign * (hours * 60 + minutes));
             v.kind = PSTROBJ_TOML_OFFSET_DATETIME;
@@ -812,19 +806,31 @@ int pstrobj_toml_datetime_parse(
     }
 
     if (p != end || datetime_normalize(out, &v))
-        return PSTRTHROW_EINVAL;
+        return PSTRING_EINVAL;
 
     return PSTRING_OK;
 }
 
-int pstrobj_toml_datetime_format(
+int pstrobj_toml_datetime_parse(
+    pstrobj_toml_datetime_t *out, const char *text, size_t length
+) {
+    if (!out || !text)
+        return PSTRTHROW_EINVAL;
+
+    int rc = pstrobj__toml_datetime_parse(
+        out, text, length ? length : strlen(text)
+    );
+    return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
+}
+
+int pstrobj__toml_datetime_format(
     char *buf, const pstrobj_toml_datetime_t *value
 ) {
     pstrobj_toml_datetime_t v;
     int len = 0;
 
-    if (!buf || !value || datetime_normalize(&v, value))
-        return PSTRTHROW_EINVAL;
+    if (datetime_normalize(&v, value))
+        return PSTRING_EINVAL;
 
     if (has_date(v.kind))
         len += snprintf(
@@ -883,6 +889,16 @@ int pstrobj_toml_datetime_format(
     }
 
     buf[len] = '\0';
+    return len;
+}
+
+int pstrobj_toml_datetime_format(
+    char *buf, const pstrobj_toml_datetime_t *value
+) {
+    int len;
+
+    if (!buf || !value || (len = pstrobj__toml_datetime_format(buf, value)) < 0)
+        return PSTRTHROW_EINVAL;
     return len;
 }
 

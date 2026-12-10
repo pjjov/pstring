@@ -122,7 +122,7 @@ static int xml_write_scalar(pf_stream_t *s, const pstrobj_t *obj) {
             return PSTRING_OK;
         return pstrfprintf(s, "%!xml%P", obj->as.string);
     case PSTROBJ_TOML_DATETIME:
-        if ((rc = pstrobj_toml_datetime_format(buf, &obj->as.toml_datetime))
+        if ((rc = pstrobj__toml_datetime_format(buf, &obj->as.toml_datetime))
             < 0)
             return rc;
         return pf_stream_write_all(s, buf, (size_t)rc);

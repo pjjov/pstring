@@ -517,7 +517,7 @@ static int json_scalar_write(pserde_t *s, const pstrobj_t *o) {
         && (len = pstr__format_double(buf, sizeof(buf), o->as.double_)) < 0)
         return len;
     if (o->type == PSTROBJ_TOML_DATETIME
-        && (len = pstrobj_toml_datetime_format(buf, &o->as.toml_datetime)) < 0)
+        && (len = pstrobj__toml_datetime_format(buf, &o->as.toml_datetime)) < 0)
         return len;
     if (o->type == PSTROBJ_POINTER || o->type < PSTROBJ_NULL
         || o->type > PSTROBJ_TOML_DATETIME)
