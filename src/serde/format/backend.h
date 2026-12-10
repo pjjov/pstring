@@ -14,6 +14,7 @@
 
 extern const pserde_format_t pserde__json;
 extern const pserde_format_t pserde__xml;
+extern const pserde_format_t pserde__toml;
 
 /* Loads a whole document of `format` into a new tree. On failure returns
    NULL and sets `*rc`: EOBJECT (invalid or too deep), ENOMEM or EIO. */

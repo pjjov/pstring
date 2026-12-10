@@ -225,9 +225,11 @@ pf_stream_close(&st);                    /* required: frees the stream, not s */
 
 ### Dynamic objects (`<pstring/object.h>`)
 
-- **Parse** JSON or XML into a tree with `pstrobj_from_buffer(format, &s,
+- **Parse** JSON, XML or TOML into a tree with `pstrobj_from_buffer(format, &s,
   alloc)`, `pstrobj_from_path` or `pstrobj_from_stream`. Free the tree with
-  `pstrobj_free`.
+  `pstrobj_free`. TOML dates and times are `PSTROBJ_TOML_DATETIME` values
+  (`pstrobj_expect_toml_datetime`), and TOML has no null: saving leaves out
+  null dict items.
 - **Query** it with `pstrobj_query`, `pstrobj_dict_get(s)` and
   `pstrobj_expect_*`/`pstrobj_get_*`.
 - **Write** it back with `pstrobj_to_buffer` or `pstrobj_to_stream`.
@@ -239,7 +241,7 @@ pf_stream_close(&st);                    /* required: frees the stream, not s */
   `return pserde_pstring(s, "host", &v->host) || pserde_int(s, "port",
   &v->port);`
 - Run it with `pserde_save`/`pserde_load(format, stream, fn, &value)`
-  (`"json"`, `"xml"`), or `pserde_save_obj`/`pserde_load_obj` for a
+  (`"json"`, `"xml"`, `"toml"`), or `pserde_save_obj`/`pserde_load_obj` for a
   `pstrobj_t` tree. The `_buffer` and `_path` forms, such as
   `pserde_save_buffer("json", &s, fn, &value)`, need no stream. Free what loading allocated with
   `pserde_release(fn, &value, alloc)`.

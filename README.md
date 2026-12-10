@@ -91,7 +91,7 @@ To make the library smaller, some functions can be excluded:
 - `-Dshell=false`: arithmetic evaluation, globbing and word expansion.
 - `-Dpattern=false`: pattern matching.
 
-Dynamic objects, serialization and the JSON and XML formats are in a separate
+Dynamic objects, serialization and the JSON, XML and TOML formats are in a separate
 library, `pstring-serde`. Programs that use `<pstring/object.h>` or
 `<pstring/serde.h>` need to link it as well. It can be excluded with
 `-Dserde=false`.

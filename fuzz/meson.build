@@ -15,7 +15,7 @@ if get_option('shell')
 endif
 
 if get_option('serde')
-    fuzz_targets += 'object'
+    fuzz_targets += ['object', 'toml']
     fuzz_deps += pstring_serde_dep
 endif
 

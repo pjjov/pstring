@@ -4,5 +4,6 @@
 
 serde_format_src = files(
     'json.c',
+    'toml.c',
     'xml.c',
 )

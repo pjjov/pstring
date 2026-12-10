@@ -139,6 +139,7 @@ static size_t nregistered;
 static const pserde_format_t *const builtin[] = {
     &pserde__json,
     &pserde__xml,
+    &pserde__toml,
 };
 
 static bool can_save(const pserde_format_t *f) {
@@ -742,7 +743,7 @@ static const char *write_message(int rc) {
     case PSTRING_EIO:
         return "write error";
     case PSTRING_EDOM:
-        return "infinity and NaN can't be saved";
+        return "the format can't represent the value";
     case PSTRING_ENOMEM:
         return "out of memory";
     case PSTRING_EEXIST:

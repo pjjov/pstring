@@ -18,7 +18,7 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 | `src/format/` | The `format` module: `format.c`, `datetime.c` and `number.c` (number parsing, declared in `format.h`). |
 | `src/wordexp/` | The `eval`, `glob` and `wordexp` modules. `handler.c` has `pstrexpand_default_cb`, and `words.h` the word list they share. |
 | `src/serde/` | The `pstring-serde` library, with its own `meson.build`. It can use `pstring`, but not the other way around. |
-| `src/encoding/`, `src/serde/format/` | The `encoding` module with its encoders and decoders, and the JSON/XML formats (`backend.h` declares them for `serde.c` and `object.c`). |
+| `src/encoding/`, `src/serde/format/` | The `encoding` module with its encoders and decoders, and the JSON/XML/TOML formats (`backend.h` declares them for `serde.c` and `object.c`). |
 | `src/stream.h` | Private stream helpers, never installed (see "cpolyfill" below). |
 | `src/unicode/` | The `unicode` module (`unicode.c` without Unicode tables, `unicode_text.c` and `normal.c` with them) and `casing.c`. |
 | `src/unicode/casing_table.h`, `test/casing_hash.h` | Generated from the Unicode Character Database by `tools/casing.py`. Do not edit. |

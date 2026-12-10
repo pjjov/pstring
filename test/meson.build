@@ -68,6 +68,7 @@ if get_option('serde')
     test_src += files(
         'object.c',
         'serde.c',
+        'toml.c',
     )
 endif
 

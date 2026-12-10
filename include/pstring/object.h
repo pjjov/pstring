@@ -196,6 +196,17 @@ PSTR_API pstrobj_t *pstrobj_load_xml(
     pf_stream_t *stream, allocator_t *allocator
 );
 
+/** Loads a TOML 1.1 document from `stream` into a dict. Integers become
+    `PSTROBJ_LONG`, floats `PSTROBJ_DOUBLE` (`inf` and `nan` included), and
+    dates and times `PSTROBJ_TOML_DATETIME`. Arrays of tables are lists of
+    dicts. A table defined twice, a key that repeats, an integer outside
+    `int64_t` and invalid UTF-8 fail.
+    Errors: EINVAL, ENOMEM, EIO, EOBJECT (invalid or too deeply nested).
+*/
+PSTR_API pstrobj_t *pstrobj_load_toml(
+    pf_stream_t *stream, allocator_t *allocator
+);
+
 /** Loads an object in `format` by reading from the file at `path`. */
 PSTR_API pstrobj_t *pstrobj_from_path(
     const char *format, const char *path, allocator_t *allocator
@@ -207,7 +218,8 @@ PSTR_API int pstrobj_to_buffer(
 );
 
 /** Saves an object in `format` by writing to `stream`. Saving a pointer
-    value gives EINVAL, and an infinity or NaN gives EDOM.
+    value gives EINVAL, and a value the format can't represent gives EDOM,
+    such as an infinity or NaN in JSON and XML.
     Errors: EINVAL, ENOSYS (unknown format), EDOM, ERANGE (too deep), EIO.
 */
 PSTR_API int pstrobj_to_stream(
@@ -238,6 +250,18 @@ PSTR_API int pstrobj_save_xml(const pstrobj_t *obj, pf_stream_t *stream);
 PSTR_API int pstrobj_save_xml_pretty(
     const pstrobj_t *obj, pf_stream_t *stream, int indent
 );
+
+/** Saves the dict `obj` as a TOML document: first its scalars and arrays
+    as `key = value`, then a `[table]` section for each dict and `[[name]]`
+    sections for each non-empty list that holds only dicts. Dicts and lists
+    inside arrays are written inline. A dict item that is null is left out,
+    as TOML has no null.
+
+    The root must be a dict, and a null in a list or an integer larger
+    than `INT64_MAX` can't be saved (EDOM).
+    Errors: EINVAL, EDOM, ERANGE, EIO.
+*/
+PSTR_API int pstrobj_save_toml(const pstrobj_t *obj, pf_stream_t *stream);
 
 /** Frees `obj` and everything it holds. An object that is still inside a
     list or dict is removed from it first.

@@ -76,8 +76,10 @@
     and loads from a `pstrobj_t` tree, which allows overlays: load defaults,
     apply a patch with `pstrobj_merge`, then load the struct from the result.
 
-    JSON is read token by token, without building a tree. XML is loaded into
-    a `pstrobj_t` first, and saved from one. XML is untyped, so with it a
+    JSON is read token by token, without building a tree. XML and TOML are
+    loaded into a `pstrobj_t` first, and saved from one. TOML has no null:
+    saving leaves out a null value or an unset `pserde_any`, and a TOML
+    date or time loads into a string field as its text. XML is untyped, so with it a
     string field also takes a number or bool as its text, and null (an empty
     element) is an empty string, list or object.
 */

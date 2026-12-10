@@ -375,7 +375,7 @@ int test_serde_errors(int seed, int rep) {
     PF_ASSERT_ALWAYS(
         0
         == strcmp(
-            pserde_last_error(), "/ratio: infinity and NaN can't be saved"
+            pserde_last_error(), "/ratio: the format can't represent the value"
         )
     );
 
