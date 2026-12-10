@@ -1014,6 +1014,48 @@ int test_serde_shortcuts(int seed, int rep) {
     return 0;
 }
 
+static int int_when_fields(pserde_t *s, void *user) {
+    return pserde_int(s, "when", user);
+}
+
+static int datetime_fields(pserde_t *s, void *user) {
+    return pserde_pstring(s, "when", user);
+}
+
+int test_serde_toml_datetime(int seed, int rep) {
+    pstrobj_t *obj = pstrobj_new(NULL);
+    pstrobj_toml_datetime_t v;
+    pstring_t when = { 0 };
+
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_dict(obj), 0);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_toml_datetime_parse(
+            &v, "9999-12-31T23:59:59.999999999-23:59", 0
+        ),
+        0
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_set_toml_datetime(pstrobj_dict_puts(obj, "when", 0), &v), 0
+    );
+
+    /* a string field takes the text */
+    PF_ASSERT_ALWAYS_EQ(pserde_load_obj(obj, datetime_fields, &when), 0);
+    PF_ASSERT_ALWAYS(
+        pstrequals(&when, "9999-12-31T23:59:59.999999999-23:59", 0)
+    );
+
+    /* a number field doesn't */
+    int n = 0;
+    PF_ASSERT_ALWAYS_EQ(
+        pserde_load_obj(obj, int_when_fields, &n), PSTRING_EINVAL
+    );
+    PF_ASSERT_ALWAYS(strstr(pserde_last_error(), "date-time") != NULL);
+
+    pserde_release(datetime_fields, &when, NULL);
+    pstrobj_free(obj);
+    return 0;
+}
+
 const pf_test_t suite_serde[] = {
     { test_serde_save, "/pstring/serde/save" },
     { test_serde_load, "/pstring/serde/load" },
@@ -1027,5 +1069,6 @@ const pf_test_t suite_serde[] = {
     { test_serde_depth, "/pstring/serde/depth" },
     { test_serde_integers, "/pstring/serde/integers" },
     { test_serde_shortcuts, "/pstring/serde/shortcuts" },
+    { test_serde_toml_datetime, "/pstring/serde/toml_datetime" },
     { 0 },
 };

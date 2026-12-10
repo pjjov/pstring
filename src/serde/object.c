@@ -34,6 +34,7 @@
 
 #include <limits.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -619,6 +620,272 @@ int pstrobj_set_pointer(pstrobj_t *obj, void *value) {
     return PSTRING_OK;
 }
 
+/* ==================================================================
+   TOML date-times
+   ================================================================== */
+
+static int is_leap_year(int year) {
+    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+static int days_in_month(int year, int month) {
+    static const unsigned char days[12] = { 31, 28, 31, 30, 31, 30,
+                                            31, 31, 30, 31, 30, 31 };
+
+    return month == 2 && is_leap_year(year) ? 29 : days[month - 1];
+}
+
+static int has_date(int kind) { return kind != PSTROBJ_TOML_LOCAL_TIME; }
+
+static int has_time(int kind) { return kind != PSTROBJ_TOML_LOCAL_DATE; }
+
+/* Copies the fields of `src` that its kind uses into `dst`, zeroing the
+   others, and checks their ranges. Errors: EINVAL. */
+static int datetime_normalize(
+    pstrobj_toml_datetime_t *dst, const pstrobj_toml_datetime_t *src
+) {
+    pstrobj_toml_datetime_t v = { 0 };
+    int kind = src->kind;
+
+    if (kind > PSTROBJ_TOML_LOCAL_TIME)
+        return PSTRING_EINVAL;
+    v.kind = src->kind;
+
+    if (has_date(kind)) {
+        if (src->year < 0 || src->year > 9999 || src->month < 1
+            || src->month > 12 || src->day < 1
+            || src->day > days_in_month(src->year, src->month))
+            return PSTRING_EINVAL;
+        v.year = src->year;
+        v.month = src->month;
+        v.day = src->day;
+    }
+
+    if (has_time(kind)) {
+        if (src->hour > 23 || src->minute > 59 || src->second > 60
+            || src->nanosecond > 999999999u)
+            return PSTRING_EINVAL;
+        v.hour = src->hour;
+        v.minute = src->minute;
+        v.second = src->second;
+        v.nanosecond = src->nanosecond;
+    }
+
+    if (kind == PSTROBJ_TOML_OFFSET_DATETIME) {
+        if (src->offset < -1439 || src->offset > 1439)
+            return PSTRING_EINVAL;
+        v.offset = src->offset;
+    }
+
+    *dst = v;
+    return PSTRING_OK;
+}
+
+int pstrobj_set_toml_datetime(
+    pstrobj_t *obj, const pstrobj_toml_datetime_t *value
+) {
+    pstrobj_toml_datetime_t v;
+
+    if (!obj || !value || datetime_normalize(&v, value))
+        return PSTRTHROW_EINVAL;
+
+    reset_value(obj);
+    obj->type = PSTROBJ_TOML_DATETIME;
+    obj->as.toml_datetime = v;
+    return PSTRING_OK;
+}
+
+/* Reads exactly `n` digits at `*p`. Returns -1 if there aren't. */
+static int read_digits(const char **p, const char *end, int n) {
+    int value = 0;
+
+    if (end - *p < n)
+        return -1;
+
+    for (int i = 0; i < n; i++) {
+        char c = (*p)[i];
+
+        if (c < '0' || c > '9')
+            return -1;
+        value = value * 10 + (c - '0');
+    }
+
+    *p += n;
+    return value;
+}
+
+static int read_char(const char **p, const char *end, char c) {
+    if (*p >= end || **p != c)
+        return PSTRING_FALSE;
+    (*p)++;
+    return PSTRING_TRUE;
+}
+
+/* HH:MM[:SS[.fraction]] */
+static int parse_time(
+    pstrobj_toml_datetime_t *v, const char **p, const char *end
+) {
+    int hour = read_digits(p, end, 2), minute;
+
+    if (hour < 0 || !read_char(p, end, ':')
+        || (minute = read_digits(p, end, 2)) < 0)
+        return PSTRING_EINVAL;
+
+    v->hour = (uint8_t)hour;
+    v->minute = (uint8_t)minute;
+
+    if (!read_char(p, end, ':'))
+        return PSTRING_OK;
+
+    int second = read_digits(p, end, 2);
+
+    if (second < 0)
+        return PSTRING_EINVAL;
+    v->second = (uint8_t)second;
+
+    if (!read_char(p, end, '.'))
+        return PSTRING_OK;
+
+    uint32_t scale = 100000000u;
+    const char *start = *p;
+
+    for (; *p < end && **p >= '0' && **p <= '9'; (*p)++) {
+        v->nanosecond += (uint32_t)(**p - '0') * scale;
+        scale /= 10;
+    }
+
+    return *p > start ? PSTRING_OK : PSTRING_EINVAL;
+}
+
+int pstrobj_toml_datetime_parse(
+    pstrobj_toml_datetime_t *out, const char *text, size_t length
+) {
+    pstrobj_toml_datetime_t v = { 0 };
+
+    if (!out || !text)
+        return PSTRTHROW_EINVAL;
+    if (length == 0)
+        length = strlen(text);
+
+    const char *p = text, *end = text + length;
+
+    if (length >= 3 && text[2] == ':') {
+        v.kind = PSTROBJ_TOML_LOCAL_TIME;
+        if (parse_time(&v, &p, end))
+            return PSTRTHROW_EINVAL;
+    } else {
+        int year = read_digits(&p, end, 4), month = -1, day = -1;
+
+        if (year < 0 || !read_char(&p, end, '-')
+            || (month = read_digits(&p, end, 2)) < 0 || !read_char(&p, end, '-')
+            || (day = read_digits(&p, end, 2)) < 0)
+            return PSTRTHROW_EINVAL;
+
+        v.year = (int16_t)year;
+        v.month = (uint8_t)month;
+        v.day = (uint8_t)day;
+        v.kind = PSTROBJ_TOML_LOCAL_DATE;
+
+        if (p < end) {
+            if (*p != 'T' && *p != 't' && *p != ' ')
+                return PSTRTHROW_EINVAL;
+            p++;
+            v.kind = PSTROBJ_TOML_LOCAL_DATETIME;
+            if (parse_time(&v, &p, end))
+                return PSTRTHROW_EINVAL;
+        }
+
+        if (p < end && (*p == 'Z' || *p == 'z')) {
+            p++;
+            v.kind = PSTROBJ_TOML_OFFSET_DATETIME;
+        } else if (p < end && (*p == '+' || *p == '-')) {
+            int sign = *p++ == '-' ? -1 : 1;
+            int hours = read_digits(&p, end, 2), minutes = -1;
+
+            if (hours < 0 || hours > 23 || !read_char(&p, end, ':')
+                || (minutes = read_digits(&p, end, 2)) < 0 || minutes > 59)
+                return PSTRTHROW_EINVAL;
+
+            v.offset = (int16_t)(sign * (hours * 60 + minutes));
+            v.kind = PSTROBJ_TOML_OFFSET_DATETIME;
+        }
+    }
+
+    if (p != end || datetime_normalize(out, &v))
+        return PSTRTHROW_EINVAL;
+
+    return PSTRING_OK;
+}
+
+int pstrobj_toml_datetime_format(
+    char *buf, const pstrobj_toml_datetime_t *value
+) {
+    pstrobj_toml_datetime_t v;
+    int len = 0;
+
+    if (!buf || !value || datetime_normalize(&v, value))
+        return PSTRTHROW_EINVAL;
+
+    if (has_date(v.kind))
+        len += snprintf(
+            buf,
+            PSTROBJ_TOML_DATETIME_MAX + 1,
+            "%04d-%02d-%02d",
+            v.year,
+            v.month,
+            v.day
+        );
+
+    if (has_time(v.kind)) {
+        if (has_date(v.kind))
+            buf[len++] = 'T';
+        len += snprintf(
+            buf + len,
+            (size_t)(PSTROBJ_TOML_DATETIME_MAX + 1 - len),
+            "%02d:%02d:%02d",
+            v.hour,
+            v.minute,
+            v.second
+        );
+
+        if (v.nanosecond) {
+            uint32_t ns = v.nanosecond;
+            int digits = 9;
+
+            while (ns % 10 == 0) {
+                ns /= 10;
+                digits--;
+            }
+            len += snprintf(
+                buf + len,
+                (size_t)(PSTROBJ_TOML_DATETIME_MAX + 1 - len),
+                ".%0*lu",
+                digits,
+                (unsigned long)ns
+            );
+        }
+    }
+
+    if (v.kind == PSTROBJ_TOML_OFFSET_DATETIME) {
+        int offset = v.offset < 0 ? -v.offset : v.offset;
+
+        if (v.offset == 0)
+            buf[len++] = 'Z';
+        else
+            len += snprintf(
+                buf + len,
+                (size_t)(PSTROBJ_TOML_DATETIME_MAX + 1 - len),
+                "%c%02d:%02d",
+                v.offset < 0 ? '-' : '+',
+                offset / 60,
+                offset % 60
+            );
+    }
+
+    buf[len] = '\0';
+    return len;
+}
+
 /* Makes `str`, already owned or sliced by the caller, the value of `obj`. */
 static void assign_string(pstrobj_t *obj, const pstring_t *str, int wrap) {
     reset_value(obj);
@@ -894,6 +1161,14 @@ pstrobj_t *pstrobj_expect_dict(const pstrobj_t *obj, int *status) {
 
 void *pstrobj_expect_pointer(const pstrobj_t *obj, int *status) {
     return expect_type(obj, PSTROBJ_POINTER, status) ? obj->as.pointer : NULL;
+}
+
+const pstrobj_toml_datetime_t *pstrobj_expect_toml_datetime(
+    const pstrobj_t *obj, int *status
+) {
+    return expect_type(obj, PSTROBJ_TOML_DATETIME, status)
+        ? &obj->as.toml_datetime
+        : NULL;
 }
 
 int64_t pstrobj_expect_int64(const pstrobj_t *obj, int *status) {
@@ -1353,6 +1628,8 @@ void *pstrobj_query_value(const pstrobj_t *obj, const char *query) {
         return &res->as.string;
     case PSTROBJ_POINTER:
         return &res->as.pointer;
+    case PSTROBJ_TOML_DATETIME:
+        return &res->as.toml_datetime;
     case PSTROBJ_LIST:
         return res->child;
     case PSTROBJ_DICT:
@@ -1388,6 +1665,9 @@ static int copy_value(pstrobj_t *dst, const pstrobj_t *src, int depth) {
         break;
     case PSTROBJ_POINTER:
         dst->as.pointer = src->as.pointer;
+        break;
+    case PSTROBJ_TOML_DATETIME:
+        dst->as.toml_datetime = src->as.toml_datetime;
         break;
     case PSTROBJ_STRING:
         if (pstrdup(&str, src->as.string, dst->allocator))
@@ -1495,6 +1775,15 @@ static int equal_value(const pstrobj_t *a, const pstrobj_t *b, int depth) {
         return a->as.bool_ == b->as.bool_;
     case PSTROBJ_POINTER:
         return a->as.pointer == b->as.pointer;
+    case PSTROBJ_TOML_DATETIME: {
+        const pstrobj_toml_datetime_t *x = &a->as.toml_datetime;
+        const pstrobj_toml_datetime_t *y = &b->as.toml_datetime;
+
+        return x->kind == y->kind && x->year == y->year && x->month == y->month
+            && x->day == y->day && x->hour == y->hour && x->minute == y->minute
+            && x->second == y->second && x->nanosecond == y->nanosecond
+            && x->offset == y->offset;
+    }
     case PSTROBJ_STRING:
         return pstrequal(a->as.string, b->as.string);
     case PSTROBJ_LIST:

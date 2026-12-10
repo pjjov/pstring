@@ -361,7 +361,8 @@ PSTR_API bool pserde_double(pserde_t *s, const char *name, double *value);
 
 /** A string. Loading reuses an owned string, and replaces anything else (a
     slice, such as a wrapped default) with a new string from the allocator.
-    Releasing frees an owned string.
+    Releasing frees an owned string. A TOML date-time loads as its RFC 3339
+    text.
 */
 PSTR_API bool pserde_pstring(pserde_t *s, const char *name, pstring_t *value);
 

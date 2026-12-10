@@ -510,14 +510,17 @@ static int json_key(pserde_t *s, const pstring_t *key) {
 static int json_scalar_write(pserde_t *s, const pstrobj_t *o) {
     struct json_state *j = s->format_data;
     pf_stream_t *st = s->stream;
-    char buf[32];
+    char buf[PSTROBJ_TOML_DATETIME_MAX + 1];
     int len = 0, rc;
 
     if (o->type == PSTROBJ_DOUBLE
         && (len = pstr__format_double(buf, sizeof(buf), o->as.double_)) < 0)
         return len;
+    if (o->type == PSTROBJ_TOML_DATETIME
+        && (len = pstrobj_toml_datetime_format(buf, &o->as.toml_datetime)) < 0)
+        return len;
     if (o->type == PSTROBJ_POINTER || o->type < PSTROBJ_NULL
-        || o->type > PSTROBJ_POINTER)
+        || o->type > PSTROBJ_TOML_DATETIME)
         return PSTRING_EINVAL;
 
     if ((rc = json_before_value(j, st)))
@@ -538,6 +541,8 @@ static int json_scalar_write(pserde_t *s, const pstrobj_t *o) {
         return pf_stream_write_all(st, buf, (size_t)len);
     case PSTROBJ_STRING:
         return json_write_string(st, o->as.string);
+    case PSTROBJ_TOML_DATETIME:
+        return pstr__stream_printf(st, "\"%s\"", buf);
     default:
         return PSTRING_EINVAL;
     }

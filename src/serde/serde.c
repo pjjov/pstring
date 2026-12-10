@@ -662,6 +662,8 @@ static const char *type_name(int type) {
         return "a number";
     case PSTROBJ_STRING:
         return "a string";
+    case PSTROBJ_TOML_DATETIME:
+        return "a date-time";
     case PSTROBJ_LIST:
         return "a list";
     case PSTROBJ_DICT:
@@ -1169,7 +1171,8 @@ static const pstrobj_t *load_scalar(pserde_t *s, const char *expected) {
 }
 
 /* Loading: the pending value as text in `out`, which may use `buf`. A
-   text format gives any scalar as text. */
+   text format gives any scalar as text, and every format a TOML date-time.
+   `size` is at least PSTROBJ_TOML_DATETIME_MAX + 1. */
 static bool load_text(pserde_t *s, pstring_t *out, char *buf, size_t size) {
     struct pserde__impl *I = s->impl;
     const pstrobj_t *o = I->tok.scalar;
@@ -1182,6 +1185,12 @@ static bool load_text(pserde_t *s, pstring_t *out, char *buf, size_t size) {
 
     if (o->type == PSTROBJ_STRING) {
         pstrslice(out, o->as.string, 0, pstrlen(o->as.string));
+        return true;
+    }
+
+    if (o->type == PSTROBJ_TOML_DATETIME) {
+        len = pstrobj_toml_datetime_format(buf, &o->as.toml_datetime);
+        pstrwrapb(out, buf, (size_t)len, (size_t)len);
         return true;
     }
 
@@ -2143,7 +2152,7 @@ bool pserde_double(pserde_t *s, const char *name, double *value) {
 bool pserde_pstring(pserde_t *s, const char *name, pstring_t *value) {
     struct seg g;
     pstring_t text;
-    char buf[32];
+    char buf[PSTROBJ_TOML_DATETIME_MAX + 1];
 
     if (!value)
         return bad_arg(s, "invalid argument");
@@ -2195,7 +2204,7 @@ bool pserde_pstring(pserde_t *s, const char *name, pstring_t *value) {
 bool pserde_buffer(pserde_t *s, const char *name, char *buffer, size_t size) {
     struct seg g;
     pstring_t text;
-    char buf[32];
+    char buf[PSTROBJ_TOML_DATETIME_MAX + 1];
 
     if (!buffer || size == 0)
         return bad_arg(s, "invalid argument");
@@ -2284,7 +2293,7 @@ bool pserde_enum(
 ) {
     struct seg g;
     pstring_t text;
-    char buf[32];
+    char buf[PSTROBJ_TOML_DATETIME_MAX + 1];
 
     if (!values || !value)
         return bad_arg(s, "invalid argument");

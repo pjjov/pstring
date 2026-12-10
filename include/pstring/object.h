@@ -66,6 +66,20 @@ enum pstrobj_type {
     PSTROBJ_LIST,
     PSTROBJ_DICT,
     PSTROBJ_POINTER,
+    /** A TOML date, time or date-time, in `as.toml_datetime`. */
+    PSTROBJ_TOML_DATETIME,
+};
+
+/** Kinds of `pstrobj_toml_datetime_t`, after the four TOML types. */
+enum pstrobj_toml_datetime_kind {
+    /** `1979-05-27T07:32:00Z` or `1979-05-27T00:32:00-07:00`. */
+    PSTROBJ_TOML_OFFSET_DATETIME,
+    /** `1979-05-27T07:32:00`. */
+    PSTROBJ_TOML_LOCAL_DATETIME,
+    /** `1979-05-27`. */
+    PSTROBJ_TOML_LOCAL_DATE,
+    /** `07:32:00`. */
+    PSTROBJ_TOML_LOCAL_TIME,
 };
 
 enum pstrobj_flag {
@@ -74,6 +88,28 @@ enum pstrobj_flag {
 };
 
 struct pstrobj__table;
+
+/** A TOML date, time or date-time. The fields that `kind` doesn't use are
+    0: a local date has no time, a local time has no date, and only an offset
+    date-time has an offset.
+*/
+typedef struct pstrobj_toml_datetime_t {
+    /** 0 to 9999. */
+    int16_t year;
+    /** 1 to 12, and 1 to the length of the month. */
+    uint8_t month, day;
+    /** 0 to 23, 0 to 59, and 0 to 60 (a leap second). */
+    uint8_t hour, minute, second;
+    /** A `pstrobj_toml_datetime_kind`. */
+    uint8_t kind;
+    /** Minutes east of UTC, -1439 to 1439. `Z` is 0. */
+    int16_t offset;
+    /** Fraction of the second, 0 to 999999999. */
+    uint32_t nanosecond;
+} pstrobj_toml_datetime_t;
+
+/** Longest text of a `pstrobj_toml_datetime_t`, without the terminator. */
+#define PSTROBJ_TOML_DATETIME_MAX 35
 
 /** A node of a dynamic object tree.
 
@@ -100,6 +136,7 @@ struct pstrobj_t {
         double double_;
         pstring_t *string;
         void *pointer;
+        pstrobj_toml_datetime_t toml_datetime;
         struct {
             pstrobj_t *tail;
             size_t count;
@@ -221,7 +258,8 @@ PSTR_API pstrobj_t *pstrobj_clone(const pstrobj_t *obj, allocator_t *allocator);
 
 /** Compares the values of `a` and `b` deeply; their own keys are ignored.
     Dicts are equal when they hold the same keys with equal values, in any
-    order. Integers and doubles compare by numeric value.
+    order. Integers and doubles compare by numeric value. TOML date-times
+    compare field by field, so the same instant at two offsets differs.
 */
 PSTR_API int pstrobj_equal(const pstrobj_t *a, const pstrobj_t *b);
 
@@ -284,6 +322,39 @@ PSTR_API int pstrobj_set_double(pstrobj_t *obj, double value);
 PSTR_API int pstrobj_set_list(pstrobj_t *obj);
 PSTR_API int pstrobj_set_dict(pstrobj_t *obj);
 
+/** Sets a TOML date, time or date-time. The fields that `value->kind`
+    doesn't use are stored as 0.
+
+    ```c
+    pstrobj_toml_datetime_t date = { 1979, 5, 27 };
+    date.kind = PSTROBJ_TOML_LOCAL_DATE;
+    pstrobj_set_toml_datetime(obj, &date);
+    ```
+    Errors: EINVAL (NULL, or a field out of range for its kind).
+*/
+PSTR_API int pstrobj_set_toml_datetime(
+    pstrobj_t *obj, const pstrobj_toml_datetime_t *value
+);
+
+/** Parses `text` as one of the TOML date and time forms into `out`: RFC
+    3339 with a space allowed for `T`, a lowercase `t` and `z`, and seconds
+    optional (TOML 1.1). Digits past nanoseconds are dropped.
+    Errors: EINVAL.
+*/
+PSTR_API int pstrobj_toml_datetime_parse(
+    pstrobj_toml_datetime_t *out, const char *text, size_t length
+);
+
+/** Writes `value` as RFC 3339 text to `buf`, which holds at least
+    `PSTROBJ_TOML_DATETIME_MAX + 1` bytes, and returns its length. An offset
+    of 0 is written as `Z`, and the fraction without trailing zeros.
+    JSON and XML save a TOML date-time as this text, in a string.
+    Errors: EINVAL (an invalid value).
+*/
+PSTR_API int pstrobj_toml_datetime_format(
+    char *buf, const pstrobj_toml_datetime_t *value
+);
+
 /** Sets a pointer value. The object does not own it: freeing the object
     leaves the pointer alone. Saving an object with a pointer fails.
     Errors: EINVAL.
@@ -313,6 +384,9 @@ PSTR_API pstring_t *pstrobj_expect_pstring(const pstrobj_t *obj, int *status);
 PSTR_API pstrobj_t *pstrobj_expect_list(const pstrobj_t *obj, int *status);
 PSTR_API pstrobj_t *pstrobj_expect_dict(const pstrobj_t *obj, int *status);
 PSTR_API void *pstrobj_expect_pointer(const pstrobj_t *obj, int *status);
+PSTR_API const pstrobj_toml_datetime_t *pstrobj_expect_toml_datetime(
+    const pstrobj_t *obj, int *status
+);
 
 /** Name: pstrobj_query_*
 
@@ -338,6 +412,7 @@ PSTROBJ__IMPL_QUERY(pstring, pstring_t *)
 PSTROBJ__IMPL_QUERY(list, pstrobj_t *)
 PSTROBJ__IMPL_QUERY(dict, pstrobj_t *)
 PSTROBJ__IMPL_QUERY(pointer, void *)
+PSTROBJ__IMPL_QUERY(toml_datetime, const pstrobj_toml_datetime_t *)
 #undef PSTROBJ__IMPL_QUERY
 
 /** Name: pstrobj_get_*

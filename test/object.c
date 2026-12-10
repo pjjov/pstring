@@ -979,6 +979,165 @@ int test_object_null(int seed, int rep) {
     return 0;
 }
 
+static int datetime_roundtrip(const char *in, const char *out) {
+    pstrobj_toml_datetime_t v;
+    char buf[PSTROBJ_TOML_DATETIME_MAX + 1];
+    int len;
+
+    if (pstrobj_toml_datetime_parse(&v, in, 0))
+        return 0;
+    len = pstrobj_toml_datetime_format(buf, &v);
+    return len == (int)strlen(out) && strcmp(buf, out) == 0;
+}
+
+int test_object_toml_datetime(int seed, int rep) {
+    pstrobj_toml_datetime_t v;
+    pstrobj_t *obj = pstrobj_new(NULL);
+    int status = 0;
+
+    /* parsing and formatting */
+    PF_ASSERT_ALWAYS(
+        datetime_roundtrip("1979-05-27T07:32:00Z", "1979-05-27T07:32:00Z")
+    );
+    PF_ASSERT_ALWAYS(datetime_roundtrip(
+        "1979-05-27 00:32:00.999999-07:00", "1979-05-27T00:32:00.999999-07:00"
+    ));
+    PF_ASSERT_ALWAYS(
+        datetime_roundtrip("1979-05-27t07:32:00+00:00", "1979-05-27T07:32:00Z")
+    );
+    PF_ASSERT_ALWAYS(datetime_roundtrip(
+        "1979-05-27T07:32:00.123456789123", "1979-05-27T07:32:00.123456789"
+    ));
+    PF_ASSERT_ALWAYS(datetime_roundtrip(
+        "0000-01-01T00:00:00.5+23:59", "0000-01-01T00:00:00.5+23:59"
+    ));
+    PF_ASSERT_ALWAYS(datetime_roundtrip("1979-05-27", "1979-05-27"));
+    PF_ASSERT_ALWAYS(datetime_roundtrip("07:32", "07:32:00"));
+    PF_ASSERT_ALWAYS(datetime_roundtrip("23:59:60.25", "23:59:60.25"));
+    PF_ASSERT_ALWAYS(datetime_roundtrip("2024-02-29", "2024-02-29"));
+    PF_ASSERT_ALWAYS(datetime_roundtrip(
+        "9999-12-31T23:59:59.999999999-23:59",
+        "9999-12-31T23:59:59.999999999-23:59"
+    ));
+    PF_ASSERT_ALWAYS(
+        strlen("9999-12-31T23:59:59.999999999-23:59")
+        == PSTROBJ_TOML_DATETIME_MAX
+    );
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_toml_datetime_parse(&v, "1979-05-27T00:32:00-07:00", 0), 0
+    );
+    PF_ASSERT_ALWAYS(v.kind == PSTROBJ_TOML_OFFSET_DATETIME);
+    PF_ASSERT_ALWAYS(v.year == 1979 && v.month == 5 && v.day == 27);
+    PF_ASSERT_ALWAYS(v.hour == 0 && v.minute == 32 && v.offset == -420);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_toml_datetime_parse(&v, "07:32:00", 0), 0);
+    PF_ASSERT_ALWAYS(v.kind == PSTROBJ_TOML_LOCAL_TIME && v.year == 0);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_toml_datetime_parse(&v, "1979-05-27T07:32:00", 10), 0
+    );
+    PF_ASSERT_ALWAYS(v.kind == PSTROBJ_TOML_LOCAL_DATE);
+
+    static const char *const invalid[] = {
+        "1979-5-27",
+        "1979-05-27T",
+        "1979-05-27 ",
+        "1979-13-01",
+        "2023-02-29",
+        "1900-02-29",
+        "1979-04-31",
+        "1979-05-00",
+        "24:00:00",
+        "07:60:00",
+        "07:32:61",
+        "07:32:00.",
+        "07:32:00Z",
+        "1979-05-27Z",
+        "1979-05-27T07:32:00+24:00",
+        "1979-05-27T07:32:00+07",
+        "1979-05-27T07:32:00 ",
+        "+1979-05-27",
+        "",
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); i++)
+        PF_ASSERT_ALWAYS_EQ(
+            pstrobj_toml_datetime_parse(&v, invalid[i], strlen(invalid[i])),
+            PSTRING_EINVAL
+        );
+
+    /* setting normalizes the unused fields */
+    pstrobj_toml_datetime_t date = { 1979, 5, 27, 7, 32, 0 };
+    date.kind = PSTROBJ_TOML_LOCAL_DATE;
+    date.offset = 60;
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_toml_datetime(obj, &date), 0);
+    PF_ASSERT_ALWAYS(obj->type == PSTROBJ_TOML_DATETIME);
+    const pstrobj_toml_datetime_t *got = pstrobj_expect_toml_datetime(
+        obj, &status
+    );
+    PF_ASSERT_ALWAYS(status == 0 && got && got->year == 1979);
+    PF_ASSERT_ALWAYS(got->hour == 0 && got->minute == 0 && got->offset == 0);
+
+    date.month = 2;
+    date.day = 30;
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_toml_datetime(obj, &date), PSTRING_EINVAL);
+    date.kind = 9;
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_toml_datetime(obj, &date), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_toml_datetime(obj, NULL), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS(obj->type == PSTROBJ_TOML_DATETIME);
+
+    PF_ASSERT_ALWAYS_EQ(pstrobj_set_int(obj, 1), 0);
+    PF_ASSERT_ALWAYS(pstrobj_expect_toml_datetime(obj, &status) == NULL);
+    PF_ASSERT_ALWAYS(status == PSTRING_EINVAL);
+    pstrobj_free(obj);
+
+    /* in a tree: query, clone, equal, JSON and XML */
+    pstring_t src = PSTRWRAP("{\"a\":1}"), out = { 0 };
+    obj = pstrobj_from_buffer("json", &src, NULL);
+    PF_ASSERT_ALWAYS_NOT_NULL(obj);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_toml_datetime_parse(&v, "1979-05-27T07:32:00.5+01:30", 0), 0
+    );
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_set_toml_datetime(pstrobj_dict_puts(obj, "when", 0), &v), 0
+    );
+    status = 0;
+    got = pstrobj_query_toml_datetime(obj, "/when", &status);
+    PF_ASSERT_ALWAYS(status == 0 && got && got->offset == 90);
+    PF_ASSERT_ALWAYS(pstrobj_query_value(obj, "/when") == got);
+
+    pstrobj_t *copy = pstrobj_clone(obj, NULL);
+    PF_ASSERT_ALWAYS(pstrobj_equal(obj, copy));
+    v.nanosecond = 0;
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_set_toml_datetime(pstrobj_query(copy, "/when"), &v), 0
+    );
+    PF_ASSERT_ALWAYS(!pstrobj_equal(obj, copy));
+    PF_ASSERT_ALWAYS_EQ(
+        pstrobj_copy_string(
+            pstrobj_query(copy, "/when"), "1979-05-27T07:32:00.5+01:30", 0
+        ),
+        0
+    );
+    PF_ASSERT_ALWAYS(!pstrobj_equal(obj, copy));
+
+    PF_ASSERT_ALWAYS_EQ(pstrobj_to_buffer(obj, "json", &out), 0);
+    PF_ASSERT_ALWAYS(pstrequals(
+        &out, "{\"a\":1,\"when\":\"1979-05-27T07:32:00.5+01:30\"}", 0
+    ));
+    pstrclear(&out);
+    PF_ASSERT_ALWAYS_EQ(pstrobj_to_buffer(obj, "xml", &out), 0);
+    PF_ASSERT_ALWAYS(pstrequals(
+        &out,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><root><a>1</a>"
+        "<when>1979-05-27T07:32:00.5+01:30</when></root>",
+        0
+    ));
+
+    pstrfree(&out);
+    pstrobj_free(copy);
+    pstrobj_free(obj);
+    return 0;
+}
+
 const pf_test_t suite_object[] = {
     { test_object_uint64, "/pstring/object/uint64" },
     { test_object_null, "/pstring/object/null" },
@@ -1006,5 +1165,6 @@ const pf_test_t suite_object[] = {
     { test_object_xml_load, "/pstring/object/xml_load" },
     { test_object_xml_save, "/pstring/object/xml_save" },
     { test_object_json_pretty, "/pstring/object/json_pretty" },
+    { test_object_toml_datetime, "/pstring/object/toml_datetime" },
     { 0 },
 };
