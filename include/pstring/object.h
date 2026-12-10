@@ -16,6 +16,10 @@
     `pstrobj_t` represents a dynamically typed object which can be saved to and
     loaded from various formats. The whole object is kept in memory.
 
+    When a document fails to load, `pserde_last_error()` from
+    `<pstring/serde.h>` gives the reason and its line, such as `duplicate key
+    at line 3`. The cpolyfill exception carries the same message.
+
     Loading, saving, cloning, comparing and merging walk the tree recursively
     and refuse trees nested deeper than `PSTROBJ_MAX_DEPTH` levels (ERANGE, or
     EOBJECT for a document that fails to load). `pstrobj_free` has no limit.

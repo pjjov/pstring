@@ -759,16 +759,14 @@ static pstrobj_t *xml_parse_element(
     return result;
 }
 
-static int xml_load(
-    pf_stream_t *stream, allocator_t *allocator, pstrobj_t **out
-) {
+static int xml_load(pserde_t *s, pstrobj_t **out) {
     pstring_t buffer = { 0 };
     char chunk[4096];
     pf_ssize_t n;
 
     *out = NULL;
 
-    while ((n = pf_stream_read(stream, chunk, sizeof(chunk))) > 0) {
+    while ((n = pf_stream_read(s->stream, chunk, sizeof(chunk))) > 0) {
         if (pstrcats(&buffer, chunk, (size_t)n)) {
             pstrfree(&buffer);
             return PSTRING_ENOMEM;
@@ -778,7 +776,7 @@ static int xml_load(
     struct xml_parser x = {
         .p = pstrbuf(&buffer),
         .end = pstrend(&buffer),
-        .alloc = allocator,
+        .alloc = s->allocator,
         .error = 0,
     };
 
@@ -798,6 +796,21 @@ static int xml_load(
     if (!x.error && x.p < x.end)
         x.error = PSTRING_EINVAL; /* content after the root element */
 
+    if (x.error && x.error != PSTRING_ENOMEM) {
+        size_t line = 1;
+
+        for (const char *p = pstrbuf(&buffer); p < x.p && p < x.end; p++)
+            line += *p == '\n';
+
+        pserde_fail(
+            s,
+            PSTRING_EOBJECT,
+            "%s at line %zu",
+            x.error == PSTRING_ERANGE ? "nested too deeply" : "syntax error",
+            line
+        );
+    }
+
     pstrfree(&buffer);
 
     if (x.error) {
@@ -814,10 +827,12 @@ pstrobj_t *pstrobj_load_xml(pf_stream_t *stream, allocator_t *allocator) {
     if (!stream)
         return PSTRTHROW_NULL(PSTRING_EINVAL);
 
-    pstrobj_t *result;
-    int rc = xml_load(stream, allocator, &result);
+    int rc = PSTRING_OK;
+    pstrobj_t *result = pserde__load_tree(&pserde__xml, stream, allocator, &rc);
 
-    return rc ? PSTRTHROW_NULL(rc) : result;
+    if (!result)
+        PSTRTHROW(rc, pserde_last_error());
+    return result;
 }
 
 const pserde_format_t pserde__xml = {

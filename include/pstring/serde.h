@@ -533,8 +533,10 @@ struct pserde_format_t {
     /* Reader: a syntax error is EOBJECT. */
     int (*read)(pserde_t *s, pserde_scan_t *token);
 
-    /* Whole trees. */
-    int (*load)(pf_stream_t *stream, allocator_t *allocator, pstrobj_t **out);
+    /* Whole trees. `load` reads `s->stream` into a tree allocated with
+       `s->allocator`, and may report where a syntax error is with
+       `pserde_fail`, as in "syntax error at line 3". */
+    int (*load)(pserde_t *s, pstrobj_t **out);
     int (*save)(const pstrobj_t *obj, pf_stream_t *stream, int indent);
 };
 

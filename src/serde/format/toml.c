@@ -14,6 +14,7 @@
 #include <pstring/unicode.h>
 
 #include <cpolyfill/io.h>
+#include <cpolyfill/unicode.h>
 
 #include <math.h>
 #include <stdint.h>
@@ -51,7 +52,23 @@ struct toml_parser {
     int depth;        /* of `table`: the root is 0 */
     pstring_t key;    /* the key part being read */
     pstring_t str;    /* the string or number being read */
+
+    /* The first syntax error: what it is, and where. */
+    const char *message;
+    const char *errorAt;
 };
+
+/* Records a syntax error at `where`, unless one was already found, and
+   returns EOBJECT. */
+static int syntax_error(
+    struct toml_parser *t, const char *where, const char *message
+) {
+    if (!t->message) {
+        t->message = message;
+        t->errorAt = where;
+    }
+    return PSTRING_EOBJECT;
+}
 
 static int is_ws(char c) { return c == ' ' || c == '\t'; }
 
@@ -98,7 +115,7 @@ static int skip_comment(struct toml_parser *t) {
         if (*t->p == '\r' && t->end - t->p >= 2 && t->p[1] == '\n')
             continue;
         if (is_control((unsigned char)*t->p))
-            return PSTRING_EOBJECT;
+            return syntax_error(t, t->p, "control character in a comment");
     }
 
     return PSTRING_OK;
@@ -124,7 +141,9 @@ static int end_line(struct toml_parser *t) {
     skip_ws(t);
     if ((rc = skip_comment(t)))
         return rc;
-    return t->p == t->end || read_newline(t) ? PSTRING_OK : PSTRING_EOBJECT;
+    if (t->p == t->end || read_newline(t))
+        return PSTRING_OK;
+    return syntax_error(t, t->p, "expected the end of the line");
 }
 
 static int append(pstring_t *dst, const char *src, size_t len) {
@@ -170,11 +189,12 @@ static int hex_value(char c) {
 
 /* An escape after the backslash at `t->p - 1`, in a basic string. */
 static int read_escape(struct toml_parser *t, pstring_t *dst) {
+    const char *start = t->p - 1;
     char c;
     int digits = 0;
 
     if (t->p >= t->end)
-        return PSTRING_EOBJECT;
+        return syntax_error(t, start, "invalid escape");
 
     switch ((c = *t->p++)) {
         /* clang-format off */
@@ -189,25 +209,25 @@ static int read_escape(struct toml_parser *t, pstring_t *dst) {
     case 'x': digits = 2; break;
     case 'u': digits = 4; break;
     case 'U': digits = 8; break;
-    default: return PSTRING_EOBJECT;
+    default: return syntax_error(t, start, "invalid escape");
         /* clang-format on */
     }
 
     uint32_t code = 0;
 
     if (t->end - t->p < digits)
-        return PSTRING_EOBJECT;
+        return syntax_error(t, start, "invalid escape");
 
     for (int i = 0; i < digits; i++) {
         int v = hex_value(*t->p++);
 
         if (v < 0)
-            return PSTRING_EOBJECT;
+            return syntax_error(t, start, "invalid escape");
         code = code << 4 | (uint32_t)v;
     }
 
     if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))
-        return PSTRING_EOBJECT;
+        return syntax_error(t, start, "escape of an invalid code point");
 
     return append_code(dst, code);
 }
@@ -215,9 +235,11 @@ static int read_escape(struct toml_parser *t, pstring_t *dst) {
 /* After a backslash that ends a line in a multi-line basic string: skips
    whitespace and newlines up to the next character. */
 static int trim_line_end(struct toml_parser *t) {
+    const char *start = t->p - 1;
+
     skip_ws(t);
     if (!read_newline(t))
-        return PSTRING_EOBJECT;
+        return syntax_error(t, start, "invalid escape");
 
     for (;;) {
         skip_ws(t);
@@ -229,12 +251,13 @@ static int trim_line_end(struct toml_parser *t) {
 /* Appends a string at `t->p` (at its opening quote) to `dst`. Multi-line
    strings are refused unless `multiline` is set. */
 static int read_string(struct toml_parser *t, pstring_t *dst, int multiline) {
+    const char *open = t->p;
     char quote = *t->p;
     int basic = quote == '"', many = at3(t, quote);
     int rc;
 
     if (many && !multiline)
-        return PSTRING_EOBJECT;
+        return syntax_error(t, open, "a key can't be a multi-line string");
 
     t->p += many ? 3 : 1;
     if (many)
@@ -244,7 +267,7 @@ static int read_string(struct toml_parser *t, pstring_t *dst, int multiline) {
 
     for (;;) {
         if (t->p >= t->end)
-            return PSTRING_EOBJECT;
+            return syntax_error(t, open, "unterminated string");
 
         char c = *t->p;
 
@@ -263,7 +286,7 @@ static int read_string(struct toml_parser *t, pstring_t *dst, int multiline) {
             while (t->p + quotes < t->end && t->p[quotes] == quote)
                 quotes++;
             if (quotes > 5)
-                return PSTRING_EOBJECT;
+                return syntax_error(t, t->p, "too many quotes");
 
             t->p += quotes;
             return append(dst, t->p - quotes, quotes - 3);
@@ -288,12 +311,16 @@ static int read_string(struct toml_parser *t, pstring_t *dst, int multiline) {
 
         if (many && (c == '\n' || c == '\r')) {
             if (!read_newline(t))
-                return PSTRING_EOBJECT;
+                return syntax_error(t, t->p, "control character in a string");
             continue;
         }
 
-        if (is_control((unsigned char)c))
-            return PSTRING_EOBJECT;
+        if (is_control((unsigned char)c)) {
+            /* a newline in a one-line string is most likely its end */
+            if (c == '\n' || c == '\r')
+                return syntax_error(t, open, "unterminated string");
+            return syntax_error(t, t->p, "control character in a string");
+        }
         t->p++;
     }
 }
@@ -311,7 +338,7 @@ static int read_key_part(struct toml_parser *t) {
         t->p++;
 
     if (t->p == start)
-        return PSTRING_EOBJECT;
+        return syntax_error(t, t->p, "expected a key");
     return append(&t->key, start, (size_t)(t->p - start));
 }
 
@@ -340,7 +367,8 @@ static int add_node(
 
     if ((rc = pstrobj__append(container, node))) {
         pstrobj_free(node);
-        return rc == PSTRING_EEXIST ? PSTRING_EOBJECT : rc;
+        return rc == PSTRING_EEXIST ? syntax_error(t, t->p, "duplicate key")
+                                    : rc;
     }
 
     *out = node;
@@ -359,7 +387,7 @@ static int add_container(
     int rc;
 
     if (depth >= PSTROBJ_MAX_DEPTH)
-        return PSTRING_EOBJECT;
+        return syntax_error(t, t->p, "nested too deeply");
     if ((rc = add_node(t, parent, key, out)))
         return rc;
 
@@ -371,10 +399,11 @@ static int read_value(struct toml_parser *t, pstrobj_t *obj, int depth);
 static int read_keyval(struct toml_parser *t, pstrobj_t *table, int depth);
 
 static int read_array(struct toml_parser *t, pstrobj_t *obj, int depth) {
+    const char *open = t->p;
     int rc;
 
     if (depth >= PSTROBJ_MAX_DEPTH)
-        return PSTRING_EOBJECT;
+        return syntax_error(t, t->p, "nested too deeply");
 
     obj->type = PSTROBJ_LIST;
     t->p++; /* '[' */
@@ -388,6 +417,8 @@ static int read_array(struct toml_parser *t, pstrobj_t *obj, int depth) {
             t->p++;
             return PSTRING_OK;
         }
+        if (t->p == t->end)
+            return syntax_error(t, open, "unterminated array");
 
         if ((rc = add_node(t, obj, NULL, &item))
             || (rc = read_value(t, item, depth + 1)) || (rc = skip_blank(t)))
@@ -398,17 +429,20 @@ static int read_array(struct toml_parser *t, pstrobj_t *obj, int depth) {
         } else if (at(t, ']')) {
             t->p++;
             return PSTRING_OK;
+        } else if (t->p == t->end) {
+            return syntax_error(t, open, "unterminated array");
         } else {
-            return PSTRING_EOBJECT;
+            return syntax_error(t, t->p, "expected ',' or ']'");
         }
     }
 }
 
 static int read_inline_table(struct toml_parser *t, pstrobj_t *obj, int depth) {
+    const char *open = t->p;
     int rc;
 
     if (depth >= PSTROBJ_MAX_DEPTH)
-        return PSTRING_EOBJECT;
+        return syntax_error(t, t->p, "nested too deeply");
 
     obj->type = PSTROBJ_DICT;
     t->p++; /* '{' */
@@ -417,6 +451,8 @@ static int read_inline_table(struct toml_parser *t, pstrobj_t *obj, int depth) {
         return rc;
 
     while (!at(t, '}')) {
+        if (t->p == t->end)
+            return syntax_error(t, open, "unterminated inline table");
         if ((rc = read_keyval(t, obj, depth)) || (rc = skip_blank(t)))
             return rc;
 
@@ -424,8 +460,10 @@ static int read_inline_table(struct toml_parser *t, pstrobj_t *obj, int depth) {
             t->p++;
             if ((rc = skip_blank(t)))
                 return rc;
+        } else if (t->p == t->end) {
+            return syntax_error(t, open, "unterminated inline table");
         } else if (!at(t, '}')) {
-            return PSTRING_EOBJECT;
+            return syntax_error(t, t->p, "expected ',' or '}'");
         }
     }
 
@@ -487,7 +525,7 @@ static int set_radix(pstrobj_t *obj, const char *s, size_t len) {
         if (s[i] == '_')
             continue;
         if (value > ((uint64_t)INT64_MAX >> shift))
-            return PSTRING_EOBJECT;
+            return PSTRING_ERANGE;
         value = value << shift | (uint64_t)hex_value(s[i]);
     }
 
@@ -569,7 +607,7 @@ static int set_number(
         unsigned d = (unsigned)(*p - '0');
 
         if (value > (limit - d) / 10)
-            return PSTRING_EOBJECT;
+            return PSTRING_ERANGE;
         value = value * 10 + d;
     }
 
@@ -609,7 +647,7 @@ static int set_datetime(struct toml_parser *t, pstrobj_t *obj, int isTime) {
     pstrobj_toml_datetime_t v;
 
     if (pstrobj__toml_datetime_parse(&v, start, (size_t)(t->p - start)))
-        return PSTRING_EOBJECT;
+        return syntax_error(t, start, "invalid date or time");
 
     obj->type = PSTROBJ_TOML_DATETIME;
     obj->as.toml_datetime = v;
@@ -635,7 +673,7 @@ static int read_value(struct toml_parser *t, pstrobj_t *obj, int depth) {
     int rc;
 
     if (left == 0)
-        return PSTRING_EOBJECT;
+        return syntax_error(t, p, "expected a value");
 
     switch (*p) {
     case '"':
@@ -651,7 +689,7 @@ static int read_value(struct toml_parser *t, pstrobj_t *obj, int depth) {
     case 't':
     case 'f':
         if (!read_word(t, "true") && !read_word(t, "false"))
-            return PSTRING_EOBJECT;
+            return syntax_error(t, p, "invalid value");
         obj->type = PSTROBJ_BOOL;
         obj->as.bool_ = *p == 't';
         return PSTRING_OK;
@@ -669,8 +707,14 @@ static int read_value(struct toml_parser *t, pstrobj_t *obj, int depth) {
         t->p++;
 
     if (t->p == p)
-        return PSTRING_EOBJECT;
-    return set_number(t, obj, p, (size_t)(t->p - p));
+        return syntax_error(t, p, "expected a value");
+
+    rc = set_number(t, obj, p, (size_t)(t->p - p));
+    if (rc == PSTRING_ERANGE)
+        return syntax_error(t, p, "integer out of range");
+    if (rc == PSTRING_EOBJECT)
+        return syntax_error(t, p, "invalid number");
+    return rc;
 }
 
 /* `key = value`, with a dotted key relative to `table` at `depth`. */
@@ -700,7 +744,7 @@ static int read_keyval(struct toml_parser *t, pstrobj_t *table, int depth) {
             node->type != PSTROBJ_DICT
             || (node->flags & (TOML_EXPLICIT | TOML_FROZEN))
         ) {
-            return PSTRING_EOBJECT;
+            return syntax_error(t, t->p, "key already defined");
         }
 
         node->flags |= TOML_PENDING;
@@ -709,7 +753,7 @@ static int read_keyval(struct toml_parser *t, pstrobj_t *table, int depth) {
     }
 
     if (!at(t, '='))
-        return PSTRING_EOBJECT;
+        return syntax_error(t, t->p, "expected '='");
     t->p++;
     skip_ws(t);
 
@@ -768,7 +812,7 @@ static int read_header(struct toml_parser *t, pstrobj_t *root) {
             } else if (
                 node->type != PSTROBJ_DICT || (node->flags & TOML_FROZEN)
             ) {
-                return PSTRING_EOBJECT;
+                return syntax_error(t, t->p, "key already defined");
             }
 
             table = node;
@@ -787,7 +831,7 @@ static int read_header(struct toml_parser *t, pstrobj_t *root) {
                 node->type != PSTROBJ_LIST
                 || !(node->flags & TOML_ARRAY_OF_TABLES)
             ) {
-                return PSTRING_EOBJECT;
+                return syntax_error(t, t->p, "key already defined");
             }
 
             if ((rc = add_container(
@@ -805,7 +849,12 @@ static int read_header(struct toml_parser *t, pstrobj_t *root) {
                 node->type != PSTROBJ_DICT
                 || (node->flags & (TOML_EXPLICIT | TOML_PENDING | TOML_FROZEN))
             ) {
-                return PSTRING_EOBJECT;
+                return syntax_error(
+                    t,
+                    t->p,
+                    node->type == PSTROBJ_DICT ? "table already defined"
+                                               : "key already defined"
+                );
             }
 
             table = node;
@@ -816,11 +865,9 @@ static int read_header(struct toml_parser *t, pstrobj_t *root) {
         break;
     }
 
-    if (!at(t, ']'))
-        return PSTRING_EOBJECT;
+    if (!at(t, ']') || (many && (t->end - t->p < 2 || t->p[1] != ']')))
+        return syntax_error(t, t->p, many ? "expected ']]'" : "expected ']'");
     t->p++;
-    if (many && !at(t, ']'))
-        return PSTRING_EOBJECT;
     t->p += many;
 
     t->table = table;
@@ -863,16 +910,33 @@ static void clear_flags(pstrobj_t *root) {
     }
 }
 
-static int toml_load(
-    pf_stream_t *stream, allocator_t *allocator, pstrobj_t **out
+/* Reports `message` with the line of `where` in `text`. */
+static void report_error(
+    pserde_t *s, const char *text, const char *where, const char *message
 ) {
+    size_t line = 1;
+
+    for (const char *p = text; p < where; p++)
+        line += *p == '\n';
+
+    pserde_fail(
+        s,
+        PSTRING_EOBJECT,
+        "%s at line %zu",
+        message ? message : "syntax error",
+        line
+    );
+}
+
+static int toml_load(pserde_t *s, pstrobj_t **out) {
+    allocator_t *allocator = s->allocator;
     pstring_t buffer = { 0 };
     char chunk[4096];
     pf_ssize_t n;
 
     *out = NULL;
 
-    while ((n = pf_stream_read(stream, chunk, sizeof(chunk))) > 0) {
+    while ((n = pf_stream_read(s->stream, chunk, sizeof(chunk))) > 0) {
         if (pstrcats(&buffer, chunk, (size_t)n)) {
             pstrfree(&buffer);
             return PSTRING_ENOMEM;
@@ -884,7 +948,12 @@ static int toml_load(
         return PSTRING_EIO;
     }
 
-    if (!pstrisutf8(&buffer)) {
+    size_t valid = pf_utf8_valid_prefix(pstrbuf(&buffer), pstrlen(&buffer));
+
+    if (valid != pstrlen(&buffer)) {
+        report_error(
+            s, pstrbuf(&buffer), pstrbuf(&buffer) + valid, "invalid UTF-8"
+        );
         pstrfree(&buffer);
         return PSTRING_EOBJECT;
     }
@@ -906,6 +975,11 @@ static int toml_load(
         t.table = root;
         rc = read_document(&t, root);
     }
+
+    if (rc && rc != PSTRING_ENOMEM)
+        report_error(
+            s, pstrbuf(&buffer), t.message ? t.errorAt : t.p, t.message
+        );
 
     pstrfree(&t.key);
     pstrfree(&t.str);
@@ -1178,10 +1252,14 @@ pstrobj_t *pstrobj_load_toml(pf_stream_t *stream, allocator_t *allocator) {
     if (!stream)
         return PSTRTHROW_NULL(PSTRING_EINVAL);
 
-    pstrobj_t *result;
-    int rc = toml_load(stream, allocator, &result);
+    int rc = PSTRING_OK;
+    pstrobj_t *result = pserde__load_tree(
+        &pserde__toml, stream, allocator, &rc
+    );
 
-    return rc ? PSTRTHROW_NULL(rc) : result;
+    if (!result)
+        PSTRTHROW(rc, pserde_last_error());
+    return result;
 }
 
 int pstrobj_save_toml(const pstrobj_t *obj, pf_stream_t *stream) {

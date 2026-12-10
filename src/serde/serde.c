@@ -1391,7 +1391,7 @@ static int prepare(pserde_t *s) {
                 return s->error;
             I->read = f->read;
         } else {
-            if ((rc = f->load(s->stream, s->allocator, &I->loaded))) {
+            if ((rc = f->load(s, &I->loaded))) {
                 stop_with(s, rc, read_message(rc));
                 return rc;
             }
@@ -1707,15 +1707,19 @@ pstrobj_t *pserde__load_tree(
     struct builder b;
     pserde_t s;
 
-    if (format->load) {
-        *rc = format->load(stream, allocator, &tree);
-        return *rc ? NULL : tree;
-    }
-
     if ((*rc = init_impl(&s, format, PSERDE_LOAD, stream)))
         return NULL;
 
     s.allocator = allocator;
+
+    if (format->load) {
+        if ((*rc = format->load(&s, &tree)) && !s.failed)
+            fail(&s, *rc, "%s", read_message(*rc));
+        if (*rc)
+            set_last_error(pstrbuf(&s.message));
+        pserde_free(&s);
+        return *rc ? NULL : tree;
+    }
 
     if (!(tree = pstrobj__new(allocator))) {
         pserde_free(&s);
@@ -1738,6 +1742,8 @@ pstrobj_t *pserde__load_tree(
 
     builder_free(&b);
     *rc = s.failed ? s.error : PSTRING_OK;
+    if (*rc)
+        set_last_error(pstrbuf(&s.message));
     pserde_free(&s);
 
     if (*rc) {

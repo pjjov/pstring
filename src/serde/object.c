@@ -508,7 +508,10 @@ pstrobj_t *pstrobj_from_stream(
 
     int rc = PSTRING_OK;
     pstrobj_t *result = pserde__load_tree(f, stream, allocator, &rc);
-    return result ? result : PSTRTHROW_NULL(rc);
+
+    if (!result)
+        PSTRTHROW(rc, pserde_last_error());
+    return result;
 }
 
 int pstrobj_to_stream(

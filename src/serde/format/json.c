@@ -580,7 +580,9 @@ pstrobj_t *pstrobj_load_json(pf_stream_t *stream, allocator_t *allocator) {
     pstrobj_t *obj = pserde__load_tree(&pserde__json, stream, allocator, &rc);
 
     if (!obj)
-        return PSTRTHROW_NULL(rc == PSTRING_ENOMEM ? rc : PSTRING_EOBJECT);
+        PSTRTHROW(
+            rc == PSTRING_ENOMEM ? rc : PSTRING_EOBJECT, pserde_last_error()
+        );
 
     return obj;
 }

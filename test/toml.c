@@ -495,6 +495,75 @@ int test_toml_serde(int seed, int rep) {
     return 0;
 }
 
+/* Whether loading `text` in `format` fails with `message`. */
+static int fails_with(const char *format, const char *text, const char *msg) {
+    pstring_t src;
+    pstrobj_t *obj;
+
+    pstrwrap(&src, (char *)text, strlen(text), 0);
+    obj = pstrobj_from_buffer(format, &src, NULL);
+    pstrobj_free(obj);
+
+    if (obj || strcmp(pserde_last_error(), msg) != 0) {
+        fprintf(
+            stderr, "%s: got \"%s\"\n", text, obj ? "" : pserde_last_error()
+        );
+        return 0;
+    }
+    return 1;
+}
+
+int test_toml_errors(int seed, int rep) {
+    static const struct {
+        const char *text, *message;
+    } cases[] = {
+        { "a", "expected '=' at line 1" },
+        { "a = 1\n\nb = 2 c", "expected the end of the line at line 3" },
+        { "a = 1\nb = \"x\n", "unterminated string at line 2" },
+        { "a = 1\nb = \"\"\"x\n\n\n", "unterminated string at line 2" },
+        { "a = '''\n\n'''\nb = \"\\q\"", "invalid escape at line 4" },
+        { "a = \"\\uD800\"", "escape of an invalid code point at line 1" },
+        { "a = 1\na = 2", "duplicate key at line 2" },
+        { "[a]\n\n[a]", "table already defined at line 3" },
+        { "a = 1\n[a.b]", "key already defined at line 2" },
+        { "a = 9223372036854775808", "integer out of range at line 1" },
+        { "\n\na = 01", "invalid number at line 3" },
+        { "a = 1979-02-30", "invalid date or time at line 1" },
+        { "a = [\n1,\n2\n3]", "expected ',' or ']' at line 4" },
+        { "a = [\n1,\n", "unterminated array at line 1" },
+        { "a = { b = 1 c = 2 }", "expected ',' or '}' at line 1" },
+        { "a = tru", "invalid value at line 1" },
+        { "a = 1\n\n= 2", "expected a key at line 3" },
+        { "[[a]\n", "expected ']]' at line 1" },
+        { "# \x01", "control character in a comment at line 1" },
+        { "a = 1\nb = \"\xC3\x28\"", "invalid UTF-8 at line 2" },
+        { "\"\"\"a\"\"\" = 1", "a key can't be a multi-line string at line 1" },
+    };
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++)
+        PF_ASSERT_ALWAYS(fails_with("toml", cases[i].text, cases[i].message));
+
+    /* the other formats, and serde */
+    PF_ASSERT_ALWAYS(
+        fails_with("json", "{\n\"a\": 1,\n}", "syntax error at line 3")
+    );
+    PF_ASSERT_ALWAYS(
+        fails_with("xml", "<a>\n<b>\n</a>", "syntax error at line 3")
+    );
+
+    struct config c = { 0 };
+    pstring_t text = PSTRWRAP("name = \"svc\"\nport = 80 80\n");
+    PF_ASSERT_ALWAYS_EQ(
+        pserde_load_buffer("toml", &text, config_fields, &c), PSTRING_EOBJECT
+    );
+    PF_ASSERT_ALWAYS(
+        strcmp(pserde_last_error(), "expected the end of the line at line 2")
+        == 0
+    );
+    pserde_release(config_fields, &c, NULL);
+    return 0;
+}
+
 const pf_test_t suite_toml[] = {
     { test_toml_load, "/pstring/toml/load" },
     { test_toml_datetime, "/pstring/toml/datetime" },
@@ -503,5 +572,6 @@ const pf_test_t suite_toml[] = {
     { test_toml_save, "/pstring/toml/save" },
     { test_toml_save_errors, "/pstring/toml/save_errors" },
     { test_toml_serde, "/pstring/toml/serde" },
+    { test_toml_errors, "/pstring/toml/errors" },
     { 0 },
 };
