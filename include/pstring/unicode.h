@@ -17,6 +17,8 @@
       of many codepoints: a letter with its accents, a flag or an emoji family,
     - columns, the space that text takes up in a terminal.
 
+    Codepoints and clusters can be read in either direction.
+
     ```c
     pstring_t str = PSTRWRAP("né 👨‍👩‍👧");
     pstring_t chr = { 0 };
@@ -31,7 +33,7 @@
     Grapheme clusters, columns and character classes require tables that can be
     excluded from the library with the `unicode_tables` build option. In that
     case, `PSTRING_NO_UNICODE_TABLES` is defined and only the functions up to
-    and including `pstrnextcode` are available.
+    and including `pstrprevcode` are available.
 
     For letter case, see `<pstring/casing.h>`.
 */
@@ -97,6 +99,26 @@ PSTR_API int pstrtruncate(pstring_t *str, size_t max);
 */
 PSTR_API int pstrnextcode(pstring_t *out, const pstring_t *str, uint32_t *code);
 
+/** Stores the codepoint of `str` that comes before `out` in `code`, if it's not
+    `NULL`, and changes `out` to a slice of its bytes. Before the first one,
+    `PSTRING_ENOENT` is returned and `out` is left unchanged.
+
+    To start from the last codepoint, initialize `out` with `{ 0 }`:
+
+    ```c
+    uint32_t code;
+    pstring_t chr = { 0 };
+    while (pstrprevcode(&chr, &str, &code) == PSTRING_OK)
+        printf("U+%04X\n", (unsigned)code);
+    ```
+
+    `out` can also be a slice of `str`, to start from its start. The codepoints
+    are the same as those of `pstrnextcode`, also for invalid bytes.
+
+    Errors: EINVAL, ENOENT.
+*/
+PSTR_API int pstrprevcode(pstring_t *out, const pstring_t *str, uint32_t *code);
+
 #ifndef PSTRING_NO_UNICODE_TABLES
 
 /** Changes `out` to a slice of the grapheme cluster that comes after it in
@@ -109,6 +131,15 @@ PSTR_API int pstrnextcode(pstring_t *out, const pstring_t *str, uint32_t *code);
     Errors: EINVAL, ENOENT.
 */
 PSTR_API int pstrnextgrapheme(pstring_t *out, const pstring_t *str);
+
+/** Changes `out` to a slice of the grapheme cluster that comes before it in
+    `str`. It is used in the same way as `pstrprevcode`, and finds the same
+    clusters as `pstrnextgrapheme`. If `out` is a slice of `str`, it should
+    start between two clusters.
+
+    Errors: EINVAL, ENOENT.
+*/
+PSTR_API int pstrprevgrapheme(pstring_t *out, const pstring_t *str);
 
 /** Returns the number of columns `str` takes up in a terminal.
 
@@ -199,9 +230,19 @@ PSTR_API int pstrcode_ispunct(uint32_t code);
    it was replaced, because it's not valid. */
 int pstr__read_code(const char **chr, const char *end, uint32_t *code);
 
+/* Reads the codepoint that ends at `*chr`, which must be after `begin`, and
+   moves `*chr` to its start. Returns false if it was replaced. */
+int pstr__read_prev_code(const char **chr, const char *begin, uint32_t *code);
+
 /* Finds the end of `out` in `str`, where the next item starts. Returns ENOENT
    if there are no more items. */
 int pstr__next_start(
+    const char **chr, const pstring_t *out, const pstring_t *str
+);
+
+/* Finds the start of `out` in `str`, where the previous item ends. Returns
+   ENOENT if there are no more items. */
+int pstr__prev_start(
     const char **chr, const pstring_t *out, const pstring_t *str
 );
 

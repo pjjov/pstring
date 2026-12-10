@@ -69,11 +69,9 @@ static void cluster_push(cluster_t *c, unsigned word) {
     c->prev = type;
 }
 
-/* Checks if a codepoint belongs to the cluster before it. */
-static int cluster_joins(const cluster_t *c, unsigned word) {
-    unsigned prev = c->prev;
-    unsigned next = word & UNICODE_BREAK;
-
+/* Applies the rules of UAX #29 that only depend on the break properties of
+   two adjacent codepoints. Returns -1 if the other rules decide. */
+static int pair_joins(unsigned prev, unsigned next) {
     /* GB3, GB4, GB5 */
     if (prev == BREAK_CR && next == BREAK_LF)
         return 1;
@@ -97,6 +95,15 @@ static int cluster_joins(const cluster_t *c, unsigned word) {
     if (prev == BREAK_LVT || prev == BREAK_T)
         return next == BREAK_T;
 
+    return -1;
+}
+
+/* Checks if a codepoint belongs to the cluster before it. */
+static int cluster_joins(const cluster_t *c, unsigned word) {
+    int joins = pair_joins(c->prev, word & UNICODE_BREAK);
+    if (joins >= 0)
+        return joins;
+
     /* GB9c */
     if (c->conjunct == 2 && (word & UNICODE_CONJUNCT) == CONJUNCT_CONSONANT)
         return 1;
@@ -106,8 +113,89 @@ static int cluster_joins(const cluster_t *c, unsigned word) {
         return 1;
 
     /* GB12, GB13 */
-    return prev == BREAK_REGIONAL_INDICATOR && next == BREAK_REGIONAL_INDICATOR
+    return c->prev == BREAK_REGIONAL_INDICATOR
+        && (word & UNICODE_BREAK) == BREAK_REGIONAL_INDICATOR
         && c->indicators % 2 == 1;
+}
+
+/* Reads the property word of the codepoint that ends at `*chr`. */
+static unsigned read_prev_word(const char **chr, const char *begin) {
+    uint32_t code;
+    pstr__read_prev_code(chr, begin, &code);
+    return unicode_find(code);
+}
+
+/* Checks if the codepoint with the property word `next` belongs to the
+   cluster before it, whose last codepoint has the word `prev` and starts at
+   `chr`. The text between `begin` and `chr` is read for the context. */
+static int cluster_joins_back(
+    unsigned prev, unsigned next, const char *chr, const char *begin
+) {
+    int joins = pair_joins(prev & UNICODE_BREAK, next & UNICODE_BREAK);
+    if (joins >= 0)
+        return joins;
+
+    /* GB9c: Consonant [Extend Linker]* Linker [Extend Linker]* x Consonant */
+    if ((next & UNICODE_CONJUNCT) == CONJUNCT_CONSONANT) {
+        const char *at = chr;
+        int linked = 0;
+        unsigned word = prev;
+        for (;;) {
+            unsigned conjunct = word & UNICODE_CONJUNCT;
+            if (conjunct == CONJUNCT_CONSONANT)
+                return linked;
+            if (conjunct != CONJUNCT_LINKER && conjunct != CONJUNCT_EXTEND)
+                break;
+            linked |= conjunct == CONJUNCT_LINKER;
+            if (at == begin)
+                break;
+            word = read_prev_word(&at, begin);
+        }
+    }
+
+    /* GB11: ExtPict Extend* ZWJ x ExtPict */
+    if ((next & UNICODE_PICTOGRAPHIC) && (prev & UNICODE_BREAK) == BREAK_ZWJ) {
+        const char *at = chr;
+        while (at > begin) {
+            unsigned word = read_prev_word(&at, begin);
+            if (word & UNICODE_PICTOGRAPHIC)
+                return 1;
+            if ((word & UNICODE_BREAK) != BREAK_EXTEND)
+                break;
+        }
+    }
+
+    /* GB12, GB13: an odd number of indicators before the break */
+    if ((prev & UNICODE_BREAK) == BREAK_REGIONAL_INDICATOR
+        && (next & UNICODE_BREAK) == BREAK_REGIONAL_INDICATOR) {
+        const char *at = chr;
+        size_t count = 1;
+        while (at > begin
+               && (read_prev_word(&at, begin) & UNICODE_BREAK)
+                   == BREAK_REGIONAL_INDICATOR)
+            count++;
+        return count % 2 == 1;
+    }
+
+    return 0;
+}
+
+/* Returns the start of the cluster that ends at `end`,
+   which must be after `begin`. */
+static const char *read_prev_cluster(const char *begin, const char *end) {
+    const char *chr = end;
+    unsigned next = read_prev_word(&chr, begin);
+
+    while (chr > begin) {
+        const char *prev = chr;
+        unsigned word = read_prev_word(&prev, begin);
+        if (!cluster_joins_back(word, next, prev, begin))
+            break;
+        next = word;
+        chr = prev;
+    }
+
+    return chr;
 }
 
 /* Returns the end of the cluster at `chr`, which must be before `end`,
@@ -168,6 +256,17 @@ int pstrnextgrapheme(pstring_t *out, const pstring_t *str) {
         return res;
 
     const char *end = read_cluster(start, pstrend(str), &width);
+    return pstrrange(out, NULL, start, end);
+}
+
+int pstrprevgrapheme(pstring_t *out, const pstring_t *str) {
+    const char *end = NULL;
+
+    int res = pstr__prev_start(&end, out, str);
+    if (res)
+        return res;
+
+    const char *start = read_prev_cluster(pstrbuf(str), end);
     return pstrrange(out, NULL, start, end);
 }
 

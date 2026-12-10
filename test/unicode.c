@@ -168,6 +168,78 @@ int test_unicode_codes(int seed, int rep) {
     return 0;
 }
 
+/* Checks that `pstrprevcode` finds the codepoints of `pstrnextcode`. */
+static void check_prev_codes(const pstring_t *str) {
+    pstring_t next = { 0 }, prev = { 0 };
+    uint32_t codes[64], code;
+    size_t count = 0;
+
+    while (pstrnextcode(&next, str, &codes[count]) == PSTRING_OK)
+        PF_ASSERT_ALWAYS(++count < 64);
+
+    while (pstrprevcode(&prev, str, &code) == PSTRING_OK) {
+        PF_ASSERT_ALWAYS(count > 0);
+        PF_ASSERT_ALWAYS(code == codes[--count]);
+    }
+    PF_ASSERT_ALWAYS(count == 0);
+    PF_ASSERT_ALWAYS(pstrlen(str) == 0 || pstrbuf(&prev) == pstrbuf(str));
+}
+
+int test_unicode_prevcodes(int seed, int rep) {
+    const uint32_t expected[] = { 0, 0x1F600, 0xFFFD, 0x17E, 'a' };
+    const size_t sizes[] = { 1, 4, 1, 2, 1 };
+    pstring_t str = PSTRWRAP("až\xFF\U0001F600\0");
+    pstring_t chr = { 0 };
+    uint32_t code;
+    size_t at = pstrlen(&str);
+
+    for (int i = 0; i < 5; i++) {
+        PF_ASSERT_ALWAYS_EQ(pstrprevcode(&chr, &str, &code), PSTRING_OK);
+        PF_ASSERT_ALWAYS(code == expected[i]);
+        at -= sizes[i];
+        PF_ASSERT_ALWAYS(pstrbuf(&chr) == pstrbuf(&str) + at);
+        PF_ASSERT_ALWAYS(pstrlen(&chr) == sizes[i]);
+    }
+
+    /* the start is reported repeatedly */
+    PF_ASSERT_ALWAYS_EQ(pstrprevcode(&chr, &str, &code), PSTRING_ENOENT);
+    PF_ASSERT_ALWAYS_EQ(pstrprevcode(&chr, &str, &code), PSTRING_ENOENT);
+    PF_ASSERT_ALWAYS(pstrbuf(&chr) == pstrbuf(&str));
+
+    /* starting from a slice, without the codepoint */
+    PF_ASSERT_ALWAYS_EQ(pstrslice(&chr, &str, 3, 4), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrprevcode(&chr, &str, NULL), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrequals(&chr, "ž", 0));
+
+    /* invalid bytes are split as when reading forward */
+    for (size_t i = 0; i < INVALID_COUNT; i++) {
+        size_t length = strlen(g_invalid[i].src);
+        pstring_t src;
+        pstrwrapb(&src, (char *)g_invalid[i].src, length, length);
+        check_prev_codes(&src);
+    }
+    check_prev_codes(PSTR("\x80\x80\x80\x80\x80z\xC5\xBE\x80\xE2\x82\xAC"));
+    check_prev_codes(PSTR("\xF0\x9F\x98\x80\x80\xF0\x9F\x98"));
+    check_prev_codes(PSTR(""));
+
+    /* a string inside of its own structure */
+    pstring_t sso = { 0 };
+    chr = (pstring_t) { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrprevcode(&chr, &sso, &code), PSTRING_ENOENT);
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&sso, "žа", 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrprevcode(&chr, &sso, &code), PSTRING_OK);
+    PF_ASSERT_ALWAYS(code == 0x430);
+    PF_ASSERT_ALWAYS_EQ(pstrprevcode(&chr, &sso, &code), PSTRING_OK);
+    PF_ASSERT_ALWAYS(code == 0x17E);
+    PF_ASSERT_ALWAYS_EQ(pstrprevcode(&chr, &sso, &code), PSTRING_ENOENT);
+
+    /* slices of other strings are rejected */
+    PF_ASSERT_ALWAYS_EQ(pstrprevcode(&chr, &str, &code), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrprevcode(NULL, &str, &code), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrprevcode(&chr, NULL, &code), PSTRING_EINVAL);
+    return 0;
+}
+
 #ifndef PSTRING_NO_UNICODE_TABLES
 
 /* Joins the clusters of `str`, adding a '|' after each one. */
@@ -211,6 +283,82 @@ int test_unicode_graphemes(int seed, int rep) {
     PF_ASSERT_ALWAYS_EQ(pstrnextgrapheme(NULL, &str), PSTRING_EINVAL);
     pstrfree(&str);
     pstrfree(&out);
+    return 0;
+}
+
+/* Joins the clusters of `str` like `split_clusters`, reading backwards. */
+static void split_clusters_back(pstring_t *out, const pstring_t *str) {
+    pstring_t chr = { 0 }, tmp = { 0 };
+    int res;
+
+    pstrclear(out);
+    while ((res = pstrprevgrapheme(&chr, str)) == PSTRING_OK) {
+        PF_ASSERT_ALWAYS(pstrlen(&chr) > 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcpy(&tmp, &chr), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcatc(&tmp, '|'), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcat(&tmp, out), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcpy(out, &tmp), 0);
+    }
+    PF_ASSERT_ALWAYS_EQ(res, PSTRING_ENOENT);
+    pstrfree(&tmp);
+}
+
+/* Pieces of text for the rules that look past two codepoints, and for
+   invalid UTF-8. */
+static const char *const g_pieces[] = {
+    "a",      "\u0301", "\u200D", "\U0001F600", "\U0001F1E6", "\U0001F1FA",
+    "\u0915", "\u094D", "\u093C", "\u0924",     "\r",         "\n",
+    "\u0600", "\u1100", "\u1161", "\u11A8",     "\uAC00",     "\U0001F3FB",
+    "\uFE0F", "\xFF",   "\x80",   "\xE2\x82",   "\xF0\x9F",   "\u0903",
+};
+
+int test_unicode_prevgraphemes(int seed, int rep) {
+    pstring_t str = { 0 }, forward = { 0 }, backward = { 0 };
+
+    for (size_t i = 0; i < sizeof(g_clusters) / sizeof(g_clusters[0]); i++) {
+        pstrclear(&str);
+        for (const char *chr = g_clusters[i]; *chr; chr++)
+            if (*chr != '|')
+                PF_ASSERT_ALWAYS_EQ(pstrcatc(&str, *chr), 0);
+
+        split_clusters_back(&backward, &str);
+        PF_ASSERT_ALWAYS_STR_EQ(pstrbuf(&backward), g_clusters[i]);
+    }
+
+    /* random text, from a fixed sequence */
+    uint32_t state = 12345;
+    size_t count = sizeof(g_pieces) / sizeof(g_pieces[0]);
+    for (int i = 0; i < 20000; i++) {
+        pstrclear(&str);
+        for (int length = i % 12; length > 0; length--) {
+            state = state * 1103515245u + 12345u;
+            PF_ASSERT_ALWAYS_EQ(
+                pstrcats(&str, g_pieces[(state >> 16) % count], 0), 0
+            );
+        }
+
+        split_clusters(&forward, &str);
+        split_clusters_back(&backward, &str);
+        PF_ASSERT_ALWAYS(pstrequal(&forward, &backward));
+    }
+
+    /* starting from a slice that starts between two clusters */
+    pstring_t chr;
+    pstring_t text = PSTRWRAP("e\u0301\U0001F1E6\U0001F1FA\U0001F1E6x");
+    PF_ASSERT_ALWAYS_EQ(pstrslice(&chr, &text, 15, 16), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrprevgrapheme(&chr, &text), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrequals(&chr, "\U0001F1E6", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrprevgrapheme(&chr, &text), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrequals(&chr, "\U0001F1E6\U0001F1FA", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrprevgrapheme(&chr, &text), PSTRING_OK);
+    PF_ASSERT_ALWAYS(pstrequals(&chr, "e\u0301", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrprevgrapheme(&chr, &text), PSTRING_ENOENT);
+
+    PF_ASSERT_ALWAYS_EQ(pstrprevgrapheme(NULL, &str), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrprevgrapheme(&chr, NULL), PSTRING_EINVAL);
+    pstrfree(&str);
+    pstrfree(&forward);
+    pstrfree(&backward);
     return 0;
 }
 
@@ -438,8 +586,10 @@ const pf_test_t suite_unicode[] = {
     { test_unicode_count, "/pstring/unicode/count" },
     { test_unicode_truncate, "/pstring/unicode/truncate" },
     { test_unicode_codes, "/pstring/unicode/codes" },
+    { test_unicode_prevcodes, "/pstring/unicode/prevcodes" },
 #ifndef PSTRING_NO_UNICODE_TABLES
     { test_unicode_graphemes, "/pstring/unicode/graphemes" },
+    { test_unicode_prevgraphemes, "/pstring/unicode/prevgraphemes" },
     { test_unicode_width, "/pstring/unicode/width" },
     { test_unicode_pad, "/pstring/unicode/pad" },
     { test_unicode_classes, "/pstring/unicode/classes" },

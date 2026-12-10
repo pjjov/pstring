@@ -162,7 +162,8 @@ pstrfree(&s);
   `pstrspn`, `pstrtok`) and `pstrdistance` work on bytes. Keep sets ASCII, and use these for text:
   - `pstrisutf8` checks and `pstrfixutf8` repairs input.
   - `pstrnextcode(&chr, &s, &code)` and `pstrnextgrapheme(&chr, &s)` step
-    through `s`. Start with `pstring_t chr = { 0 }` and loop while they return
+    through `s`, and `pstrprevcode` and `pstrprevgrapheme` step back from its
+    end. Start with `pstring_t chr = { 0 }` and loop while they return
     `PSTRING_OK`.
   - `pstrcount` counts codepoints; `pstrtruncate` limits bytes without
     splitting one.

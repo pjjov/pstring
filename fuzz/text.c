@@ -89,6 +89,37 @@ static void fuzz_unicode(const pstring_t *src, size_t width) {
 #endif
 }
 
+/* Reading backwards finds the same codepoints and clusters. */
+static void fuzz_iterate(const pstring_t *src) {
+    pstring_t next = { 0 }, prev = { 0 };
+    size_t count = 0;
+    uint32_t code;
+
+    while (pstrnextcode(&next, src, &code) == PSTRING_OK)
+        count++;
+    while (pstrprevcode(&prev, src, &code) == PSTRING_OK)
+        count--;
+    CHECK(count == 0);
+
+#ifndef PSTRING_NO_UNICODE_TABLES
+    next = (pstring_t) { 0 };
+    prev = (pstring_t) { 0 };
+    while (pstrnextgrapheme(&next, src) == PSTRING_OK)
+        count++;
+    while (pstrprevgrapheme(&prev, src) == PSTRING_OK) {
+        /* reading forwards from its start finds the same cluster */
+        size_t at = (size_t)(pstrbuf(&prev) - pstrbuf(src));
+        pstring_t check;
+        CHECK(0 == pstrslice(&check, src, at, at));
+        CHECK(0 == pstrnextgrapheme(&check, src));
+        CHECK(pstrbuf(&check) == pstrbuf(&prev));
+        CHECK(pstrlen(&check) == pstrlen(&prev));
+        count--;
+    }
+    CHECK(count == 0);
+#endif
+}
+
 static void fuzz_transform(const pstring_t *src, int count) {
     pstring_t str = { 0 };
 
@@ -150,6 +181,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     fuzz_search(&src);
     fuzz_numbers(&src);
     fuzz_unicode(&src, data[0] % 32);
+    fuzz_iterate(&src);
     fuzz_transform(&src, data[0] % 8);
     fuzz_natural(&src);
     fuzz_lines(&src);

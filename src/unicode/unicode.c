@@ -188,3 +188,56 @@ int pstrnextcode(pstring_t *out, const pstring_t *str, uint32_t *code) {
     pstr__read_code(&chr, pstrend(str), code ? code : &tmp);
     return pstrrange(out, NULL, start, chr);
 }
+
+int pstr__read_prev_code(const char **chr, const char *begin, uint32_t *code) {
+    const char *end = *chr;
+    const char *start = end - 1;
+
+    /* Every byte that is not a continuation byte starts a codepoint, valid or
+       not, so the codepoint that ends at `end` can only start at the closest
+       one. Otherwise, the last byte is a stray continuation byte. */
+    while (start > begin && end - start < 4 && pf_utf8_iscont(*start))
+        start--;
+
+    const char *next = start;
+    int valid = pstr__read_code(&next, end, code);
+    if (next != end) {
+        start = end - 1;
+        *code = PF_UNICODE_REPLACEMENT;
+        valid = 0;
+    }
+
+    *chr = start;
+    return valid;
+}
+
+int pstr__prev_start(
+    const char **chr, const pstring_t *out, const pstring_t *str
+) {
+    if (!out || !str || pstrallocator(out))
+        return PSTRTHROW_EINVAL;
+
+    if (pstrsso(out)) {
+        *chr = pstrend(str);
+    } else {
+        uintptr_t at = (uintptr_t)pstrbuf(out);
+        if (at < (uintptr_t)pstrbuf(str) || at > (uintptr_t)pstrend(str))
+            return PSTRTHROW_EINVAL;
+        *chr = pstrbuf(out);
+    }
+
+    return *chr == pstrbuf(str) ? PSTRING_ENOENT : PSTRING_OK;
+}
+
+int pstrprevcode(pstring_t *out, const pstring_t *str, uint32_t *code) {
+    const char *end = NULL;
+    uint32_t tmp;
+
+    int res = pstr__prev_start(&end, out, str);
+    if (res)
+        return res;
+
+    const char *chr = end;
+    pstr__read_prev_code(&chr, pstrbuf(str), code ? code : &tmp);
+    return pstrrange(out, NULL, chr, end);
+}
