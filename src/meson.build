@@ -13,7 +13,7 @@ allocator_dep = dependency(
     required: not cc.has_header('allocator.h'),
 )
 
-cpolyfill_dep = dependency('cpolyfill')
+cpolyfill_dep = dependency('cpolyfill', version: '>=2.1.0')
 xxhash_dep = dependency(
     'xxhash',
     'libxxhash',
