@@ -21,6 +21,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "../guard.h"
 #include "normal_table.h"
 
 /* Hangul syllables, see section 3.12 of the Unicode standard. */
@@ -321,6 +322,10 @@ int pstrnormalize(pstring_t *str, int form) {
     if (pstralloc(&tmp, length + length / 4, pstrallocator(str)))
         return PSTRING_ENOMEM;
 
+    /* `tmp` and `c` are freed if growing them throws */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     codes_t c;
     codes_init(&c, pstrallocator(str));
     int res = pstrcatb(&tmp, begin, (size_t)(start - begin));
@@ -330,8 +335,10 @@ int pstrnormalize(pstring_t *str, int form) {
 
     if (res) {
         pstrfree(&tmp);
-        return PSTRING_ENOMEM;
+        return PSTR__GUARD_THROW(&guard, PSTRING_ENOMEM);
     }
+
+    pstr__guard_end(&guard);
 
     /* a codepoint that may compose doesn't always change */
     size_t result = pstrlen(&tmp);

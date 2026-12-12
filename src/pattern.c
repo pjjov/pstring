@@ -11,6 +11,8 @@
 #include <pstring/search.h>
 #include <pstring/transform.h>
 
+#include "guard.h"
+
 #include <allocator.h>
 #include <allocator_std.h>
 
@@ -209,7 +211,10 @@ int pstrexpr_register(
     if (vt->escape && !pat_isescape(vt->escape))
         return PSTRTHROW(PSTRING_EINVAL, "invalid engine escape character");
 
+    /* `engine_set` throws while the lock is held */
     int replaced = 0;
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
     pat_lock();
 
     int rc = engine_set(&name, vt, user, 0, &replaced);
@@ -224,7 +229,7 @@ int pstrexpr_register(
 
     if (replaced)
         pstrexpr_cache_clear();
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }
 
 int pstrexpr_alias(const char *alias, const char *prefix) {
@@ -233,6 +238,8 @@ int pstrexpr_alias(const char *alias, const char *prefix) {
         return PSTRTHROW(PSTRING_EINVAL, "invalid engine prefix");
 
     int replaced = 0;
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
     pat_lock();
 
     int rc = PSTRING_OK;
@@ -249,7 +256,7 @@ int pstrexpr_alias(const char *alias, const char *prefix) {
 
     if (replaced)
         pstrexpr_cache_clear();
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }
 
 /* Pattern parsing */
@@ -719,10 +726,14 @@ int pstrexpr_match_at(
     if (start > pstrlen(src))
         return PSTRTHROW(PSTRING_EINVAL, "start is past the end");
 
+    /* the engine and `pstrarray_reserve` may throw */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     scratch_t scratch;
     int rc = scratch_init(&scratch, expr->groups + 1);
     if (rc)
-        return rc;
+        return pstr__guard_return(&guard, rc);
 
     rc = expr_exec(expr, src, start, scratch.spans);
 
@@ -743,7 +754,7 @@ int pstrexpr_match_at(
     }
 
     scratch_free(&scratch);
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }
 
 /* Splitting */
@@ -800,6 +811,9 @@ int pstrexpr_split(
         .max = maxSplit,
     };
 
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     int rc = expr_each(expr, src, 0, split_each, &ctx);
     if (rc >= 0)
         rc = split_push(&ctx, ctx.piece, ctx.length);
@@ -807,8 +821,10 @@ int pstrexpr_split(
     size_t count = parts->length;
     if (rc < 0) {
         parts->length = 0;
-        return rc;
+        return pstr__guard_return(&guard, rc);
     }
+
+    pstr__guard_end(&guard);
 
     return count > INT_MAX ? INT_MAX : (int)count;
 }
@@ -987,8 +1003,12 @@ int pstrexpr_repl(
     if (rc)
         return rc;
 
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     repl_ctx_t ctx = { .expr = expr, .repl = repl };
-    return repl_run(&ctx, str, max);
+    rc = repl_run(&ctx, str, max);
+    return pstr__guard_return(&guard, rc);
 }
 
 int pstrexpr_repl_with(
@@ -1008,9 +1028,13 @@ int pstrexpr_repl_with(
     if (rc)
         return rc;
 
+    /* the callback may throw */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     rc = repl_run(&ctx, str, max);
     view_free(&ctx.view);
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }
 
 /* Iterating */
@@ -1040,9 +1064,13 @@ int pstrexpr_iter(
     if (rc)
         return rc;
 
+    /* the callback may throw */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     rc = expr_each(expr, src, 0, iter_each, &ctx);
     view_free(&ctx.view);
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }
 
 /* Escaping */
@@ -1125,10 +1153,13 @@ int pstrexpr_quote(
     if (rc)
         return rc;
 
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     pstring_t body = { 0 };
     if ((rc = pat_escape(vt, user, &body, text))) {
         pstrfree(&body);
-        return rc;
+        return pstr__guard_return(&guard, rc);
     }
 
     /* The default escaping protects every punctuation character, delimiter
@@ -1148,7 +1179,8 @@ int pstrexpr_quote(
 
     if (!delim) {
         pstrfree(&body);
-        return PSTRTHROW(PSTRING_ERANGE, "no usable delimiter");
+        rc = PSTRTHROW(PSTRING_ERANGE, "no usable delimiter");
+        return pstr__guard_return(&guard, rc);
     }
 
     size_t length = pstrlen(out);
@@ -1169,7 +1201,7 @@ int pstrexpr_quote(
         pstr__setlen(out, length);
 
     pstrfree(&body);
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }
 
 /* Cache of compiled patterns */
@@ -1285,14 +1317,17 @@ void pstrexpr_cache_clear(void) {
 int pstrmatch(
     const char *pattern, const pstring_t *src, pstrarray_t *captures
 ) {
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     pstrexpr_t *expr;
     int rc = cache_acquire(pattern, &expr);
-    if (rc)
-        return rc;
+    if (!rc) {
+        rc = pstrexpr_match(expr, src, captures);
+        pstrexpr_free(expr);
+    }
 
-    rc = pstrexpr_match(expr, src, captures);
-    pstrexpr_free(expr);
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }
 
 int pstrsplitp(
@@ -1301,27 +1336,33 @@ int pstrsplitp(
     pstrarray_t *parts,
     size_t maxSplit
 ) {
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     pstrexpr_t *expr;
     int rc = cache_acquire(pattern, &expr);
-    if (rc)
-        return rc;
+    if (!rc) {
+        rc = pstrexpr_split(expr, src, parts, maxSplit);
+        pstrexpr_free(expr);
+    }
 
-    rc = pstrexpr_split(expr, src, parts, maxSplit);
-    pstrexpr_free(expr);
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }
 
 int pstrreplp(
     const char *pattern, const char *repl, pstring_t *str, size_t max
 ) {
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     pstrexpr_t *expr;
     int rc = cache_acquire(pattern, &expr);
-    if (rc)
-        return rc;
+    if (!rc) {
+        rc = pstrexpr_repl(expr, repl, str, max);
+        pstrexpr_free(expr);
+    }
 
-    rc = pstrexpr_repl(expr, repl, str, max);
-    pstrexpr_free(expr);
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }
 
 int pstrreplp_with(
@@ -1331,25 +1372,31 @@ int pstrreplp_with(
     pstring_t *str,
     size_t max
 ) {
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     pstrexpr_t *expr;
     int rc = cache_acquire(pattern, &expr);
-    if (rc)
-        return rc;
+    if (!rc) {
+        rc = pstrexpr_repl_with(expr, fn, user, str, max);
+        pstrexpr_free(expr);
+    }
 
-    rc = pstrexpr_repl_with(expr, fn, user, str, max);
-    pstrexpr_free(expr);
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }
 
 int pstriterp(
     const char *pattern, const pstring_t *src, pstriterp_fn *iter, void *user
 ) {
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     pstrexpr_t *expr;
     int rc = cache_acquire(pattern, &expr);
-    if (rc)
-        return rc;
+    if (!rc) {
+        rc = pstrexpr_iter(expr, src, iter, user);
+        pstrexpr_free(expr);
+    }
 
-    rc = pstrexpr_iter(expr, src, iter, user);
-    pstrexpr_free(expr);
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }

@@ -20,6 +20,8 @@
 #include <cpolyfill/fs.h>
 #include <cpolyfill/process.h>
 
+#include "../guard.h"
+
 static int default_expand_tilde(
     pstring_t *out, const pstring_t *username, int flags
 ) {
@@ -326,11 +328,7 @@ static int default_expand_glob(pstrarray_t *result, pstring_t *pattern) {
     return PSTRING_OK;
 }
 
-int pstrexpand_default_cb(
-    void *dst, void *src, int flags, int kind, void *user
-) {
-    (void)user;
-
+static int default_cb(void *dst, void *src, int flags, int kind) {
     switch (kind) {
     case PSTREXPAND_NONE:
         return PSTRING_OK;
@@ -360,4 +358,17 @@ int pstrexpand_default_cb(
     }
 
     return PSTRTHROW_EINVAL;
+}
+
+int pstrexpand_default_cb(
+    void *dst, void *src, int flags, int kind, void *user
+) {
+    (void)user;
+
+    /* the expansions free their temporaries if something they call throws */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
+    int rc = default_cb(dst, src, flags, kind);
+    return pstr__guard_return(&guard, rc);
 }

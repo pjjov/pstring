@@ -143,6 +143,13 @@ enum pstring_error {
             fprintf(stderr, "%s: %s\n", e->func, e->msg);
         } PF_TRY_END;
     ```
+
+    A function that holds memory, a lock or a stream doesn't let the
+    exceptions of the functions and callbacks it calls jump past it: they
+    return their code, the function cleans up, and then it throws the same
+    exception, with its message and module. This also holds for exceptions of
+    other libraries thrown on the same stack, so a callback that throws has to
+    return the code that the throw returned.
 */
 #define PSTRTHROW(code, msg) pstrthrow((code), __func__, (msg))
 #define PSTRTHROWF(code, fmt, ...)                   \

@@ -1056,10 +1056,44 @@ int test_serde_toml_datetime(int seed, int rep) {
     return 0;
 }
 
+/* Takes "a" and throws at the key "b". */
+static int fields_throw(pserde_t *s, void *value) {
+    pserde_int(s, "a", value);
+
+    const pstring_t *key = pserde_key(s);
+    if (key && pstrequals(key, "b", 0))
+        return PSTRTHROW(PSTRING_EDOM, "thrown by the callback");
+    return 0;
+}
+
+int test_serde_throw(int seed, int rep) {
+    pstring_t doc = PSTRWRAP("{\"a\":1,\"b\":2}");
+    volatile int caught = 0;
+    int a = 0;
+
+    /* the run cleans up before it throws; leaks show with sanitizers */
+    /* clang-format off */
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        pserde_load_buffer("json", &doc, fields_throw, &a);
+    } PF_CATCH(e) {
+        caught = e->code == PSTRING_EDOM;
+    } PF_TRY_END;
+    /* clang-format on */
+
+    PF_ASSERT_ALWAYS(caught);
+    PF_ASSERT_ALWAYS_EQ(a, 1);
+
+    PF_ASSERT_ALWAYS_EQ(
+        pserde_load_buffer("json", &doc, fields_throw, &a), PSTRING_EDOM
+    );
+    return 0;
+}
+
 const pf_test_t suite_serde[] = {
     { test_serde_save, "/pstring/serde/save" },
     { test_serde_load, "/pstring/serde/load" },
     { test_serde_errors, "/pstring/serde/errors" },
+    { test_serde_throw, "/pstring/serde/throw" },
     { test_serde_arrays, "/pstring/serde/arrays" },
     { test_serde_custom, "/pstring/serde/custom" },
     { test_serde_dynamic, "/pstring/serde/dynamic" },

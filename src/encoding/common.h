@@ -12,6 +12,8 @@
 #include <pstring/encoding.h>
 #include <pstring/search.h>
 
+#include "../guard.h"
+
 #include <stdint.h>
 #include <string.h> /* IWYU pragma: keep */
 

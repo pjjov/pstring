@@ -18,6 +18,7 @@
 #include <cpolyfill/io.h>
 #include <cpolyfill/stdc.h>
 
+#include "../guard.h"
 #include "format/backend.h"
 #include "format/number.h"
 
@@ -1418,7 +1419,7 @@ static int prepare(pserde_t *s) {
     return PSTRING_OK;
 }
 
-static int run(pserde_t *s, pserde_fn fn, void *value, bool isValue) {
+static int run_body(pserde_t *s, pserde_fn fn, void *value, bool isValue) {
     struct pserde__impl *I = s->impl;
 
     if (I->ran) {
@@ -1462,6 +1463,17 @@ static int run(pserde_t *s, pserde_fn fn, void *value, bool isValue) {
         set_last_error(pstrbuf(&s->message));
 
     return s->failed ? s->error : PSTRING_OK;
+}
+
+/* Runs in a guard: the callbacks and what they call may throw, which would
+   leave `s` half done. The callers throw the result with its message. */
+static int run(pserde_t *s, pserde_fn fn, void *value, bool isValue) {
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
+    int rc = run_body(s, fn, value, isValue);
+    pstr__guard_end(&guard);
+    return rc;
 }
 
 static int run_checked(pserde_t *s, pserde_fn fn, void *value, bool isValue) {
@@ -1697,7 +1709,7 @@ int pserde_release(pserde_fn fn, void *value, allocator_t *allocator) {
    bridge to pstrobj
    ================================================================== */
 
-pstrobj_t *pserde__load_tree(
+static pstrobj_t *load_tree(
     const pserde_format_t *format,
     pf_stream_t *stream,
     allocator_t *allocator,
@@ -1754,7 +1766,22 @@ pstrobj_t *pserde__load_tree(
     return tree;
 }
 
-int pserde__save_tree(
+/* The trees are loaded and saved in a guard, as `run`: the callers throw. */
+pstrobj_t *pserde__load_tree(
+    const pserde_format_t *format,
+    pf_stream_t *stream,
+    allocator_t *allocator,
+    int *rc
+) {
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
+    pstrobj_t *tree = load_tree(format, stream, allocator, rc);
+    pstr__guard_end(&guard);
+    return tree;
+}
+
+static int save_tree(
     const pstrobj_t *obj,
     const pserde_format_t *format,
     pf_stream_t *stream,
@@ -1777,6 +1804,20 @@ int pserde__save_tree(
 
     rc = s.failed ? s.error : PSTRING_OK;
     pserde_free(&s);
+    return rc;
+}
+
+int pserde__save_tree(
+    const pstrobj_t *obj,
+    const pserde_format_t *format,
+    pf_stream_t *stream,
+    int indent
+) {
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
+    int rc = save_tree(obj, format, stream, indent);
+    pstr__guard_end(&guard);
     return rc;
 }
 

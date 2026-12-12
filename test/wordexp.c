@@ -6,6 +6,7 @@
 */
 
 #include <cpolyfill/assert.h>
+#include <cpolyfill/exception.h>
 #include <cpolyfill/test.h>
 
 #include <pstring/pstring.h>
@@ -406,6 +407,48 @@ int test_wordexp_flags(int seed, int rep) {
     return 0;
 }
 
+/* Expands `$X` to "x" and throws for any other variable. */
+static int expand_throws(
+    void *dst, void *src, int flags, int kind, void *user
+) {
+    if (kind != PSTREXPAND_NAMED)
+        return pstrexpand_default_cb(dst, src, flags, kind, user);
+    if (pstrequals(src, "X", 0))
+        return pstrcats(dst, "x", 0);
+    return PSTRTHROW(PSTRING_EDOM, "thrown by the callback");
+}
+
+int test_wordexp_throw(int seed, int rep) {
+    pstrarray_t words = { 0 };
+    pstring_t src = PSTRWRAP("$X {a,b}$X $Y");
+    volatile int caught = 0;
+
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "kept", 0), 0);
+
+    /* the expansion frees its words before the exception goes on; leaks
+       show with sanitizers */
+    /* clang-format off */
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        pstrexpand_with(&words, &src, PSTREXPAND_APPEND, expand_throws, NULL);
+    } PF_CATCH(e) {
+        caught = e->code == PSTRING_EDOM;
+    } PF_TRY_END;
+    /* clang-format on */
+
+    PF_ASSERT_ALWAYS(caught);
+    PF_ASSERT_ALWAYS(words.length == 1);
+    PF_ASSERT_ALWAYS(pstrequals(&words.items[0], "kept", 0));
+
+    PF_ASSERT_ALWAYS_EQ(
+        pstrexpand_with(&words, &src, PSTREXPAND_APPEND, expand_throws, NULL),
+        PSTRING_EDOM
+    );
+    PF_ASSERT_ALWAYS(words.length == 1);
+
+    pstrarray_free(&words);
+    return 0;
+}
+
 const pf_test_t suite_wordexp[] = {
     { test_wordexp_literal, "/pstring/wordexp/literal" },
     { test_wordexp_quotes, "/pstring/wordexp/quotes" },
@@ -423,5 +466,6 @@ const pf_test_t suite_wordexp[] = {
     { test_wordexp_errors, "/pstring/wordexp/errors" },
     { test_wordexp_quoted_glob, "/pstring/wordexp/quoted_glob" },
     { test_wordexp_flags, "/pstring/wordexp/flags" },
+    { test_wordexp_throw, "/pstring/wordexp/throw" },
     { 0 },
 };

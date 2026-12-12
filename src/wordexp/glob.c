@@ -24,6 +24,8 @@
 #include <cpolyfill/fs.h>
 #include <cpolyfill/platform.h>
 
+#include "../guard.h"
+
 /* Reads the character at `*chr`, which must be before `end`. Bytes that are
    not valid UTF-8 are separate characters, different from all others. */
 static uint32_t next_char(const char **chr, const char *end) {
@@ -555,6 +557,10 @@ int pstrglob(
     if (!patstr)
         return PSTRTHROW_ENOMEM;
 
+    /* `words` is freed if something in the walk throws */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     pstrarray_t words = { .allocator = alloc };
 
     /* an absolute path's leading '/' is not itself a pattern component */
@@ -578,12 +584,12 @@ int pstrglob(
         }
     }
 
-    if (rc) {
+    if (rc)
         pstrarray_free(&words);
-        return rc;
-    }
+    else
+        rc = merge_words_into(dst, &words);
 
-    return merge_words_into(dst, &words);
+    return pstr__guard_return(&guard, rc);
 }
 
 /* ---- brace expansion ---------------------------------------------- */
@@ -871,16 +877,20 @@ int pstrbrace(pstrarray_t *dst, const pstring_t *pattern, allocator_t *alloc) {
     if (!alloc)
         alloc = &standard_allocator;
 
+    /* `words` is freed if something in the expansion throws */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     pstrarray_t words = { .allocator = alloc };
 
     int rc = brace_expand_range(
         pstrbuf(pattern), pstrend(pattern), alloc, &words, 0
     );
 
-    if (rc) {
+    if (rc)
         pstrarray_free(&words);
-        return rc;
-    }
+    else
+        rc = merge_words_into(dst, &words);
 
-    return merge_words_into(dst, &words);
+    return pstr__guard_return(&guard, rc);
 }

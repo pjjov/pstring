@@ -19,6 +19,10 @@ int pstrenc_cstring(pstring_t *dst, const pstring_t *src) {
     size_t dstlen = pstrlen(dst);
     size_t index = dstlen;
 
+    /* `dst` is restored if growing it fails */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     while (match) {
         pstrrange(&search, NULL, prev, end);
 
@@ -32,7 +36,7 @@ int pstrenc_cstring(pstring_t *dst, const pstring_t *src) {
 
         if (pstrreserve(dst, length + 4)) {
             pstr__setlen(dst, dstlen);
-            return PSTRTHROW_ENOMEM;
+            return pstr__guard_return(&guard, PSTRTHROW_ENOMEM);
         }
 
         char *out = pstrbuf(dst);
@@ -70,6 +74,7 @@ int pstrenc_cstring(pstring_t *dst, const pstring_t *src) {
         pstr__setlen(dst, index);
     }
 
+    pstr__guard_end(&guard);
     return PSTRING_OK;
 }
 

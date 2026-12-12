@@ -27,6 +27,8 @@
 #include <allocator_std.h>
 #include <cpolyfill/io.h>
 
+#include "guard.h"
+
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -43,6 +45,10 @@ int pstrreadall(pstring_t *out, const char *path) {
     if (rc)
         return PSTRTHROW(rc, NULL);
 
+    /* `data` is freed if growing `out` throws */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     rc = length > 0 && pstrreserve(out, length) ? PSTRING_ENOMEM : PSTRING_OK;
     if (rc == PSTRING_OK && length > 0) {
         memcpy(pstrend(out), data, length);
@@ -50,7 +56,7 @@ int pstrreadall(pstring_t *out, const char *path) {
     }
 
     pf_read_file_free(data, length, &standard_allocator);
-    return rc;
+    return pstr__guard_return(&guard, rc);
 }
 
 int pstrwriteall(const pstring_t *str, const char *path) {
@@ -308,10 +314,18 @@ static pf_ssize_t str_write(void *ctx, const void *buffer, size_t size) {
     if (size == 0)
         return 0;
 
-    /* The position may lie past the end after a seek: fill the gap. */
+    /* The position may lie past the end after a seek: fill the gap. A stream
+       reports errors by returning them, so `pstrreserve` doesn't throw
+       through cpolyfill. */
     size_t end = s->index + size;
-    if (end > length && pstrreserve(s->str, end - length))
-        return PSTRING_ENOMEM;
+    if (end > length) {
+        pstr__guard_t guard;
+        pstr__guard_begin(&guard);
+        int rc = pstrreserve(s->str, end - length);
+        pstr__guard_end(&guard);
+        if (rc)
+            return PSTRING_ENOMEM;
+    }
     if (s->index > length)
         memset(&pstrbuf(s->str)[length], 0, s->index - length);
 

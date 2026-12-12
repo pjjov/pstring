@@ -612,6 +612,111 @@ int test_pattern_repl(int seed, int rep) {
     return 0;
 }
 
+/* Another library's exceptions, for the callbacks below. */
+#define OTHER_EXCEPTION (('O' << 8) | 'T')
+
+static int other_module;
+
+/* Throws at the second match, as a pstring error or, with `user` set, as
+   another library's. */
+static int repl_throw(
+    pstring_t *out, const pstrarray_t *groups, size_t index, void *user
+) {
+    (void)groups;
+    int rc = pstrcatc(out, 'X');
+    if (rc || index != 1)
+        return rc;
+
+    if (user)
+        return pf_throw_at(
+            pf_exception_thread_stack(),
+            OTHER_EXCEPTION,
+            PSTRING_EIO,
+            NULL,
+            0,
+            "repl_throw",
+            "from another library"
+        );
+    return PSTRTHROW(PSTRING_EDOM, "thrown by the callback");
+}
+
+static int iter_throw(const pstrarray_t *groups, size_t index, void *user) {
+    (void)groups;
+    (void)user;
+    return index == 1 ? PSTRTHROW(PSTRING_EDOM, "thrown by the callback") : 0;
+}
+
+int test_pattern_throw(int seed, int rep) {
+    init();
+    pstring_t str;
+    volatile int caught = 0;
+
+    /* the functions clean up before the exception goes on, with its message;
+       leaks show with sanitizers */
+    own(&str, "banana");
+    /* clang-format off */
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        pstrreplp_with("lit/a/", repl_throw, NULL, &str, 0);
+    } PF_CATCH(e) {
+        caught = e->code == PSTRING_EDOM && e->msg
+            && strcmp(e->msg, "thrown by the callback") == 0;
+    } PF_TRY_END;
+    /* clang-format on */
+    PF_ASSERT_ALWAYS(caught);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "banana", 0));
+
+    /* the same for another library's exceptions */
+    caught = 0;
+    /* clang-format off */
+    PF_TRY(pf_exception_thread_stack(), OTHER_EXCEPTION, 0) {
+        pstrreplp_with("lit/a/", repl_throw, &other_module, &str, 0);
+    } PF_CATCH(e) {
+        caught = e->code == PSTRING_EIO && e->module == OTHER_EXCEPTION;
+    } PF_TRY_END;
+    /* clang-format on */
+    PF_ASSERT_ALWAYS(caught);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "banana", 0));
+    pstrfree(&str);
+
+    caught = 0;
+    /* clang-format off */
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        pstriterp("lit/a/", PSTR("banana"), iter_throw, NULL);
+    } PF_CATCH(e) {
+        caught = e->code == PSTRING_EDOM;
+    } PF_TRY_END;
+    /* clang-format on */
+    PF_ASSERT_ALWAYS(caught);
+
+    /* without a try block, the error is only returned */
+    PF_ASSERT_ALWAYS(
+        pstriterp("lit/a/", PSTR("banana"), iter_throw, NULL) == PSTRING_EDOM
+    );
+
+    /* registering throws with the lock held, which is released first */
+    caught = 0;
+    /* clang-format off */
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        pstrexpr_register("lit", &lit_vt, NULL);
+    } PF_CATCH(e) {
+        caught = e->code == PSTRING_EEXIST;
+    } PF_TRY_END;
+    /* clang-format on */
+    PF_ASSERT_ALWAYS(caught);
+
+    caught = 0;
+    /* clang-format off */
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        pstrexpr_alias("who", "missing");
+    } PF_CATCH(e) {
+        caught = e->code == PSTRING_ENOENT;
+    } PF_TRY_END;
+    /* clang-format on */
+    PF_ASSERT_ALWAYS(caught);
+    PF_ASSERT_ALWAYS(pstrmatch("lit/a/", PSTR("abc"), NULL) == PSTRING_TRUE);
+    return 0;
+}
+
 int test_pattern_match_at(int seed, int rep) {
     init();
 
@@ -1392,6 +1497,7 @@ const pf_test_t suite_pattern[] = {
     { test_pattern_split, "/pstring/pattern/split" },
     { test_pattern_repl, "/pstring/pattern/repl" },
     { test_pattern_repl_with, "/pstring/pattern/repl_with" },
+    { test_pattern_throw, "/pstring/pattern/throw" },
     { test_pattern_match_at, "/pstring/pattern/match_at" },
     { test_pattern_group, "/pstring/pattern/group" },
     { test_pattern_iter, "/pstring/pattern/iter" },

@@ -24,9 +24,15 @@ int pstrenc_json(pstring_t *dst, const pstring_t *src) {
     const char *end = pstrend(src);
     size_t i;
 
+    /* the terminator is restored if growing `dst` fails */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     for (i = 0; curr < end; i++, curr++) {
         if (pstrreserve(dst, i + 6))
-            return THROW_RESTORE(dst, PSTRTHROW_ENOMEM);
+            return pstr__guard_return(
+                &guard, THROW_RESTORE(dst, PSTRTHROW_ENOMEM)
+            );
 
         unsigned char c = (unsigned char)*curr;
         char *out = pstrend(dst);
@@ -55,6 +61,7 @@ int pstrenc_json(pstring_t *dst, const pstring_t *src) {
         }
     }
 
+    pstr__guard_end(&guard);
     pstr__setlen(dst, pstrlen(dst) + i);
     return PSTRING_OK;
 }

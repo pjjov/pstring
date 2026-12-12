@@ -10,8 +10,8 @@
 #include <pstring/format.h>
 #include <pstring/io.h>
 
+#include "../guard.h"
 #include "../stream.h"
-#include <cpolyfill/exception.h>
 #include <cpolyfill/io.h>
 #include <wchar.h>
 
@@ -62,38 +62,6 @@ int pstrfmt_register(char chr, pstrfmt_fn *fn) {
     registered[(int)chr] = fn;
     return PSTRING_OK;
 }
-
-/* Registered functions and encoders can throw, which would skip the clean-up.
-   These return the code instead, and it's thrown again at the end. */
-/* clang-format off */
-static int call_specifier(
-    pstrfmt_fn *fn, pf_stream_t *dst, const char *spec, pstrfmt_args_t *args
-) {
-    volatile int rc = PSTRING_OK;
-
-    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
-        rc = fn(dst, spec, args);
-    } PF_CATCH(e) {
-        rc = e->code;
-    } PF_TRY_END;
-
-    return rc;
-}
-
-static int call_encoder(
-    pstring_t *dst, const pstring_t *src, const char *encoding
-) {
-    volatile int rc = PSTRING_OK;
-
-    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
-        rc = pstrenc(dst, src, encoding);
-    } PF_CATCH(e) {
-        rc = e->code;
-    } PF_TRY_END;
-
-    return rc;
-}
-/* clang-format on */
 
 /* Copies a format specifier to `buffer`, unless it's too long. */
 static int format_parse(const char **esc, char *buffer) {
@@ -225,7 +193,7 @@ static int format_encoded(
 
     int result = format_next(&stream, esc, args);
     if (result == PSTRING_OK)
-        result = call_encoder(dst, &buf, encoding);
+        result = pstrenc(dst, &buf, encoding);
 
     pf_stream_close(&stream);
     pstrfree(&buf);
@@ -388,11 +356,12 @@ static int format_next(
             return format_std(dst, format, len, args);
 
         pstrfmt_fn *fn = registered[(int)format[len - 1]];
-        return fn ? call_specifier(fn, dst, format, args) : PSTRING_ENOSYS;
+        return fn ? fn(dst, format, args) : PSTRING_ENOSYS;
     }
 }
 
-/* Leaves throwing the result to the callers, which have to clean up first. */
+/* Runs in a guard: registered functions and encoders can throw, which would
+   skip the clean-up. The callers throw the result. */
 static int format_all(pf_stream_t *stream, const char *fmt, va_list list) {
     pstrfmt_args_t args;
     const char *next;
@@ -423,16 +392,16 @@ int pstrfmtv(pstring_t *dst, const char *fmt, va_list args) {
     if (pf_stream_pstring(&stream, dst))
         return PSTRTHROW_EINVAL;
 
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     size_t original = pstrlen(dst);
     int rc = format_all(&stream, fmt, args);
     pf_stream_close(&stream);
 
-    if (rc) {
+    if (rc)
         pstr__setlen(dst, original);
-        return PSTRTHROW(rc, NULL);
-    }
-
-    return PSTRING_OK;
+    return PSTR__GUARD_THROW(&guard, rc);
 }
 
 int pstrfmt(pstring_t *dst, const char *fmt, ...) {
@@ -489,6 +458,9 @@ int pstrvfprintf(pf_stream_t *stream, const char *fmt, va_list args) {
     if (!stream || !fmt)
         return PSTRTHROW_EINVAL;
 
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     int rc = format_all(stream, fmt, args);
-    return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
+    return PSTR__GUARD_THROW(&guard, rc);
 }

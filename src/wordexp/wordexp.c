@@ -35,6 +35,8 @@
 #include <allocator_std.h>
 #include <cpolyfill/ctype.h>
 
+#include "../guard.h"
+
 #define MAX_ENV_NAME_LEN 256
 
 /** A private sentinel byte, never meaningful in normal shell-word text,
@@ -890,6 +892,11 @@ int pstrexpand_with(
     handler.user = user;
     handler.flags = flags;
 
+    /* the arena and `words` are freed if the callback or something else in
+       the expansion throws */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     arena_allocator_t _arena = { 0 };
     arena_allocator_init(&_arena, &standard_allocator);
     _arena.alignment = 32;
@@ -906,8 +913,10 @@ int pstrexpand_with(
 
     if (rc) {
         pstrarray_free(&words);
-        return rc;
+        return pstr__guard_return(&guard, rc);
     }
+
+    pstr__guard_end(&guard);
 
     if (flags & PSTREXPAND_APPEND) {
         /* the strings move to `dst`, so only the storage is freed */

@@ -39,6 +39,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "../guard.h"
 #include "format/backend.h"
 
 #define PSTROBJ_BUFFER(x, NAME)                            \
@@ -457,11 +458,15 @@ pstrobj_t *pstrobj_from_buffer(
     if (pf_stream_pstring(&stream, (pstring_t *)source))
         return NULL;
 
+    /* the stream is closed before the exception goes on */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     pf_stream_seek(&stream, 0, PSTR_SEEK_SET);
     pstrobj_t *res = pstrobj_from_stream(format, &stream, allocator);
     pf_stream_close(&stream);
 
-    return res;
+    return pstr__guard_return_ptr(&guard, res);
 }
 
 pstrobj_t *pstrobj_from_path(
@@ -474,9 +479,12 @@ pstrobj_t *pstrobj_from_path(
     if (pf_stream_fopen(&stream, path, "rb"))
         return PSTRTHROW_NULL(PSTRING_EIO);
 
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     pstrobj_t *res = pstrobj_from_stream(format, &stream, allocator);
     pf_stream_close(&stream);
-    return res;
+    return pstr__guard_return_ptr(&guard, res);
 }
 
 int pstrobj_to_buffer(
@@ -489,10 +497,13 @@ int pstrobj_to_buffer(
     if (pf_stream_pstring(&stream, source))
         return PSTRING_EINVAL;
 
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     int res = pstrobj_to_stream(obj, format, &stream);
     pf_stream_close(&stream);
 
-    return res;
+    return pstr__guard_return(&guard, res);
 }
 
 pstrobj_t *pstrobj_from_stream(
@@ -1363,7 +1374,13 @@ static pstrobj_t *dict_add(pstrobj_t *dict, const char *key, size_t len) {
 
     pstrwrap(&src, (char *)key, len, 0);
 
-    if (!item || pstrdup(&copy, &src, dict->allocator)) {
+    /* `item` is released if `pstrdup` throws; the callers report it */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+    int rc = item ? pstrdup(&copy, &src, dict->allocator) : PSTRING_ENOMEM;
+    pstr__guard_end(&guard);
+
+    if (rc) {
         if (item)
             release_node(item);
         return NULL;
@@ -1591,6 +1608,10 @@ static pstrobj_t *query_walk(
     const pstring_t *chunk;
     pstrobj_t *curr = obj;
 
+    /* `escaped` is freed if unescaping throws; the callers report it */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     do {
         sep = pstrchr(&search, '/');
         pstrrange(&unescaped, NULL, pstrbuf(&search), sep ? sep : end);
@@ -1605,6 +1626,7 @@ static pstrobj_t *query_walk(
     } while (sep && curr);
 
     pstrfree(&escaped);
+    pstr__guard_end(&guard);
     return curr;
 }
 
@@ -1741,24 +1763,32 @@ pstrobj_t *pstrobj_clone(const pstrobj_t *obj, allocator_t *allocator) {
     if (!obj)
         return PSTRTHROW_NULL(PSTRING_EINVAL);
 
+    /* `copy` is freed if copying throws */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     pstrobj_t *copy = pstrobj__new(allocator ? allocator : obj->allocator);
-    int rc = PSTRING_ENOMEM;
+    int rc = copy ? PSTRING_OK : PSTRING_ENOMEM;
 
     if (copy && obj->key) {
         pstring_t key = { 0 };
 
-        if (pstrdup(&key, obj->key, copy->allocator)) {
-            pstrobj_free(copy);
-            return PSTRTHROW_NULL(PSTRING_ENOMEM);
-        }
-        pstrobj__set_key(copy, &key);
+        if ((rc = pstrdup(&key, obj->key, copy->allocator)))
+            rc = PSTRING_ENOMEM;
+        else
+            pstrobj__set_key(copy, &key);
     }
 
-    if (!copy || (rc = copy_value(copy, obj, 0))) {
+    if (!rc)
+        rc = copy_value(copy, obj, 0);
+
+    if (rc) {
         pstrobj_free(copy);
-        return PSTRTHROW_NULL(rc);
+        PSTR__GUARD_THROW(&guard, rc);
+        return NULL;
     }
 
+    pstr__guard_end(&guard);
     return copy;
 }
 
@@ -1884,6 +1914,10 @@ int pstrobj_merge(pstrobj_t *target, const pstrobj_t *patch) {
     if (!target || !patch || tree_root(target) == tree_root(patch))
         return PSTRTHROW_EINVAL;
 
+    /* new items are freed if copying them throws */
+    pstr__guard_t guard;
+    pstr__guard_begin(&guard);
+
     int rc = merge_value(target, patch, 0);
-    return rc ? PSTRTHROW(rc, NULL) : PSTRING_OK;
+    return PSTR__GUARD_THROW(&guard, rc);
 }

@@ -6,6 +6,7 @@
 */
 
 #include <cpolyfill/assert.h>
+#include <cpolyfill/exception.h>
 #include <cpolyfill/test.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -13,6 +14,9 @@
 
 #include <pstring/encoding.h>
 #include <pstring/pstring.h>
+
+#include <allocator.h>
+#include <allocator_std.h>
 
 #define TEST_ENCODING(fn, from, to)                             \
     pstr__setlen(&dst, 0);                                      \
@@ -596,11 +600,56 @@ int test_encoding_register(int seed, int rep) {
     return 0;
 }
 
+/* Refuses blocks larger than 64 bytes. */
+static void *limited_fn(
+    allocator_t *self, void *ptr, size_t old, size_t size, size_t zalign
+) {
+    if (size > 64)
+        return NULL;
+    return standard_allocator_fn(self, ptr, old, size, zalign);
+}
+
+/* Encodes 20 control characters into "ab", which can't grow enough, inside a
+   try block. Returns the code of the exception. */
+static int encode_full(pstrenc_fn *fn) {
+    allocator_t limited = { limited_fn };
+    char text[21];
+    pstring_t dst, src;
+    volatile int code = 0;
+
+    memset(text, 1, 20);
+    text[20] = '\0';
+    PF_ASSERT_ALWAYS_EQ(pstrwrap(&src, text, 20, 20), 0);
+    PF_ASSERT_ALWAYS_EQ(pstralloc(&dst, 40, &limited), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&dst, "ab", 0), 0);
+
+    /* clang-format off */
+    PF_TRY(pf_exception_thread_stack(), PSTRING_EXCEPTION, 0) {
+        fn(&dst, &src);
+    } PF_CATCH(e) {
+        code = e->code;
+    } PF_TRY_END;
+    /* clang-format on */
+
+    PF_ASSERT_ALWAYS(pstrequals(&dst, "ab", 0));
+    PF_ASSERT_ALWAYS(pstrbuf(&dst)[2] == '\0');
+    pstrfree(&dst);
+    return code;
+}
+
+int test_encoding_restore(int seed, int rep) {
+    /* `dst` is restored, terminator included, before the exception goes on */
+    PF_ASSERT_ALWAYS_EQ(encode_full(pstrenc_json), PSTRING_ENOMEM);
+    PF_ASSERT_ALWAYS_EQ(encode_full(pstrenc_cstring), PSTRING_ENOMEM);
+    return 0;
+}
+
 const pf_test_t suite_encoding[] = {
     { test_encoding_hex, "/pstring/encoding/hex" },
     { test_encoding_url, "/pstring/encoding/url" },
     { test_encoding_base64, "/pstring/encoding/base64" },
     { test_encoding_cstring, "/pstring/encoding/cstring" },
+    { test_encoding_restore, "/pstring/encoding/restore" },
     { test_encoding_utf8, "/pstring/encoding/utf8" },
     { test_encoding_json, "/pstring/encoding/json" },
     { test_encoding_xml, "/pstring/encoding/xml" },
