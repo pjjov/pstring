@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Предраг Јовановић
+# SPDX-License-Identifier: CC0-1.0
+
+name = "storefront"
+timeout = 12.5
+log = ["errors", "requests"]
+admins = ["ana", "đorđe", "zoë"]
+legacy = "ignored"
+
+[[listeners]]
+port = 8080
+
+[[listeners]]
+host = "shop.example.com"
+port = 443
+scheme = "https"

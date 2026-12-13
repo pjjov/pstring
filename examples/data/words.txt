@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 Предраг Јовановић
+# SPDX-License-Identifier: CC0-1.0
+#
+# Input for the expand example: ./expand examples/data/words.txt
+
+name=world
+greeting="Hello, $name!"
+$greeting
+"$greeting" '$greeting'
+photo{01..03}.{jpg,png}
+count=3
+$((count * 2 + 1)) $((count += 10)) ${count}
+path=/usr/local/share/pstring.tar.gz
+${path##*/} ${path%%.*} ${path%.gz} ${#path}
+${unset:-default} ${editor:=vi} $editor
+"${HOME:+the environment has HOME}"
+today=$(date)
+$((1 / 0))

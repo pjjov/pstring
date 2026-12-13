@@ -54,6 +54,13 @@ option(
 )
 
 option(
+    'examples',
+    type: 'boolean',
+    value: true,
+    description: 'Build the example programs in examples/ and run them with the tests'
+)
+
+option(
     'fuzz',
     type: 'boolean',
     value: false,

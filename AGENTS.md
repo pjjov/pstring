@@ -26,6 +26,7 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 | `src/unicode/unicode_table.h`, `test/unicode_data.h` | The same, by `tools/unicode.py`. |
 | `src/unicode/normal_table.h`, `test/normal_data.h` | The same, by `tools/normal.py`. Use one Unicode version for all three tools. |
 | `test/*.c` | One test file per module; `test/main.c` registers the suites. |
+| `examples/*.c`, `examples/data/` | Example programs and their input files. Each is built when the modules it uses are (`-Dexamples=false` skips them all) and runs as a test in the `examples` suite. |
 | `fuzz/*.c` | One libFuzzer target per file, built with `-Dfuzz=true`. |
 | `bench/simd.c` | Benchmarks of the functions in `simd.c`, built with `-Dbenchmarks=true`. |
 | `docs/reference/*.md`, `docs/manual/*.3` | Generated from the header doc comments by `nanodoc`. |

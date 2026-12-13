@@ -80,4 +80,8 @@ if not meson.is_subproject()
     if get_option('benchmarks')
         subdir('bench')
     endif
+
+    if get_option('examples')
+        subdir('examples')
+    endif
 endif

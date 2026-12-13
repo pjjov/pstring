@@ -1,0 +1,11 @@
+{
+  "name": "storefront",
+  "timeout": -1,
+  "log": ["errors", "everything"],
+  "listeners": [
+    { "host": "localhost" },
+    { "port": 443 },
+    { "port": 70000, "scheme": "gopher" }
+  ],
+  "colour": "blue"
+}
