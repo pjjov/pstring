@@ -1,4 +1,4 @@
-.TH "CUSTOMIZABLE WORD EXPANSION INSPIRED BY <WORDEXP.H>." "3" "" "pstring 1.5" "pstring manual"
+.TH "CUSTOMIZABLE WORD EXPANSION INSPIRED BY <WORDEXP.H>." "3" "" "pstring 2.0" "pstring manual"
 .SH NAME
 Customizable word expansion inspired by <wordexp.h>. \- Expands a string into words, like a POSIX shell does with the arguments of a command: c pstrarray_t words = { 0 }; int rc = pstrexpand( &words, PSTR("~/src .{c,h} \e"$NAME\e" $((1 + 2))"), 0, NULL ); if (rc == PSTRING_OK) pstrarray_free(&words);  These steps are done in order: 1.
 .SH SYNOPSIS

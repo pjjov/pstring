@@ -1,4 +1,4 @@
-.TH "UNICODE LETTER CASING" "3" "" "pstring 1.5" "pstring manual"
+.TH "UNICODE LETTER CASING" "3" "" "pstring 2.0" "pstring manual"
 .SH NAME
 Unicode letter casing \- This module converts, checks and ignores the letter case of UTF\-8 strings, using the case mappings of the Unicode standard: c pstring_t str = { 0 }; pstrcats(&str, "Straße", 0); pstrtoupper(&str); // STRASSE pstrcaseequals(&str, "straße", 0); // PSTRING_TRUE pstrfree(&str);  Results never depend on the current locale.
 .SH SYNOPSIS

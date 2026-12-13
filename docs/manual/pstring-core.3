@@ -1,4 +1,4 @@
-.TH "CORE FUNCTIONS FOR INTERACTING WITH PSTRINGS" "3" "" "pstring 1.5" "pstring manual"
+.TH "CORE FUNCTIONS FOR INTERACTING WITH PSTRINGS" "3" "" "pstring 2.0" "pstring manual"
 .SH NAME
 Core functions for interacting with pstrings \- The pstring_t structure describes strings using 4 variables: \- string's character buffer (pstrbuf), \- the number of bytes inside the buffer (pstrlen), \- buffer's size/capacity (pstrcap), \- allocator which owns the buffer's memory (pstrallocator).
 .SH SYNOPSIS
@@ -7,9 +7,9 @@ Core functions for interacting with pstrings \- The pstring_t structure describe
 .fi
 .PP
 .nf
-\fB#define PSTRING_VERSION_MAJOR 1
-#define PSTRING_VERSION_MINOR 5
-#define PSTRING_VERSION_PATCH 1
+\fB#define PSTRING_VERSION_MAJOR 2
+#define PSTRING_VERSION_MINOR 0
+#define PSTRING_VERSION_PATCH 0
 #define PSTRING_VERSION_NUMBER (PSTRING_VERSION_MAJOR * 10000 + PSTRING_VERSION_MINOR * 100 + PSTRING_VERSION_PATCH)\fR
 .fi
 .PP

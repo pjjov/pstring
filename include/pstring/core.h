@@ -63,9 +63,9 @@ extern "C" {
 /** Version of the headers. `PSTRING_VERSION_NUMBER` can be used to compare
     versions: it's `20103` for version 2.1.3.
 */
-#define PSTRING_VERSION_MAJOR 1
-#define PSTRING_VERSION_MINOR 5
-#define PSTRING_VERSION_PATCH 1
+#define PSTRING_VERSION_MAJOR 2
+#define PSTRING_VERSION_MINOR 0
+#define PSTRING_VERSION_PATCH 0
 #define PSTRING_VERSION_NUMBER                                   \
     (PSTRING_VERSION_MAJOR * 10000 + PSTRING_VERSION_MINOR * 100 \
      + PSTRING_VERSION_PATCH)
