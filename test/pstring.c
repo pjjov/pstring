@@ -394,6 +394,54 @@ int test_pstring_strip(int seed, int rep) {
     return 0;
 }
 
+static int is_blank_code(uint32_t code) {
+    return code == ' ' || code == 0xA0 || code == 0x3000;
+}
+
+static int is_invalid_code(uint32_t code) { return code == 0xFFFD; }
+
+int test_pstring_stripfn(int seed, int rep) {
+    /* U+00A0 and U+3000 around text */
+    char text[] = "\xC2\xA0 \xE3\x80\x80" "abc \xC2\xA0";
+    pstring_t str = PSTRWRAP(text);
+    PF_ASSERT_ALWAYS_EQ(pstrlstripfn(&str, is_blank_code), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "abc \xC2\xA0", 0));
+    PF_ASSERT_ALWAYS_EQ(pstrrstripfn(&str, is_blank_code), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "abc", 0));
+
+    str = PSTRWRAP(text);
+    PF_ASSERT_ALWAYS_EQ(pstrstripfn(&str, is_blank_code), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "abc", 0));
+    PF_ASSERT_ALWAYS(pstrbuf(&str) == text + 6);
+
+    /* every stripped character */
+    str = PSTRWRAP("\xE3\x80\x80 \xC2\xA0");
+    PF_ASSERT_ALWAYS_EQ(pstrstripfn(&str, is_blank_code), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&str) == 0);
+
+    /* each invalid byte is U+FFFD, and the valid characters are kept */
+    str = PSTRWRAP("\xFF\xE2\x82" "a\xC3\xA9\xC3");
+    PF_ASSERT_ALWAYS_EQ(pstrstripfn(&str, is_invalid_code), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "a\xC3\xA9", 0));
+
+    /* owned strings move their contents */
+    pstring_t owned = { 0 };
+    PF_ASSERT_ALWAYS_EQ(pstrcats(&owned, text, 0), 0);
+    PF_ASSERT_ALWAYS_EQ(pstrstripfn(&owned, is_blank_code), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&owned, "abc", 0));
+    pstrfree(&owned);
+
+#ifndef PSTRING_NO_UNICODE_TABLES
+    str = PSTRWRAP(text);
+    PF_ASSERT_ALWAYS_EQ(pstrstripfn(&str, pstrcode_isspace), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&str, "abc", 0));
+#endif
+
+    PF_ASSERT_ALWAYS_EQ(pstrstripfn(&str, NULL), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrstripfn(NULL, is_blank_code), PSTRING_EINVAL);
+    return 0;
+}
+
 int test_pstring_substring(int seed, int repetition) {
     pstring_t str = PSTRWRAP("Hello, world!");
 
@@ -1382,6 +1430,7 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_simd, "/pstring/simd" },
     { test_pstring_breakset, "/pstring/breakset" },
     { test_pstring_strip, "/pstring/strip" },
+    { test_pstring_stripfn, "/pstring/stripfn" },
     { test_pstring_substring, "/pstring/substring" },
     { test_pstring_rsubstring, "/pstring/rsubstring" },
     { test_pstring_joinsep, "/pstring/joinsep" },

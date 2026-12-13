@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "charset.h"
+#include "utf8.h"
 
 int pstrcat(pstring_t *dst, const pstring_t *src) {
     if (!dst || !src)
@@ -349,6 +350,45 @@ int pstrrstrip(pstring_t *str, const char *chars) {
 
 int pstrstrip(pstring_t *str, const char *chars) {
     return strip(str, chars, 1, 1);
+}
+
+/* Removes the characters that pass `fn` from the start of `str` if `left` is
+   set and from its end if `right` is. */
+static int strip_fn(pstring_t *str, pstrcode_fn *fn, int left, int right) {
+    if (!str || !fn)
+        return PSTRTHROW_EINVAL;
+
+    const char *buffer = pstrbuf(str);
+    const char *from = buffer;
+    const char *to = pstrend(str);
+
+    while (left && from < to) {
+        size_t size = pstr__utf8_len(from, to);
+        if (!fn(pstr__utf8_code(from, size)))
+            break;
+        from += size;
+    }
+
+    while (right && to > from) {
+        const char *start = pstr__utf8_prev(from, to);
+        if (!fn(pstr__utf8_code(start, (size_t)(to - start))))
+            break;
+        to = start;
+    }
+
+    return pstrcut(str, (size_t)(from - buffer), (size_t)(to - buffer));
+}
+
+int pstrlstripfn(pstring_t *str, pstrcode_fn *fn) {
+    return strip_fn(str, fn, 1, 0);
+}
+
+int pstrrstripfn(pstring_t *str, pstrcode_fn *fn) {
+    return strip_fn(str, fn, 0, 1);
+}
+
+int pstrstripfn(pstring_t *str, pstrcode_fn *fn) {
+    return strip_fn(str, fn, 1, 1);
 }
 
 /* Returns the number of leading blanks and tabs that make up an indentation

@@ -27,6 +27,7 @@
 #endif
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -131,6 +132,27 @@ PSTR_API int pstrreplc(pstring_t *str, char src, char dst, size_t max);
 PSTR_API int pstrstrip(pstring_t *str, const char *chars);
 PSTR_API int pstrlstrip(pstring_t *str, const char *chars);
 PSTR_API int pstrrstrip(pstring_t *str, const char *chars);
+
+/** A test of the codepoint `code`, which returns a nonzero value if it passes,
+    such as `pstrcode_isspace` from `unicode.h`. */
+typedef int(pstrcode_fn)(uint32_t code);
+
+/** Removes leading and trailing characters from `str` whose codepoint passes
+    the test `fn`, like `pstrstrip`. Bytes that are not valid UTF-8 are passed
+    to `fn` as `U+FFFD`, one at a time.
+
+    The `pstrlstripfn` variant only removes leading, while `pstrrstripfn` only
+    removes trailing characters.
+
+    ```c
+    pstrstripfn(&str, pstrcode_isspace); // also U+00A0 and U+3000
+    ```
+
+    Errors: EINVAL.
+*/
+PSTR_API int pstrstripfn(pstring_t *str, pstrcode_fn *fn);
+PSTR_API int pstrlstripfn(pstring_t *str, pstrcode_fn *fn);
+PSTR_API int pstrrstripfn(pstring_t *str, pstrcode_fn *fn);
 
 /** Removes leading whitespace up to `count`, assuming that `\t` character
     is equivalent to `tab` blank characters (defaults to 4 instead).
