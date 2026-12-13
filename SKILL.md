@@ -144,6 +144,8 @@ pstrfree(&s);
   `pstrrdrop(&s, n)` from the end. `pstrcut` also works on owned strings.
 - **Edit:** `pstrinsert`, `pstrremove`, `pstrjoin`, `pstrjoinsep`,
   `pstrrepeat`, `pstrstrip`, `pstrindent`, `pstrdedent`.
+  `pstrstripfn(&s, pstrcode_isspace)` strips the characters that pass a
+  test, such as Unicode spaces.
 - **Parse numbers** (`<pstring/format.h>`): `pstrtoint64(&n, &s, NULL, 10)`,
   `pstrtouint64` and `pstrtodouble(&d, &s, NULL)` work on slices and ignore the
   locale. With `NULL` the whole string must be a number; pass a `size_t *` to
@@ -158,8 +160,11 @@ pstrfree(&s);
     point to, so never pass `PSTR("literal")`.
   - `pstrcaseequal(s)`, `pstrcasecmp(s)` and `pstrcasestr` ignore case without
     allocating. `pstrcasestr` returns the match as a slice in `out`.
-- **Unicode:** lengths, indices, `pstrchr`, character sets (`pstrstrip`,
-  `pstrspn`, `pstrtok`) and `pstrdistance` work on bytes. Keep sets ASCII, and use these for text:
+- **Unicode:** lengths and indices count bytes, and `pstrchr` and the `c`
+  functions take one byte. Character sets (`pstrstrip`, `pstrspn`,
+  `pstrpbrk`, `pstrtok`), `pstrdistance` and `${#NAME}` in word expansion
+  work on whole UTF-8 characters, so `pstrstrip(&s, "«»")` is fine. For
+  text, also use these:
   - `pstrisutf8` checks and `pstrfixutf8` repairs input.
   - `pstrnextcode(&chr, &s, &code)` and `pstrnextgrapheme(&chr, &s)` step
     through `s`, and `pstrprevcode` and `pstrprevgrapheme` step back from its
