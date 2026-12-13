@@ -36,7 +36,8 @@
     string, see `pstrenc_shell`.
 
     `${...}` supports `${NAME:-word}`, `${NAME:=word}` (which doesn't assign
-    anything), `${NAME:+word}`, `${NAME:?word}`, `${#NAME}` (in bytes),
+    anything), `${NAME:+word}`, `${NAME:?word}`, `${#NAME}` (in characters,
+    where each byte that is not valid UTF-8 counts as one),
     `${NAME#pattern}`, `${NAME##pattern}`, `${NAME%pattern}` and
     `${NAME%%pattern}`. Nothing is expanded inside of `word` and `pattern`.
 

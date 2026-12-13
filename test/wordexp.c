@@ -135,6 +135,14 @@ int test_wordexp_default_value(int seed, int rep) {
     PF_ASSERT_ALWAYS(pstrequals(&words.items[0], "8", 0));
     pstrarray_free(&words);
 
+    /* characters, not bytes */
+    setenv("PSTRING_TEST_VAR", "\xC4\x8D" "aj\xFF", 1);
+    PF_ASSERT_ALWAYS_EQ(expand_one(&words, "${#PSTRING_TEST_VAR}", 0), 0);
+    PF_ASSERT_ALWAYS(words.length == 1);
+    PF_ASSERT_ALWAYS(pstrequals(&words.items[0], "4", 0));
+    pstrarray_free(&words);
+    setenv("PSTRING_TEST_VAR", "value123", 1);
+
     return 0;
 }
 

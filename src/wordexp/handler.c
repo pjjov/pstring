@@ -21,6 +21,7 @@
 #include <cpolyfill/process.h>
 
 #include "../guard.h"
+#include "../utf8.h"
 
 static int default_expand_tilde(
     pstring_t *out, const pstring_t *username, int flags
@@ -192,7 +193,7 @@ static int default_expand_trim(pstring_t *out, const pstrexpand_trim_t *req) {
     (assign default -- accepted syntactically, but since pstring has no
     variable *store* to write back to, this behaves like `:-`),
     `${var:+word}` (use alternate value), `${var:?word}` (error if
-    unset), `${#var}` (length), and the pattern-removal family
+    unset), `${#var}` (length in characters), and the pattern-removal family
     `${var#pattern}`/`${var##pattern}` (strip the shortest/longest
     matching prefix) and `${var%pattern}`/`${var%%pattern}` (strip the
     shortest/longest matching suffix). Nested `$`/backtick expansion
@@ -217,7 +218,11 @@ static int default_expand_brace(pstring_t *out, pstring_t *body, int flags) {
             return pstrcatc(out, '0');
         }
 
-        return pstrfmt(out, "%zu", pstrlen(&value));
+        /* characters, as `pstrglob_match` sees them in the patterns */
+        size_t count = 0;
+        for (const char *chr = pstrbuf(&value); chr < pstrend(&value); count++)
+            chr += pstr__utf8_len(chr, pstrend(&value));
+        return pstrfmt(out, "%zu", count);
     }
 
     if (!nameEnd || nameEnd == pstrend(body)) {
