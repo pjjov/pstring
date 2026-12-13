@@ -13,6 +13,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "charset.h"
+
 int pstrcat(pstring_t *dst, const pstring_t *src) {
     if (!dst || !src)
         return PSTRTHROW_EINVAL;
@@ -311,54 +313,42 @@ int pstrreplc(pstring_t *str, char src, char dst, size_t max) {
     return PSTRING_OK;
 }
 
-int pstrlstrip(pstring_t *str, const char *chars) {
+/* Removes the members of `chars`, or of ASCII whitespace if it's `NULL`, from
+   the start of `str` if `left` is set and from its end if `right` is. */
+static int strip(pstring_t *str, const char *chars, int left, int right) {
     if (!str)
         return PSTRTHROW_EINVAL;
 
-    if (!chars)
-        chars = " \t\r\n\v\f";
+    pstr_charset_t local;
+    const pstr_charset_t *set = chars ? pstr__charset(&local, chars)
+                                      : &pstr__whitespace;
 
-    /* NULL when every character is stripped */
-    char *left = pstrcpbrk(str, chars);
-    if (left == NULL)
-        return pstrcut(str, pstrlen(str), pstrlen(str));
+    const char *buffer = pstrbuf(str);
+    size_t length = pstrlen(str);
+    size_t from = left ? pstr__charset_scan(set, buffer, length, 0) : 0;
+    size_t to = length;
 
-    return pstrcut(str, left - pstrbuf(str), pstrlen(str));
+    if (right) {
+        size_t end = 0;
+        size_t at = pstr__charset_rscan(
+            set, buffer + from, length - from, 0, &end
+        );
+        to = at == length - from ? from : from + end;
+    }
+
+    return pstrcut(str, from, to);
+}
+
+int pstrlstrip(pstring_t *str, const char *chars) {
+    return strip(str, chars, 1, 0);
 }
 
 int pstrrstrip(pstring_t *str, const char *chars) {
-    if (!str)
-        return PSTRTHROW_EINVAL;
-
-    if (!chars)
-        chars = " \t\r\n\v\f";
-
-    /* NULL when every character is stripped */
-    char *right = pstrrcpbrk(str, chars);
-    if (right == NULL)
-        return pstrcut(str, 0, 0);
-
-    return pstrcut(str, 0, right - pstrbuf(str) + 1);
+    return strip(str, chars, 0, 1);
 }
 
 int pstrstrip(pstring_t *str, const char *chars) {
-    if (!str)
-        return PSTRTHROW_EINVAL;
-
-    if (!chars)
-        chars = " \t\r\n\v\f";
-
-    /* NULL when every character is stripped */
-    char *left = pstrcpbrk(str, chars);
-    if (left == NULL)
-        return pstrcut(str, pstrlen(str), pstrlen(str));
-
-    /* not NULL: `left` itself is kept */
-    pstring_t tmp;
-    pstrrange(&tmp, NULL, left, pstrend(str));
-    char *right = pstrrcpbrk(&tmp, chars);
-
-    return pstrcut(str, left - pstrbuf(str), (right + 1) - pstrbuf(str));
+    return strip(str, chars, 1, 1);
 }
 
 /* Returns the number of leading blanks and tabs that make up an indentation

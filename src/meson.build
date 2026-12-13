@@ -34,6 +34,7 @@ subdir('format')
 subdir('unicode')
 
 src = encoding_src + format_src + unicode_src + files(
+    'charset.c',
     'core.c',
     'global.c',
     'io.c',

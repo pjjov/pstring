@@ -25,6 +25,8 @@
 #include <cpolyfill/macro.h>
 #include <cpolyfill/stdc.h>
 
+#include "simd.h"
+
 #include <stdint.h>
 #include <string.h>
 
@@ -82,42 +84,6 @@
 #else
     #define MAYBE_UNUSED
 #endif
-
-#define PSTRING_MAX_SET 256
-
-/** A character set is compiled once per call into two 16-byte tables, used
-    by the vectorised `pshufb` or `tbl` lookup and by the scalar code alike:
-    `low` for bytes below 0x80 and `high` for the others.
-
-    Entry `i` of `low` holds a bitmask of every high nibble `h` such that the
-    byte `(h << 4) | i` is a member of the set, and `high` does the same for
-    `((h + 8) << 4) | i`. Both lookups give 0 for an index with the top bit
-    set, so a byte only finds its row in the table that covers it. Testing a
-    vector of bytes then takes three lookups, however large the set is.
-
-    There is no separate bitmap for the scalar code: updating it made a
-    chain of dependent loads and stores, as neighbouring characters share
-    its bytes, which took most of the time of a call with a large set. */
-typedef struct pstr_set {
-    unsigned char low[16];
-    unsigned char high[16];
-} pstr_set_t;
-
-static void pstr__set_build(pstr_set_t *s, const char *set, size_t length) {
-    memset(s, 0, sizeof(*s));
-
-    for (size_t i = 0; i < length; i++) {
-        unsigned char c = (unsigned char)set[i];
-        unsigned char *table = c < 0x80 ? s->low : s->high;
-        table[c & 0x0F] |= (unsigned char)(1u << ((c >> 4) & 7));
-    }
-}
-
-static inline int pstr__set_test(const pstr_set_t *s, char c) {
-    unsigned char u = (unsigned char)c;
-    const unsigned char *table = u < 0x80 ? s->low : s->high;
-    return (table[u & 0x0F] >> ((u >> 4) & 7)) & 1;
-}
 
 /** Mask covering the `size` low bits, avoiding the undefined `1 << 32`. */
 static inline uint32_t pstr__width_mask(size_t size) {
@@ -537,133 +503,14 @@ char *pstrrchr(const pstring_t *str, int ch) {
     return at == length ? NULL : &buffer[at];
 }
 
-static size_t pstr__scan(
+size_t pstr__scan(
     const char *buffer, size_t length, const pstr_set_t *set, int wanted
 ) {
     return g_impl.scan(buffer, length, set, wanted);
 }
 
-static size_t pstr__rscan(
+size_t pstr__rscan(
     const char *buffer, size_t length, const pstr_set_t *set, int wanted
 ) {
     return g_impl.rscan(buffer, length, set, wanted);
-}
-
-/* Building a set costs about a nanosecond per character, so the last large
-   set compiled by each thread is kept, and compared by content: calls in a
-   loop usually pass the same set. */
-#define PSTRING_SMALL_SET 8
-
-#if PF_HAS_THREAD_LOCAL
-typedef struct set_cache {
-    size_t length;
-    char chars[PSTRING_MAX_SET];
-    pstr_set_t set;
-} set_cache_t;
-
-static PF_THREAD_LOCAL set_cache_t g_set_cache;
-#endif
-
-/** Compiles `set` and reports whether the string is usable. */
-static int pstr__set_from(pstr_set_t *out, const char *set) {
-    if (!set)
-        return 0;
-
-    size_t length = pstr__nlen(set, PSTRING_MAX_SET);
-
-#if PF_HAS_THREAD_LOCAL
-    if (length > PSTRING_SMALL_SET) {
-        set_cache_t *cache = &g_set_cache;
-        if (cache->length != length || memcmp(cache->chars, set, length)) {
-            pstr__set_build(&cache->set, set, length);
-            memcpy(cache->chars, set, length);
-            cache->length = length;
-        }
-        *out = cache->set;
-        return 1;
-    }
-#endif
-
-    pstr__set_build(out, set, length);
-    return 1;
-}
-
-size_t pstrspn(const pstring_t *str, const char *set) {
-    pstr_set_t compiled;
-    if (!str || !pstr__set_from(&compiled, set))
-        return 0;
-
-    /* number of leading bytes that are members: index of the first non-member */
-    return pstr__scan(pstrbuf(str), pstrlen(str), &compiled, 0);
-}
-
-size_t pstrcspn(const pstring_t *str, const char *set) {
-    pstr_set_t compiled;
-    if (!str || !pstr__set_from(&compiled, set))
-        return 0;
-
-    return pstr__scan(pstrbuf(str), pstrlen(str), &compiled, 1);
-}
-
-size_t pstrrspn(const pstring_t *str, const char *set) {
-    pstr_set_t compiled;
-    if (!str || !pstr__set_from(&compiled, set))
-        return 0;
-
-    size_t length = pstrlen(str);
-    size_t at = pstr__rscan(pstrbuf(str), length, &compiled, 0);
-
-    /* distance from the end back to the last non-member */
-    return at == length ? length : length - at - 1;
-}
-
-size_t pstrrcspn(const pstring_t *str, const char *set) {
-    pstr_set_t compiled;
-    if (!str || !pstr__set_from(&compiled, set))
-        return 0;
-
-    size_t length = pstrlen(str);
-    size_t at = pstr__rscan(pstrbuf(str), length, &compiled, 1);
-
-    return at == length ? length : length - at - 1;
-}
-
-char *pstrpbrk(const pstring_t *str, const char *set) {
-    pstr_set_t compiled;
-    if (!str || !pstr__set_from(&compiled, set))
-        return PSTRTHROW_NULL(PSTRING_EINVAL);
-
-    size_t length = pstrlen(str);
-    size_t at = pstr__scan(pstrbuf(str), length, &compiled, 1);
-    return at == length ? NULL : &pstrbuf(str)[at];
-}
-
-char *pstrcpbrk(const pstring_t *str, const char *set) {
-    pstr_set_t compiled;
-    if (!str || !pstr__set_from(&compiled, set))
-        return PSTRTHROW_NULL(PSTRING_EINVAL);
-
-    size_t length = pstrlen(str);
-    size_t at = pstr__scan(pstrbuf(str), length, &compiled, 0);
-    return at == length ? NULL : &pstrbuf(str)[at];
-}
-
-char *pstrrpbrk(const pstring_t *str, const char *set) {
-    pstr_set_t compiled;
-    if (!str || !pstr__set_from(&compiled, set))
-        return PSTRTHROW_NULL(PSTRING_EINVAL);
-
-    size_t length = pstrlen(str);
-    size_t at = pstr__rscan(pstrbuf(str), length, &compiled, 1);
-    return at == length ? NULL : &pstrbuf(str)[at];
-}
-
-char *pstrrcpbrk(const pstring_t *str, const char *set) {
-    pstr_set_t compiled;
-    if (!str || !pstr__set_from(&compiled, set))
-        return PSTRTHROW_NULL(PSTRING_EINVAL);
-
-    size_t length = pstrlen(str);
-    size_t at = pstr__rscan(pstrbuf(str), length, &compiled, 0);
-    return at == length ? NULL : &pstrbuf(str)[at];
 }

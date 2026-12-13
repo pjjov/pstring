@@ -109,6 +109,40 @@ static void prep_mixed(char *a, char *b, size_t size) {
     memcpy(b, a, size);
 }
 
+/* Cyrillic letters, two bytes each, then a byte of padding if needed. */
+static void fill_cyrillic(char *buf, size_t size) {
+    size_t i = 0;
+    for (; i + 2 <= size; i += 2) {
+        buf[i] = '\xD0';
+        buf[i + 1] = (char)(0xB0 + (i / 2) % 16);
+    }
+    if (i < size)
+        buf[i] = 'x';
+}
+
+/* Cyrillic text that ends with `…`, which shares the byte 0x80 with `р`. */
+static void prep_utf8_last(char *a, char *b, size_t size) {
+    fill_cyrillic(a, size - 3);
+    memcpy(a + size - 3, "\xE2\x80\xA6", 3);
+    memcpy(b, a, size);
+}
+
+/* Cyrillic text that starts with `#`. */
+static void prep_utf8_first(char *a, char *b, size_t size) {
+    size_t skip = 2 - size % 2;
+    memset(a, '#', skip);
+    fill_cyrillic(a + skip, size - skip);
+    memcpy(b, a, size);
+}
+
+/* A line with whitespace around letters. */
+static void prep_line(char *a, char *b, size_t size) {
+    fill_letters(a, size);
+    memcpy(a, "  \t ", 4);
+    memcpy(a + size - 4, " \r\n ", 4);
+    memcpy(b, a, size);
+}
+
 /* Benchmarks and their baselines */
 
 static void run_chr(input_t *in) { sink += (uintptr_t)pstrchr(&in->text, '#'); }
@@ -180,6 +214,49 @@ static void base_strpbrk(input_t *in) {
     sink += (uintptr_t)strpbrk(in->raw, STOP);
 }
 
+#define ELLIPSIS ",;\xE2\x80\xA6"
+#define CYRILLIC                                                       \
+    "\xD0\xB0\xD0\xB1\xD0\xB2\xD0\xB3\xD0\xB4\xD0\xB5\xD0\xB6\xD0\xB7" \
+    "\xD0\xB8\xD0\xB9\xD0\xBA\xD0\xBB\xD0\xBC\xD0\xBD\xD0\xBE\xD0\xBF"
+
+static void run_cspn_utf8(input_t *in) {
+    sink += pstrcspn(&in->text, ELLIPSIS);
+}
+
+/* Bytes instead of characters, so it stops early at `р`: only for scale. */
+static void base_strcspn_utf8(input_t *in) {
+    sink += strcspn(in->raw, ELLIPSIS);
+}
+
+static void run_rspn_utf8(input_t *in) {
+    sink += pstrrspn(&in->text, CYRILLIC);
+}
+
+/* The same set as bytes, which happens to give the same result here. */
+static void base_rspn_utf8_loop(input_t *in) {
+    const char *p = in->raw;
+    size_t i = in->size;
+    while (i > 0 && p[i - 1] && strchr(CYRILLIC, p[i - 1]))
+        i--;
+    sink += in->size - i;
+}
+
+static void run_strip(input_t *in) {
+    pstring_t line = in->text;
+    pstrstrip(&line, NULL);
+    sink += pstrlen(&line);
+}
+
+static void base_strip_loop(input_t *in) {
+    const char *p = in->raw;
+    size_t from = 0, to = in->size;
+    while (from < to && strchr(SPACE "\v\f", p[from]))
+        from++;
+    while (to > from && strchr(SPACE "\v\f", p[to - 1]))
+        to--;
+    sink += to - from;
+}
+
 static void run_count(input_t *in) { sink += pstrcount(&in->text); }
 
 static void base_count_loop(input_t *in) {
@@ -224,6 +301,17 @@ static const bench_t benches[] = {
     { "pstrcspn", "strcspn", prep_chr_last, run_cspn, base_strcspn },
     { "pstrrspn", "loop", prep_chr_first, run_rspn, base_rspn_loop },
     { "pstrpbrk", "strpbrk", prep_chr_last, run_pbrk, base_strpbrk },
+    { "pstrcspn/utf8",
+      "strcspn",
+      prep_utf8_last,
+      run_cspn_utf8,
+      base_strcspn_utf8 },
+    { "pstrrspn/utf8",
+      "loop",
+      prep_utf8_first,
+      run_rspn_utf8,
+      base_rspn_utf8_loop },
+    { "pstrstrip", "loop", prep_line, run_strip, base_strip_loop },
     { "pstrcount", "loop", prep_equal, run_count, base_count_loop },
 #ifndef PSTRING_NO_UNICODE_TABLES
     { "pstrtoupper/lower", "loop", prep_mixed, run_case, base_case_loop },

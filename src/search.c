@@ -10,7 +10,8 @@
 
 #include <string.h>
 
-/* SIMD accelerated functions are in 'simd.c'. */
+/* The functions that take a set of characters are in 'charset.c', and
+   `pstrchr` and `pstrrchr` in 'simd.c'. */
 
 char *pstrstr(const pstring_t *str, const pstring_t *sub) {
     if (!str || !sub)

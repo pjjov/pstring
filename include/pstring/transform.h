@@ -117,9 +117,14 @@ PSTR_API int pstrreplc(pstring_t *str, char src, char dst, size_t max);
     The `pstrlstrip` variant only removes leading, while `pstrrstrip` only
     removes trailing characters from `str` that are specified in `chars`.
 
-    `chars` is a set of bytes and should only contain ASCII characters.
-    Otherwise, parts of UTF-8 characters that share a byte with the ones in
-    `chars` can be removed, leaving `str` with invalid UTF-8.
+    `chars` is a string of UTF-8 characters, like the set of `pstrpbrk`, so
+    only whole characters are removed. If it's `NULL`, ASCII whitespace
+    (`" \t\r\n\v\f"`) is removed:
+
+    ```c
+    pstring_t quote = PSTRWRAP("«Здраво»");
+    pstrstrip(&quote, "«»"); // Здраво
+    ```
 
     Errors: EINVAL.
 */

@@ -7,6 +7,7 @@
 
 #include <cpolyfill/assert.h>
 #include <cpolyfill/test.h>
+#include <cpolyfill/unicode.h>
 
 #include <pstring/pstring.h>
 
@@ -602,7 +603,98 @@ int test_pstring_insert_remove(int seed, int rep) {
     return 0;
 }
 
-/* Every byte in every position of a vector, against sets of one byte. */
+/* Reference versions of the functions that take sets of characters. Their
+   characters are valid UTF-8 sequences, as cpolyfill decodes them, or single
+   bytes. */
+
+static size_t ref_len(const char *s, size_t n) {
+    uint32_t code;
+    int size = pf_utf8_decode(s, n, &code);
+    return size > 0 ? (size_t)size : 1;
+}
+
+static int ref_member(const char *set, const char *chr, size_t size) {
+    /* ASCII bytes are characters of their own, also in `set` */
+    if (size == 1 && (unsigned char)*chr < 0x80)
+        return *chr != '\0' && strchr(set, *chr) != NULL;
+
+    size_t n = strlen(set);
+    for (size_t i = 0; i < n;) {
+        size_t k = ref_len(set + i, n - i);
+        if (k == size && memcmp(set + i, chr, size) == 0)
+            return 1;
+        i += k;
+    }
+    return 0;
+}
+
+/* Where the characters of `s` with each membership are, in one pass: the
+   first and last one that is (`wanted` 1) or isn't (0) a member, or n. */
+typedef struct ref_result {
+    size_t first[2], last[2], last_end[2];
+} ref_result_t;
+
+static ref_result_t ref_scan(const char *s, size_t n, const char *set) {
+    ref_result_t r = { { n, n }, { n, n }, { 0, 0 } };
+    for (size_t i = 0; i < n;) {
+        size_t k = ref_len(s + i, n - i);
+        int member = ref_member(set, s + i, k);
+        if (r.first[member] == n)
+            r.first[member] = i;
+        r.last[member] = i;
+        r.last_end[member] = i + k;
+        i += k;
+    }
+    return r;
+}
+
+static size_t offset_of(const pstring_t *str, const char *at) {
+    return at ? (size_t)(at - pstrbuf(str)) : pstrlen(str);
+}
+
+/* Checks every function that takes a set against the reference. */
+static void check_set(const char *buf, size_t n, const char *set) {
+    pstring_t str;
+    PF_ASSERT_ALWAYS_EQ(pstrwrapb(&str, (char *)buf, n, n), 0);
+    ref_result_t r = ref_scan(buf, n, set);
+    size_t at;
+
+    at = r.first[0];
+    PF_ASSERT_ALWAYS(pstrspn(&str, set) == at);
+    PF_ASSERT_ALWAYS(offset_of(&str, pstrcpbrk(&str, set)) == at);
+    size_t left = at;
+
+    at = r.first[1];
+    PF_ASSERT_ALWAYS(pstrcspn(&str, set) == at);
+    PF_ASSERT_ALWAYS(offset_of(&str, pstrpbrk(&str, set)) == at);
+
+    at = r.last[0];
+    PF_ASSERT_ALWAYS(pstrrspn(&str, set) == (at == n ? n : n - r.last_end[0]));
+    PF_ASSERT_ALWAYS(offset_of(&str, pstrrcpbrk(&str, set)) == at);
+    size_t right = at == n ? 0 : r.last_end[0];
+
+    at = r.last[1];
+    PF_ASSERT_ALWAYS(pstrrcspn(&str, set) == (at == n ? n : n - r.last_end[1]));
+    PF_ASSERT_ALWAYS(offset_of(&str, pstrrpbrk(&str, set)) == at);
+
+    pstring_t stripped = str;
+    PF_ASSERT_ALWAYS_EQ(pstrlstrip(&stripped, set), 0);
+    PF_ASSERT_ALWAYS(pstrbuf(&stripped) == buf + left);
+    PF_ASSERT_ALWAYS(pstrlen(&stripped) == n - left);
+
+    stripped = str;
+    PF_ASSERT_ALWAYS_EQ(pstrrstrip(&stripped, set), 0);
+    PF_ASSERT_ALWAYS(pstrbuf(&stripped) == buf);
+    PF_ASSERT_ALWAYS(pstrlen(&stripped) == right);
+
+    stripped = str;
+    PF_ASSERT_ALWAYS_EQ(pstrstrip(&stripped, set), 0);
+    PF_ASSERT_ALWAYS(pstrbuf(&stripped) == buf + left);
+    PF_ASSERT_ALWAYS(pstrlen(&stripped) == (left < right ? right - left : 0));
+}
+
+/* Every byte in every position of a vector, against sets of one byte. A byte
+   is only found where it is a character of its own. */
 int test_pstring_set_bytes(int seed, int rep) {
     char buffer[67];
     pstring_t str;
@@ -623,11 +715,109 @@ int test_pstring_set_bytes(int seed, int rep) {
             PF_ASSERT_ALWAYS_NULL(pstrrpbrk(&str, set));
 
             buffer[at] = (char)member;
-            PF_ASSERT_ALWAYS(pstrpbrk(&str, set) == &buffer[at]);
-            PF_ASSERT_ALWAYS(pstrrpbrk(&str, set) == &buffer[at]);
+            ref_result_t r = ref_scan(buffer, 67, set);
+            size_t first = r.first[1], last = r.last[1];
+            PF_ASSERT_ALWAYS(offset_of(&str, pstrpbrk(&str, set)) == first);
+            PF_ASSERT_ALWAYS(offset_of(&str, pstrrpbrk(&str, set)) == last);
+            if (member < 0x80)
+                PF_ASSERT_ALWAYS(first == at && last == at);
         }
     }
 
+    return 0;
+}
+
+/* Random text made of characters, broken sequences and stray bytes, against
+   random sets of the same pieces. */
+int test_pstring_set_utf8(int seed, int rep) {
+    static const char *pieces[] = {
+        "a",
+        "b",
+        "#",
+        " ",
+        "\t",
+        "\xC3\xA9",
+        "\xC3\xA8",
+        "\xE2\x82\xAC",
+        "\xE2\x80\xA6",
+        "\xF0\x9F\x98\x80",
+        "\xD0\xB6",
+        "\x80",
+        "\xA9",
+        "\xC3",
+        "\xE2\x82",
+        "\xF0\x9F\x98",
+        "\xFF",
+        "\xED\xA0\x80",
+    };
+    const size_t count = sizeof(pieces) / sizeof(pieces[0]);
+    uint32_t state = (uint32_t)seed * 2654435761u + 1;
+    char text[512], set[64];
+
+    for (int iteration = 0; iteration < 4000; iteration++) {
+        size_t n = 0, s = 0;
+
+        state = state * 1103515245u + 12345u;
+        size_t pieces_in_text = (state >> 16) % 120;
+        for (size_t i = 0; i < pieces_in_text; i++) {
+            state = state * 1103515245u + 12345u;
+            const char *piece = pieces[(state >> 16) % count];
+            memcpy(text + n, piece, strlen(piece));
+            n += strlen(piece);
+        }
+
+        state = state * 1103515245u + 12345u;
+        size_t pieces_in_set = (state >> 16) % 5;
+        for (size_t i = 0; i < pieces_in_set; i++) {
+            state = state * 1103515245u + 12345u;
+            const char *piece = pieces[(state >> 16) % count];
+            memcpy(set + s, piece, strlen(piece));
+            s += strlen(piece);
+        }
+        set[s] = '\0';
+
+        check_set(text, n, set);
+    }
+
+    /* a large set, which is cached */
+    const char *large = "abcdefghij\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80";
+    const char *line = "\xF0\x9F\x98\x80"
+                       "abc\xC3\xA8\xC3\xA9#\xE2\x82\xAC";
+    check_set(line, strlen(line), large);
+    return 0;
+}
+
+int test_pstring_set_examples(int seed, int rep) {
+    /* parts of characters are not members */
+    pstring_t cyrillic = PSTRWRAP(
+        "\xD0\x91\xD1\x80\xD0\xB7\xD0\xB0 \xE2\x80\xA6"
+    );
+    PF_ASSERT_ALWAYS(pstrcspn(&cyrillic, "#\xE2\x80\xA6") == 9);
+    PF_ASSERT_ALWAYS(pstrcspn(&cyrillic, "\x80") == pstrlen(&cyrillic));
+
+    /* strip whole characters */
+    pstring_t quoted = PSTRWRAP("\xE2\x80\x9E\xC3\xA9\xE2\x80\x9C");
+    PF_ASSERT_ALWAYS_EQ(pstrstrip(&quoted, "\xE2\x80\x9E\xE2\x80\x9C"), 0);
+    PF_ASSERT_ALWAYS(pstrequals(&quoted, "\xC3\xA9", 0));
+
+    /* a set of ASCII characters never ends inside of a character */
+    pstring_t padded = PSTRWRAP(" \xC3\xA9 ");
+    PF_ASSERT_ALWAYS(pstrrcpbrk(&padded, " ") == pstrbuf(&padded) + 1);
+    PF_ASSERT_ALWAYS(pstrrspn(&padded, " ") == 1);
+
+    /* tokens split at a character outside of ASCII */
+    pstring_t src = PSTRWRAP(
+        "a\xE2\x80\xA2"
+        "b\xE2\x80\xA2\xE2\x80\xA2"
+        "c"
+    );
+    pstring_t token = { 0 };
+    const char *expected[] = { "a", "b", "c" };
+    for (int i = 0; i < 3; i++) {
+        PF_ASSERT_ALWAYS_EQ(pstrtok(&token, &src, "\xE2\x80\xA2"), 0);
+        PF_ASSERT_ALWAYS(pstrequals(&token, expected[i], 0));
+    }
+    PF_ASSERT_ALWAYS_EQ(pstrtok(&token, &src, "\xE2\x80\xA2"), PSTRING_ENOENT);
     return 0;
 }
 
@@ -1054,25 +1244,6 @@ int test_pstring_natcmp(int seed, int rep) {
     return 0;
 }
 
-/* Reference versions of the functions with vector paths. */
-
-static int in_set(const char *set, char c) {
-    for (; *set; set++)
-        if (*set == c)
-            return 1;
-    return 0;
-}
-
-/* Index of the first (or last) byte whose membership is `wanted`, or n. */
-static size_t ref_scan(const char *s, size_t n, const char *set, int wanted, int back) {
-    for (size_t k = 0; k < n; k++) {
-        size_t i = back ? n - 1 - k : k;
-        if (in_set(set, s[i]) == wanted)
-            return i;
-    }
-    return n;
-}
-
 static size_t ref_chr(const char *s, size_t n, char c, int back) {
     for (size_t k = 0; k < n; k++) {
         size_t i = back ? n - 1 - k : k;
@@ -1082,37 +1253,34 @@ static size_t ref_chr(const char *s, size_t n, char c, int back) {
     return n;
 }
 
-static size_t offset_of(const pstring_t *str, const char *at) {
-    return at ? (size_t)(at - pstrbuf(str)) : pstrlen(str);
-}
-
 /* Each length goes through the 4-vector loops, single vectors, the vector
    that overlaps the end and the scalar code, and each position of the
    interesting byte lands in all of them. */
-static void check_simd(char *buf, size_t n, const char *small, const char *big) {
+static void check_simd(
+    char *buf, size_t n, const char *small, const char *big
+) {
     pstring_t str;
     pstrwrapb(&str, buf, n, n);
-    const char *sets[] = { small, big };
+    const char *sets[] = {
+        small,
+        big,
+        "#\xE2\x82\xAC\xC3\xA9",
+        "#\xE2\x82\xAC\xC3\xA9"
+        "abcdefghijklmnopqrstuvwxyz0123456789",
+    };
 
-    for (int k = 0; k < 2; k++) {
-        const char *set = sets[k];
-        PF_ASSERT_ALWAYS(pstrspn(&str, set) == ref_scan(buf, n, set, 0, 0));
-        PF_ASSERT_ALWAYS(pstrcspn(&str, set) == ref_scan(buf, n, set, 1, 0));
+    for (int k = 0; k < 4; k++)
+        check_set(buf, n, sets[k]);
 
-        size_t at = ref_scan(buf, n, set, 0, 1);
-        PF_ASSERT_ALWAYS(pstrrspn(&str, set) == (at == n ? n : n - at - 1));
-        at = ref_scan(buf, n, set, 1, 1);
-        PF_ASSERT_ALWAYS(pstrrcspn(&str, set) == (at == n ? n : n - at - 1));
-
-        PF_ASSERT_ALWAYS(offset_of(&str, pstrpbrk(&str, set)) == ref_scan(buf, n, set, 1, 0));
-        PF_ASSERT_ALWAYS(offset_of(&str, pstrcpbrk(&str, set)) == ref_scan(buf, n, set, 0, 0));
-        PF_ASSERT_ALWAYS(offset_of(&str, pstrrpbrk(&str, set)) == ref_scan(buf, n, set, 1, 1));
-        PF_ASSERT_ALWAYS(offset_of(&str, pstrrcpbrk(&str, set)) == ref_scan(buf, n, set, 0, 1));
-    }
-
-    PF_ASSERT_ALWAYS(offset_of(&str, pstrchr(&str, '#')) == ref_chr(buf, n, '#', 0));
-    PF_ASSERT_ALWAYS(offset_of(&str, pstrrchr(&str, '#')) == ref_chr(buf, n, '#', 1));
-    PF_ASSERT_ALWAYS(offset_of(&str, pstrrchr(&str, '\xE9')) == ref_chr(buf, n, '\xE9', 1));
+    PF_ASSERT_ALWAYS(
+        offset_of(&str, pstrchr(&str, '#')) == ref_chr(buf, n, '#', 0)
+    );
+    PF_ASSERT_ALWAYS(
+        offset_of(&str, pstrrchr(&str, '#')) == ref_chr(buf, n, '#', 1)
+    );
+    PF_ASSERT_ALWAYS(
+        offset_of(&str, pstrrchr(&str, '\xE9')) == ref_chr(buf, n, '\xE9', 1)
+    );
 
     size_t codes = 0;
     for (size_t i = 0; i < n; i++)
@@ -1127,7 +1295,8 @@ static int test_pstring_simd(int seed, int rep) {
     const char *big = "#\xE9" "abcdefghijklmnopqrstuvwxyz0123456789";
 
     for (size_t n = 0; n <= 200; n++) {
-        /* letters, with one '#' or one 2-byte character at each position */
+        /* letters, with one '#', one 2-byte or one 3-byte character at each
+           position */
         for (size_t at = 0; at <= n; at++) {
             for (size_t i = 0; i < n; i++)
                 buf[i] = (char)('a' + i % 26);
@@ -1138,6 +1307,13 @@ static int test_pstring_simd(int seed, int rep) {
             if (at + 1 < n) {
                 buf[at] = '\xC3';
                 buf[at + 1] = '\xA9';
+                check_simd(buf, n, small, big);
+            }
+
+            if (at + 2 < n) {
+                buf[at] = '\xE2';
+                buf[at + 1] = '\x82';
+                buf[at + 2] = '\xAC';
                 check_simd(buf, n, small, big);
             }
         }
@@ -1215,6 +1391,8 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_split_empty, "/pstring/split_empty" },
     { test_pstring_insert_remove, "/pstring/insert_remove" },
     { test_pstring_set_bytes, "/pstring/set_bytes" },
+    { test_pstring_set_utf8, "/pstring/set_utf8" },
+    { test_pstring_set_examples, "/pstring/set_examples" },
     { test_pstring_indent, "/pstring/indent" },
     { test_pstring_distance, "/pstring/distance" },
     { test_pstring_array, "/pstring/array" },
