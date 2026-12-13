@@ -68,27 +68,39 @@ The \fBpstrrchr\fR variant searches from the end instead.
 .SS pstrpbrk
 .PP
 Searches for a character in \fBstr\fR that is also found in \fBset\fR,
-returning it's address if found and \fBNULL\fR otherwise.
+returning the address of its first byte if found and \fBNULL\fR otherwise.
 .PP
 The \fBpstrrpbrk\fR and \fBpstrrcpbrk\fR variants search from the end instead.
 .PP
 \fBpstrcpbrk\fR and \fBpstrrcpbrk\fR variants search for a character that is not
-found in \fBset\fR returning it's address if found and \fBNULL\fR otherwise.
+found in \fBset\fR.
 .PP
-\fBset\fR is a set of bytes and should only contain ASCII characters.
-Otherwise, a part of a UTF\-8 character can be found.
+\fBset\fR is a string of UTF\-8 characters, of which only the first 256 bytes
+are used. Each byte that is not part of a valid UTF\-8 character, in \fBset\fR
+or in \fBstr\fR, is a character of its own, so sets of bytes still work on
+binary data. Parts of characters are never found:
+.PP
+.RS 4
+.nf
+pstring_t str = PSTRWRAP("Брза …");
+pstrpbrk(&str, "…"); // the address of `…`, not of the 0x80 in `р`
+.fi
+.RE
+.PP
+Characters are compared by their bytes, without normalization: \fBé\fR is not
+found in \fBe\fR followed by a combining accent.
 .SS pstrspn
 .PP
-Returns the number of consecutive characters that appear
-at the start of \fBstr\fR that are included in the \fBset\fR.
+Returns the length in bytes of the characters at the start of \fBstr\fR that
+are found in \fBset\fR.
 .PP
 The \fBpstrrspn\fR and \fBpstrrcspn\fR variants count from the end instead.
 .PP
-\fBpstrcspn\fR and \fBpstrrcspn\fR variants count the number of consecutive
-characters that aren't included in \fBset\fR, from start and end respectively.
+\fBpstrcspn\fR and \fBpstrrcspn\fR variants count the characters that aren't found
+in \fBset\fR, from start and end respectively.
 .PP
-\fBset\fR is a set of bytes and should only contain ASCII characters.
-Otherwise, the result can end in the middle of a UTF\-8 character.
+\fBset\fR is a string of UTF\-8 characters, like in \fBpstrpbrk\fR, so the result
+never ends inside of a character.
 .SS pstrstr
 .PP
 Searches for \fBsub\fR inside \fBstr\fR, returning the address of the
@@ -114,8 +126,8 @@ function with \fBNULL\fR passed for \fBset\fR or set it to \fB{ 0 }\fR.
 The next token is started at the first character not found in \fBset\fR and
 ends in the first character that is found in \fBset\fR, or the end of \fBsrc\fR.
 .PP
-\fBset\fR is a set of bytes and should only contain ASCII characters, or tokens
-can split UTF\-8 characters. Use \fBpstrsplit\fR for other separators.
+\fBset\fR is a string of UTF\-8 characters, like in \fBpstrpbrk\fR. Use \fBpstrsplit\fR
+for separators that are longer than one character.
 .PP
 \fBErrors\fR
 .PP

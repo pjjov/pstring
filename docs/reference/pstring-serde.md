@@ -1,5 +1,8 @@
 # Serialization of C values through callbacks.
 
+This module is a part of the `pstring-serde` library, which has to be linked
+in addition to `pstring`. It isn't included by `<pstring/pstring.h>`.
+
 A `pserde_fn` describes the fields of one C struct, and the same callback
 saves, loads and releases it:
 
@@ -63,8 +66,10 @@ keys. The `"obj"` backend (`pserde_save_obj`, `pserde_load_obj`) saves to
 and loads from a `pstrobj_t` tree, which allows overlays: load defaults,
 apply a patch with `pstrobj_merge`, then load the struct from the result.
 
-JSON is read token by token, without building a tree. XML is loaded into
-a `pstrobj_t` first, and saved from one. XML is untyped, so with it a
+JSON is read token by token, without building a tree. XML and TOML are
+loaded into a `pstrobj_t` first, and saved from one. TOML has no null:
+saving leaves out a null value or an unset `pserde_any`, and a TOML
+date or time loads into a string field as its text. XML is untyped, so with it a
 string field also takes a number or bool as its text, and null (an empty
 element) is an empty string, list or object.
 
@@ -519,8 +524,7 @@ bool pserde_double(pserde_t *s, const char *name, double *value);
 
 Scalars. Integers must fit the target type, and `_range` also checks
 bounds. A number is accepted for an integer only without a fraction.
-Formats store integers as `int64_t`, so larger values of `pserde_size` and
-`pserde_uint64` can't be saved (ERANGE) or loaded.
+All values of `pserde_uint64` can be saved and loaded.
 
 Like every field function, these name their key with `name`, and `NULL`
 stands for the value itself, which is what a value callback (a list
@@ -539,7 +543,8 @@ bool pserde_pstring(pserde_t *s, const char *name, pstring_t *value);
 
 A string. Loading reuses an owned string, and replaces anything else (a
 slice, such as a wrapped default) with a new string from the allocator.
-Releasing frees an owned string.
+Releasing frees an owned string. A TOML date-time loads as its RFC 3339
+text.
 
 <a id="pserde_buffer"></a>
 
@@ -788,7 +793,7 @@ struct pserde_format_t {
     int (*read)(pserde_t *s, pserde_scan_t *token);
 
 
-    int (*load)(pf_stream_t *stream, allocator_t *allocator, pstrobj_t **out);
+    int (*load)(pserde_t *s, pstrobj_t **out);
     int (*save)(const pstrobj_t *obj, pf_stream_t *stream, int indent);
 };
 ```

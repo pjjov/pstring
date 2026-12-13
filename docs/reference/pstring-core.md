@@ -2,7 +2,7 @@
 
 The `pstring_t` structure describes strings using 4 variables:
 - string's character buffer (`pstrbuf`),
-- the number of characters inside the buffer (`pstrlen`),
+- the number of bytes inside the buffer (`pstrlen`),
 - buffer's size/capacity (`pstrcap`),
 - allocator which owns the buffer's memory (`pstrallocator`).
 
@@ -18,13 +18,27 @@ Shorter strings can be stored directly in the `pstring_t` using SSO,
 provided they have been allocated using the default allocator. This mechanism
 is not noticable most of the time, but can cause obscure bugs if misused.
 
+Strings are expected to hold UTF-8, but lengths and indices always count
+bytes, so they take constant time. An index can point inside of a UTF-8
+character, so functions that take one, such as `pstrslice`, `pstrcut`,
+`pstrinsert` and `pstrremove`, can split it. Indices returned by other
+functions are never inside of a character. To move between characters,
+see `pstrnextcode`, `pstrprevcode` and `pstrtruncate`.
+
+Functions whose name ends in `c`, such as `pstrcatc`, take a single byte.
+Sets of characters (`pstrpbrk`, `pstrstrip`), `pstrdistance` and the
+`unicode` and `casing` modules work with whole UTF-8 characters, and say
+so.
+
+- [`PSTRING_VERSION_MAJOR`](#pstring_version_major) — Version of the headers.
+- [`pstrversion`](#pstrversion) — Returns the version of the library that is used by the program, in the same format as `PSTRING_VERSION_NUMBER`.
 - [`pstring_error`](#pstring_error) — Error codes are negated versions of POSIX ones.
 - [`PSTRTHROW`](#pstrthrow) — These macros emit an exception with the given error code and message.
 - [`pstrthrow`](#pstrthrow) — Emits an exception with given message.
 - [`pstrthrowf`](#pstrthrowf) — Emits an exception with given formatting.
 - [`pstrvthrowf`](#pstrvthrowf) — Emits an exception with given formatting.
 - [`pstrrethrow`](#pstrrethrow) — Emits the exception `e` for the next catcher.
-- [`pstrdetect`](#pstrdetect) — When `PSTRING_DETECT` is defined, this function detects the SIMD capabilities of the CPU at runtime.
+- [`pstrdetect`](#pstrdetect) — Chooses the SIMD code for the CPU.
 - [`pstrbuf`](#pstrbuf) — Returns the character buffer of `str`.
 - [`pstrlen`](#pstrlen) — Returns the length, number of bytes, of `str`.
 - [`pstrcap`](#pstrcap) — Returns the number of bytes allocated by `str`.
@@ -32,7 +46,7 @@ is not noticable most of the time, but can cause obscure bugs if misused.
 - [`pstrsso`](#pstrsso) — Checks if `str` is stored on the stack.
 - [`pstrowned`](#pstrowned) — Checks if `str` can be resized (not a slice).
 - [`pstrend`](#pstrend) — Returns the address pointing to the end of the character buffer, which, if `str` is owned, points to a `\0` character.
-- [`pstrget`](#pstrget) — Returns the character at index `i` or `'\0'` if out of bounds
+- [`pstrget`](#pstrget) — Returns the byte at index `i` or `'\0'` if out of bounds
 - [`pstrslot`](#pstrslot) — Returns the pointer to the slot `i` or `NULL` if out of bounds
 - [`pstrnew`](#pstrnew) — Initializes `out` by copying the contents of `str`.
 - [`pstrdup`](#pstrdup) — Copies the contents of `str` into `out`, like `pstrnew`.
@@ -42,15 +56,18 @@ is not noticable most of the time, but can cause obscure bugs if misused.
 - [`pstrarray_reserve`](#pstrarray_reserve) — Makes room for `count` more strings in `array`.
 - [`pstrarray_push`](#pstrarray_push) — Adds `str` to the end of `array` without copying its contents.
 - [`pstrarray_add`](#pstrarray_add) — Adds an owned copy of `str` to the end of `array`.
+- [`pstrarray_insert`](#pstrarray_insert) — Inserts `str` at `index` in `array`, moving the strings after it up.
+- [`pstrarray_remove`](#pstrarray_remove) — Removes `count` strings from `array`, starting at `index`, and moves the strings after them down.
+- [`pstrarray_pop`](#pstrarray_pop) — Removes the last string of `array` and moves it to `out`, which becomes its owner.
 - [`pstrarray_split`](#pstrarray_split) — Adds the parts of `src` separated by `sep` to the end of `array`.
 - [`pstrarray_find`](#pstrarray_find) — Returns the first string in `array` that is equal to `str`, or `NULL`.
 - [`pstrcmp_fn`](#pstrcmp_fn) — Compares two strings, like `pstrcmp`.
 - [`pstrarray_sort`](#pstrarray_sort) — Sorts the strings in `array` using `cmp`, or `pstrcmp` if it's `NULL`.
+- [`pstrarray_bsearch`](#pstrarray_bsearch) — Looks for `str` in `array`, which has to be sorted with `cmp`, or with `pstrcmp` if it's `NULL`.
 - [`pstrdump`](#pstrdump) — Copies the contents of `str` to `buffer` as a null-terminated string.
 - [`pstrterm`](#pstrterm) — Ensures that `str` is null-terminated by copying it's content to a new buffer and appending '\0', if it's not currently null-terminated.
 - [`pstrterms`](#pstrterms) — Ensures that `str` is null-terminated by copying it's content to the given buffer and appending '\0', if it's not currently null-terminated.
 - [`pstristerm`](#pstristerm) — Checks if `str` is null-terminated.
-- [`pstrunwrap`](#pstrunwrap) — Returns the character buffer of `str`.
 - [`pstrwrap`](#pstrwrap) — Initializes `out` as a slice, using the `buffer` for storage.
 - [`pstrwrapb`](#pstrwrapb) — Initializes `out` as a slice, using the `buffer` for storage.
 - [`pstrslice`](#pstrslice) — Initializes `out` as a slice of bytes from `str`, starting at `from` (inclusive) and ending at `to` (exclusive).
@@ -65,14 +82,41 @@ is not noticable most of the time, but can cause obscure bugs if misused.
 - [`pstrequal`](#pstrequal) — Checks if `left` and `right` pstring are equal.
 - [`pstrequals`](#pstrequals) — Checks if `left` pstring and `right` string are equal.
 - [`pstrcmp`](#pstrcmp) — Compares `left` and `right` lexicographically, returning: - a negative number if `left` should appear before `right`.
+- [`pstrnatcmp`](#pstrnatcmp) — Compares `left` and `right` in natural order, where runs of ASCII digits are compared by their numeric value, so `file2` comes before `file10`.
 - [`pstrcpy`](#pstrcpy) — Copies the contents of `src` into `dst`
 - [`pstrhash`](#pstrhash) — Returns a non-unique integer value representing the contents of `str`.
-- [`pstrdistance`](#pstrdistance) — Returns Damerau–Levenshtein distance between `left` and `right`.
-- [`pstrshift`](#pstrshift) — This function slices `str` by moving the starting index by `right` and the ending index by `left` number of characters.
+- [`pstrdistance`](#pstrdistance) — Returns the Damerau–Levenshtein distance between `left` and `right`: the number of characters that have to be inserted, removed, replaced or swapped with the next one to turn one into the other.
+- [`pstrdrop`](#pstrdrop) — Removes `start` bytes from the start and `end` bytes from the end of `str`, which must be a slice.
 - [`pstrprefix`](#pstrprefix) — Checks if `str` starts with a `prefix`.
 - [`pstrsuffix`](#pstrsuffix) — Checks if `str` ends with a `suffix`.
 - [`pstrenv`](#pstrenv) — Gets the value of the environment variable `name` and slices it as `out`.
 - [`pstr__setlen`](#pstr__setlen) — Naively sets the length of `str` to `length`
+
+<a id="pstring_version_major"></a>
+
+## `PSTRING_VERSION_MAJOR`
+
+```c
+#define PSTRING_VERSION_MAJOR 1
+#define PSTRING_VERSION_MINOR 5
+#define PSTRING_VERSION_PATCH 1
+#define PSTRING_VERSION_NUMBER (PSTRING_VERSION_MAJOR * 10000 + PSTRING_VERSION_MINOR * 100 + PSTRING_VERSION_PATCH)
+```
+
+Version of the headers. `PSTRING_VERSION_NUMBER` can be used to compare
+versions: it's `20103` for version 2.1.3.
+
+<a id="pstrversion"></a>
+
+## `pstrversion`
+
+```c
+int pstrversion(void);
+```
+
+Returns the version of the library that is used by the program, in the same
+format as `PSTRING_VERSION_NUMBER`. With a shared library, it can be newer
+than the headers.
 
 <a id="pstring_error"></a>
 
@@ -138,6 +182,13 @@ its error code. To catch them:
     } PF_TRY_END;
 ```
 
+A function that holds memory, a lock or a stream doesn't let the
+exceptions of the functions and callbacks it calls jump past it: they
+return their code, the function cleans up, and then it throws the same
+exception, with its message and module. This also holds for exceptions of
+other libraries thrown on the same stack, so a callback that throws has to
+return the code that the throw returned.
+
 <a id="pstrthrow"></a>
 
 ## `pstrthrow`
@@ -192,9 +243,9 @@ Emits the exception `e` for the next catcher.
 void pstrdetect(void);
 ```
 
-When `PSTRING_DETECT` is defined, this function detects the
-SIMD capabilities of the CPU at runtime. Otherwise, the function
-immediately exits, while the SIMD detection occurs at compile-time.
+Chooses the SIMD code for the CPU. With GCC and Clang on x86 this
+happens when the library is loaded, so there's no need to call it;
+elsewhere the compiler flags decide and it does nothing.
 
 <a id="pstrbuf"></a>
 
@@ -276,7 +327,7 @@ which, if `str` is owned, points to a `\0` character.
 PSTR_INLINE char pstrget(const pstring_t *str, size_t i);
 ```
 
-Returns the character at index `i` or `'\0'` if out of bounds
+Returns the byte at index `i` or `'\0'` if out of bounds
 
 <a id="pstrslot"></a>
 
@@ -296,10 +347,14 @@ Returns the pointer to the slot `i` or `NULL` if out of bounds
 int pstrnew(
     pstring_t *out, const char *str, size_t len, allocator_t *alloc
 );
+int pstrnewb(
+    pstring_t *out, const char *str, size_t len, allocator_t *alloc
+);
 ```
 
 Initializes `out` by copying the contents of `str`.
-If `len` is `0` and `str` is not empty, `strlen` is called.
+If `len` is `0` and `str` is not empty, `strlen` is called. In the `pstrnewb`
+variant, it means that `str` is empty, so it can also be `NULL`.
 If `alloc` is `NULL`, the standard allocator is used.
 
 **Errors**
@@ -407,6 +462,70 @@ Adds an owned copy of `str` to the end of `array`.
 
 EINVAL, ENOMEM, ERANGE.
 
+<a id="pstrarray_insert"></a>
+
+## `pstrarray_insert`
+
+```c
+int pstrarray_insert(
+    pstrarray_t *array, size_t index, const pstring_t *str
+);
+```
+
+Inserts `str` at `index` in `array`, moving the strings after it up. Like
+`pstrarray_push`, it doesn't copy the contents of `str`. `index` can be the
+length of the array. On error, nothing changes.
+
+```c
+size_t index;
+if (pstrarray_bsearch(&names, &name, NULL, &index) == PSTRING_FALSE)
+    pstrarray_insert(&names, index, &name);
+```
+
+**Errors**
+
+EINVAL (also if `index` is past the end), ENOMEM, ERANGE.
+
+<a id="pstrarray_remove"></a>
+
+## `pstrarray_remove`
+
+```c
+int pstrarray_remove(pstrarray_t *array, size_t index, size_t count);
+```
+
+Removes `count` strings from `array`, starting at `index`, and moves the
+strings after them down. The removed strings are freed if they are owned.
+On error, nothing changes.
+
+**Errors**
+
+EINVAL (also if the strings are past the end).
+
+<a id="pstrarray_pop"></a>
+
+## `pstrarray_pop`
+
+```c
+int pstrarray_pop(pstrarray_t *array, pstring_t *out);
+```
+
+Removes the last string of `array` and moves it to `out`, which becomes
+its owner. If `out` is `NULL`, the string is freed instead. `ENOENT` is
+returned, without throwing, if the array is empty.
+
+```c
+pstring_t str;
+while (pstrarray_pop(&stack, &str) == PSTRING_OK) {
+    ...
+    pstrfree(&str);
+}
+```
+
+**Errors**
+
+EINVAL, ENOENT.
+
 <a id="pstrarray_split"></a>
 
 ## `pstrarray_split`
@@ -471,6 +590,35 @@ pstrarray_sort(&names, pstrcasecmp);
 
 EINVAL, ENOMEM.
 
+<a id="pstrarray_bsearch"></a>
+
+## `pstrarray_bsearch`
+
+```c
+int pstrarray_bsearch(
+    const pstrarray_t *array,
+    const pstring_t *str,
+    pstrcmp_fn *cmp,
+    size_t *index
+);
+```
+
+Looks for `str` in `array`, which has to be sorted with `cmp`, or with
+`pstrcmp` if it's `NULL`. Returns `PSTRING_TRUE` if it's found, and
+`PSTRING_FALSE` if not. If `index` isn't `NULL`, it's set to the position
+of the first equal string, or to the position where `str` would be
+inserted to keep the array sorted.
+
+```c
+size_t index;
+if (pstrarray_bsearch(&names, PSTR("bob"), NULL, &index) == PSTRING_TRUE)
+    printf("found at %zu\n", index);
+```
+
+**Errors**
+
+EINVAL.
+
 <a id="pstrdump"></a>
 
 ## `pstrdump`
@@ -505,7 +653,7 @@ EINVAL, ENOMEM.
 ## `pstrterms`
 
 ```c
-char *pstrterms(pstring_t *str, char *buffer, size_t size);
+char *pstrterms(const pstring_t *str, char *buffer, size_t size);
 ```
 
 Ensures that `str` is null-terminated by copying it's content to the given
@@ -517,21 +665,10 @@ Returned string is either `buffer` or `pstrbuf(str)`.
 ## `pstristerm`
 
 ```c
-PSTR_INLINE int pstristerm(pstring_t *str);
+PSTR_INLINE int pstristerm(const pstring_t *str);
 ```
 
 Checks if `str` is null-terminated.
-
-<a id="pstrunwrap"></a>
-
-## `pstrunwrap`
-
-```c
-char *pstrunwrap(const pstring_t *str, allocator_t *allocator);
-```
-
-Returns the character buffer of `str`. If `str` is using SSO,
-the contents of `str` will be copied to a brand new buffer.
 
 <a id="pstrwrap"></a>
 
@@ -648,6 +785,9 @@ to be a null-terminated statically allocated string/array.
 Returns a reference to `pstring_t` that is initialized as a slice of `str`,
 which is assumed to be a null-terminated statically allocated string/array.
 
+In C++, the reference is only valid until the end of the full expression.
+Use it for arguments and `PSTRWRAP` for variables.
+
 <a id="pstrreserve"></a>
 
 ## `pstrreserve`
@@ -733,12 +873,41 @@ If `length` is zero, `right` is treated as a null-terminated string.
 ```c
 int pstrcmp(const pstring_t *left, const pstring_t *right);
 int pstrcmps(const pstring_t *left, const char *right, size_t length);
+int pstrcmpb(const pstring_t *left, const char *right, size_t length);
 ```
 
 Compares `left` and `right` lexicographically, returning:
 - a negative number if `left` should appear before `right`.
 - a positive number if `left` should appear after `right`.
 - `0` if they are equal.
+
+If `length` is zero, `pstrcmps` uses `strlen` to calculate it, while
+`pstrcmpb` treats `right` as empty.
+
+<a id="pstrnatcmp"></a>
+
+## `pstrnatcmp`
+
+```c
+int pstrnatcmp(const pstring_t *left, const pstring_t *right);
+int pstrnatcasecmp(const pstring_t *left, const pstring_t *right);
+```
+
+Compares `left` and `right` in natural order, where runs of ASCII digits
+are compared by their numeric value, so `file2` comes before `file10`.
+Other bytes are compared like in `pstrcmp`, and `pstrnatcasecmp` also
+ignores the case of ASCII letters. Numbers of any length are supported.
+
+Numbers that only differ in leading zeros (`7` and `007`) are equal at
+first, and the strings are then ordered by `pstrcmp` (or by `pstrcmp` of
+the ASCII lowercase forms), so only equal strings compare as `0`. Signs,
+decimal points and digit grouping are not interpreted.
+
+Both functions can be used with `pstrarray_sort`:
+
+```c
+pstrarray_sort(&files, pstrnatcmp); // a1, a2, a10, b
+```
 
 <a id="pstrcpy"></a>
 
@@ -776,30 +945,48 @@ EINVAL, ENOMEM.
 int pstrdistance(const pstring_t *left, const pstring_t *right);
 ```
 
-Returns Damerau–Levenshtein distance between `left` and `right`.
-The distance is measured in bytes, so replacing a single UTF-8 character
-outside of ASCII can count as multiple changes.
+Returns the Damerau–Levenshtein distance between `left` and `right`: the
+number of characters that have to be inserted, removed, replaced or swapped
+with the next one to turn one into the other. Each character is only
+changed once.
+
+Characters are UTF-8 sequences, compared by their bytes, so `é` and `e`
+followed by a combining accent differ. Each byte that is not part of a
+valid sequence is a character of its own.
+
+```c
+pstrdistance(PSTR("čaj"), PSTR("caj")); // 1
+```
 
 **Errors**
 
 EINVAL, ENOMEM.
 
-<a id="pstrshift"></a>
+<a id="pstrdrop"></a>
 
-## `pstrshift`
+## `pstrdrop`
 
 ```c
-PSTR_INLINE int pstrshift(pstring_t *str, size_t left, size_t right);
-PSTR_INLINE int pstrlshift(pstring_t *str, size_t count);
-PSTR_INLINE int pstrrshift(pstring_t *str, size_t count);
+PSTR_INLINE int pstrdrop(pstring_t *str, size_t start, size_t end);
+PSTR_INLINE int pstrldrop(pstring_t *str, size_t count);
+PSTR_INLINE int pstrrdrop(pstring_t *str, size_t count);
 ```
 
-This function slices `str` by moving the starting index by `right` and
-the ending index by `left` number of characters. (`str` must be a slice)
+Removes `start` bytes from the start and `end` bytes from the end of `str`,
+which must be a slice. If there are fewer of them, `str` becomes empty. For
+strings that aren't slices, see `pstrcut`.
+
+The `pstrldrop` variant only removes bytes from the start, while
+`pstrrdrop` only removes them from the end.
+
+```c
+pstring_t str = PSTRWRAP("[text];");
+pstrdrop(&str, 1, 2); // text
+```
 
 **Errors**
 
-EINVAL.
+EINVAL (also if `str` is not a slice).
 
 <a id="pstrprefix"></a>
 

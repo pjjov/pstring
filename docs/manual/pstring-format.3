@@ -7,6 +7,22 @@ String formatting functions \- This module provides time and string formatting f
 .fi
 .PP
 .nf
+\fBtypedef struct pstrfmt_args_t {
+    va_list list;
+} pstrfmt_args_t;\fR
+.fi
+.PP
+.nf
+\fBtypedef int(pstrfmt_fn)(
+    pf_stream_t *dst, const char *spec, pstrfmt_args_t *args
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrfmt_register(char chr, pstrfmt_fn *fn);\fR
+.fi
+.PP
+.nf
 \fBint pstrfmt(pstring_t *dst, const char *fmt, ...);
 int pstrfmtv(pstring_t *dst, const char *fmt, va_list args);\fR
 .fi
@@ -27,7 +43,17 @@ int pstrvfprintf(pf_stream_t *stream, const char *fmt, va_list args);\fR
 .fi
 .PP
 .nf
-\fBint pstrftime(pstring_t *dst, const char *fmt, struct tm *src);\fR
+\fBint pstrftime(pstring_t *dst, const char *fmt, const struct tm *src);\fR
+.fi
+.PP
+.nf
+\fBint pstrptime(
+    struct tm *out,
+    long *offset,
+    const pstring_t *str,
+    size_t *length,
+    const char *fmt
+);\fR
 .fi
 .PP
 .nf
@@ -56,7 +82,8 @@ additional encoding support:
 \fB%D\fR \- prints calendar time using the passed format.
 .IP \(bu 2
 \fB%J\fR \- saves a value as compact JSON, taking a \fBpserde_fn\fR and a
-pointer to the value (see \fB<pstring/serde.h>\fR).
+pointer to the value. It's registered by the \fBpstring\-serde\fR library
+(see \fB<pstring/serde.h>\fR).
 .IP \(bu 2
 \fB%!\fR \- encodes the following format option using the specified encoding.
 .IP \(bu 2
@@ -73,6 +100,8 @@ pointer to the value (see \fB<pstring/serde.h>\fR).
 \fB%Ip\fR, \fB%Up\fR \- prints \fBintptr_t\fR and \fBuintptr_t\fR respectively.
 .IP \(bu 2
 \fB%IP\fR, \fB%Us\fR \- prints \fBptrdiff_t\fR and \fBsize_t\fR respectively.
+.PP
+More of them can be added with \fBpstrfmt_register\fR.
 .PP
 .RS 4
 .nf
@@ -91,6 +120,49 @@ pointer to the value (see \fB<pstring/serde.h>\fR).
 .fi
 .RE
 .SH REFERENCE
+.SS pstrfmt_args_t
+.PP
+The remaining arguments of a formatting function. Take the next one with
+\fBva_arg(args\->list, type)\fR.
+.SS pstrfmt_fn
+.PP
+Writes the arguments of a registered format specifier to \fBdst\fR.
+.PP
+\fBspec\fR is the whole specifier as a null\-terminated string, for example
+\fB%\-8.2V\fR. It can have flags, a width, a precision and a length modifier,
+which the function is free to ignore. If they contain a \fB*\fR, it has to take
+an \fBint\fR for each one, before its own arguments.
+.PP
+The result is \fBPSTRING_OK\fR or a negative error code, which stops formatting
+and is returned to the caller.
+.SS pstrfmt_register
+.PP
+Makes the format specifier \fBchr\fR available to all formatting functions. If
+it's already registered, it's replaced.
+.PP
+.RS 4
+.nf
+static int format_vec(
+    pf_stream_t *dst, const char *spec, pstrfmt_args_t *args
+) {
+    const struct vec *v = va_arg(args\->list, const struct vec *);
+    return pstrfprintf(dst, "(%g, %g)", v\->x, v\->y);
+}
+
+pstrfmt_register('V', format_vec);
+pstrfmt(&str, "from %V to %V", &start, &end);
+.fi
+.RE
+.PP
+\fBchr\fR is one of the letters \fBC\fR, \fBJ\fR, \fBK\fR, \fBM\fR, \fBN\fR, \fBO\fR, \fBQ\fR, \fBR\fR, \fBS\fR,
+\fBT\fR, \fBV\fR, \fBW\fR, \fBY\fR, \fBZ\fR, \fBk\fR, \fBm\fR, \fBq\fR, \fBr\fR, \fBv\fR and \fBy\fR. The others are
+reserved for standard formatting options and the extensions from above.
+.PP
+Register specifiers before other threads use them: the registry has no lock.
+.PP
+\fBErrors\fR
+.PP
+EINVAL (also if \fBchr\fR is reserved).
 .SS pstrfmt
 .PP
 Concatenates a string formatted according to \fBfmt\fR.
@@ -99,9 +171,12 @@ Concatenates a string formatted according to \fBfmt\fR.
 This function supports formatting extensions.
 .RE
 .PP
+On error, \fBdst\fR is left unchanged.
+registered), any error of a registered function.
+.PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM.
+EINVAL, ENOMEM, ENOSYS (unknown encoding or a specifier that isn't
 .SS pstrprintf
 .PP
 Prints a formatted string to standard output.
@@ -112,7 +187,7 @@ This function supports formatting extensions.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, <stdio.h> error codes.
+the errors of \fBpstrfmt\fR, stream error codes.
 .SS pstrerrorf
 .PP
 Prints a formatted string to standard error output.
@@ -123,7 +198,7 @@ This function supports formatting extensions.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, <stdio.h> error codes.
+the errors of \fBpstrfmt\fR, stream error codes.
 .SS pstrfprintf
 .PP
 Prints a formatted string to given character stream.
@@ -134,7 +209,7 @@ This function supports formatting extensions.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, stream error codes.
+the errors of \fBpstrfmt\fR, stream error codes.
 .SS pstrftime
 .PP
 Concatenates a string formatted by \fBfmt\fR using date and time from \fBsrc\fR.
@@ -142,6 +217,57 @@ Concatenates a string formatted by \fBfmt\fR using date and time from \fBsrc\fR.
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM.
+.SS pstrptime
+.PP
+Reads a date and time from \fBstr\fR in the layout given by \fBfmt\fR, the
+counterpart of \fBpstrftime\fR, and stores it in \fBout\fR.
+.PP
+\fBfmt\fR uses the \fBstrftime\fR specifiers that don't depend on the locale:
+.PP
+| Specifier | Reads |
+| \-\-\-\-\-\-\-\-\- | \-\-\-\-\- |
+| \fB%Y\fR | year, 1 to 4 digits |
+| \fB%y\fR | year of the century: 69\-99 are 1969\-1999, 00\-68 are 2000\-2068 |
+| \fB%m\fR, \fB%d\fR, \fB%e\fR | month (1\-12), day of the month (1\-31) |
+| \fB%j\fR | day of the year (1\-366) |
+| \fB%H\fR, \fB%I\fR, \fB%M\fR, \fB%S\fR | hour (0\-23), hour (1\-12), minute, second (0\-60) |
+| \fB%p\fR | \fBAM\fR or \fBPM\fR, for \fB%I\fR |
+| \fB%b\fR, \fB%h\fR, \fB%B\fR | month name, abbreviated or in full |
+| \fB%a\fR, \fB%A\fR | weekday name, abbreviated or in full |
+| \fB%u\fR, \fB%w\fR | weekday, 1\-7 from Monday or 0\-6 from Sunday |
+| \fB%z\fR | UTC offset: \fBZ\fR, \fB+hh\fR, \fB+hhmm\fR or \fB+hh:mm\fR |
+| \fB%F\fR, \fB%T\fR, \fB%D\fR, \fB%R\fR | \fB%Y\-%m\-%d\fR, \fB%H:%M:%S\fR, \fB%m/%d/%y\fR, \fB%H:%M\fR |
+| \fB%n\fR, \fB%t\fR, space | any amount of whitespace, also none |
+| \fB%%\fR | \fB%\fR |
+.PP
+Names are English and matched without regard to case. Numbers may be
+preceded by spaces, like the output of \fB%e\fR. Any other character has to
+match itself.
+.PP
+On success, fields missing from \fBfmt\fR are zero, except the day of the
+month (1) and \fBtm_isdst\fR (\-1, unknown). The year defaults to 1900. \fBtm_wday\fR and
+\fBtm_yday\fR are computed from the date, which has to exist (no 31 April),
+and a weekday in \fBstr\fR has to agree with it. The offset of \fB%z\fR is
+stored in seconds east of UTC in \fBoffset\fR, if it's not \fBNULL\fR, or \fB0\fR
+if \fBfmt\fR has no \fB%z\fR. Nothing is converted to another time zone.
+.PP
+If \fBlength\fR is \fBNULL\fR, all of \fBstr\fR has to match. Otherwise \fBstr\fR may
+continue after the date, and the number of bytes read is stored there.
+.PP
+.RS 4
+.nf
+struct tm tm;
+long offset;
+pstrptime(&tm, &offset, PSTR("2026\-12\-09T14:05:00+01:00"), NULL,
+          "%FT%T%z");
+.fi
+.RE
+.PP
+specifiers that aren't supported, such as \fB%c\fR and \fB%Z\fR).
+.PP
+\fBErrors\fR
+.PP
+EINVAL (also for a date that doesn't match \fBfmt\fR, and for
 .SS pstrtoint64
 .PP
 Reads an integer from \fBstr\fR and stores it in \fBout\fR.

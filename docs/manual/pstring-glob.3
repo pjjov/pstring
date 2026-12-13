@@ -37,6 +37,9 @@ against the corresponding pattern segment with \fBpstrglob_match\fR. Matches
 are collected depth\-first, so a pattern with multiple wildcard segments
 (e.g. \fBsrc\fR then \fB*\fR then \fB*.c\fR) works the same way it would in a
 POSIX shell.
+.PP
+This module can be excluded from the library with the \fBshell\fR build option.
+In that case, \fBPSTRING_NO_SHELL\fR is defined and nothing below is available.
 .SH REFERENCE
 .SS pstrglob_match
 .PP

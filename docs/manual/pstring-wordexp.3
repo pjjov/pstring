@@ -1,6 +1,6 @@
 .TH "CUSTOMIZABLE WORD EXPANSION INSPIRED BY <WORDEXP.H>." "3" "" "pstring 1.5" "pstring manual"
 .SH NAME
-Customizable word expansion inspired by <wordexp.h>. \- Expands a string into words, like a POSIX shell does with the arguments of a command: c pstrarray_t words = { 0 }; int rc = pstrexpand( &words, PSTR("~/src .{c,h} \e"$NAME\e" $((1 + 2))"), PSTREXPAND_NOCMD, NULL ); if (rc == PSTRING_OK) pstrarray_free(&words);  These steps are done in order: 1.
+Customizable word expansion inspired by <wordexp.h>. \- Expands a string into words, like a POSIX shell does with the arguments of a command: c pstrarray_t words = { 0 }; int rc = pstrexpand( &words, PSTR("~/src .{c,h} \e"$NAME\e" $((1 + 2))"), 0, NULL ); if (rc == PSTRING_OK) pstrarray_free(&words);  These steps are done in order: 1.
 .SH SYNOPSIS
 .nf
 \fB#include <wordexp.h>\fR
@@ -42,9 +42,9 @@ Customizable word expansion inspired by <wordexp.h>. \- Expands a string into wo
 
     PSTREXPAND_REUSE = 0x2,
 
-    PSTREXPAND_NOCMD = 0x4,
-
     PSTREXPAND_APPEND = 0x8,
+
+    PSTREXPAND_CMD = 0x10,
 };\fR
 .fi
 .PP
@@ -78,10 +78,14 @@ Customizable word expansion inspired by <wordexp.h>. \- Expands a string into wo
 .PP
 .nf
 \fBint pstrexpand(
-    pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb
+    pstrarray_t *dst, const pstring_t *src, int flags, pstrexpand_fn *cb
 );
 int pstrexpand_with(
-    pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb, void *user
+    pstrarray_t *dst,
+    const pstring_t *src,
+    int flags,
+    pstrexpand_fn *cb,
+    void *user
 );\fR
 .fi
 .PP
@@ -99,8 +103,7 @@ a command:
 .nf
 pstrarray_t words = { 0 };
 int rc = pstrexpand(
-    &words, PSTR("~/src *.{c,h} \e"$NAME\e" $((1 + 2))"), PSTREXPAND_NOCMD,
-    NULL
+    &words, PSTR("~/src *.{c,h} \e"$NAME\e" $((1 + 2))"), 0, NULL
 );
 if (rc == PSTRING_OK)
     pstrarray_free(&words);
@@ -124,15 +127,19 @@ done inside of double quotes. \fB\e\fR quotes a single character. To quote any
 string, see \fBpstrenc_shell\fR.
 .PP
 \fB${...}\fR supports \fB${NAME:\-word}\fR, \fB${NAME:=word}\fR (which doesn't assign
-anything), \fB${NAME:+word}\fR, \fB${NAME:?word}\fR, \fB${#NAME}\fR (in bytes),
+anything), \fB${NAME:+word}\fR, \fB${NAME:?word}\fR, \fB${#NAME}\fR (in characters,
+where each byte that is not valid UTF\-8 counts as one),
 \fB${NAME#pattern}\fR, \fB${NAME##pattern}\fR, \fB${NAME%pattern}\fR and
 \fB${NAME%%pattern}\fR. Nothing is expanded inside of \fBword\fR and \fBpattern\fR.
 .RS 4
 .PP
-By default, commands are run by the shell. Use \fBPSTREXPAND_NOCMD\fR for
-strings from an untrusted source. They can still read environment
-variables and list files.
+Commands are only run with \fBPSTREXPAND_CMD\fR, which must not be used for
+strings from an untrusted source. Even without it, they can read
+environment variables and list files.
 .RE
+.PP
+This module can be excluded from the library with the \fBshell\fR build option.
+In that case, \fBPSTRING_NO_SHELL\fR is defined and nothing below is available.
 .SH REFERENCE
 .SS pstrexpand_hook
 .PP
@@ -144,7 +151,8 @@ is not null\-terminated.
 .SS pstrexpand_flags
 .PP
 Flags for the \fBpstrexpand\fR family of functions. They are also passed to the
-callback, which is responsible for the first two.
+callback, which is responsible for \fBPSTREXPAND_UNDEF\fR and
+\fBPSTREXPAND_CMD\fR.
 .SS pstrexpand_error
 .PP
 Error codes of the default callback, which mirror <wordexp.h> codes.
@@ -175,7 +183,7 @@ static int expand(void *dst, void *src, int flags, int kind, void *user) {
 .SS pstrexpand
 .PP
 Expands \fBsrc\fR and stores the resulting words in \fBdst\fR, which should be
-freed with \fBpstrarray_free\fR. \fBsrc\fR is not modified.
+freed with \fBpstrarray_free\fR.
 .PP
 Without \fBPSTREXPAND_APPEND\fR and \fBPSTREXPAND_REUSE\fR, the previous contents of
 \fBdst\fR are overwritten without being freed. On error, \fBdst\fR is left
@@ -193,4 +201,5 @@ EINVAL (also for unclosed quotes and unquoted operators), ENOMEM,
 .SS pstrexpand_default_cb
 .PP
 The default callback. Variables come from the environment of the process,
-and commands are run by the shell. \fBuser\fR is ignored.
+and commands are run by the shell if \fBflags\fR has \fBPSTREXPAND_CMD\fR. \fBuser\fR is
+ignored.

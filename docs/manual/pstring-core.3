@@ -1,9 +1,20 @@
 .TH "CORE FUNCTIONS FOR INTERACTING WITH PSTRINGS" "3" "" "pstring 1.5" "pstring manual"
 .SH NAME
-Core functions for interacting with pstrings \- The pstring_t structure describes strings using 4 variables: \- string's character buffer (pstrbuf), \- the number of characters inside the buffer (pstrlen), \- buffer's size/capacity (pstrcap), \- allocator which owns the buffer's memory (pstrallocator).
+Core functions for interacting with pstrings \- The pstring_t structure describes strings using 4 variables: \- string's character buffer (pstrbuf), \- the number of bytes inside the buffer (pstrlen), \- buffer's size/capacity (pstrcap), \- allocator which owns the buffer's memory (pstrallocator).
 .SH SYNOPSIS
 .nf
 \fB#include <core.h>\fR
+.fi
+.PP
+.nf
+\fB#define PSTRING_VERSION_MAJOR 1
+#define PSTRING_VERSION_MINOR 5
+#define PSTRING_VERSION_PATCH 1
+#define PSTRING_VERSION_NUMBER (PSTRING_VERSION_MAJOR * 10000 + PSTRING_VERSION_MINOR * 100 + PSTRING_VERSION_PATCH)\fR
+.fi
+.PP
+.nf
+\fBint pstrversion(void);\fR
 .fi
 .PP
 .nf
@@ -110,6 +121,9 @@ Core functions for interacting with pstrings \- The pstring_t structure describe
 .nf
 \fBint pstrnew(
     pstring_t *out, const char *str, size_t len, allocator_t *alloc
+);
+int pstrnewb(
+    pstring_t *out, const char *str, size_t len, allocator_t *alloc
 );\fR
 .fi
 .PP
@@ -145,6 +159,20 @@ int pstrarray_adds(pstrarray_t *array, const char *str, size_t length);\fR
 .fi
 .PP
 .nf
+\fBint pstrarray_insert(
+    pstrarray_t *array, size_t index, const pstring_t *str
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrarray_remove(pstrarray_t *array, size_t index, size_t count);\fR
+.fi
+.PP
+.nf
+\fBint pstrarray_pop(pstrarray_t *array, pstring_t *out);\fR
+.fi
+.PP
+.nf
 \fBint pstrarray_split(
     pstrarray_t *array, const pstring_t *src, const pstring_t *sep
 );\fR
@@ -165,6 +193,15 @@ int pstrarray_adds(pstrarray_t *array, const char *str, size_t length);\fR
 .fi
 .PP
 .nf
+\fBint pstrarray_bsearch(
+    const pstrarray_t *array,
+    const pstring_t *str,
+    pstrcmp_fn *cmp,
+    size_t *index
+);\fR
+.fi
+.PP
+.nf
 \fBint pstrdump(const pstring_t *str, char *buffer, size_t size);\fR
 .fi
 .PP
@@ -173,15 +210,11 @@ int pstrarray_adds(pstrarray_t *array, const char *str, size_t length);\fR
 .fi
 .PP
 .nf
-\fBchar *pstrterms(pstring_t *str, char *buffer, size_t size);\fR
+\fBchar *pstrterms(const pstring_t *str, char *buffer, size_t size);\fR
 .fi
 .PP
 .nf
-\fBPSTR_INLINE int pstristerm(pstring_t *str);\fR
-.fi
-.PP
-.nf
-\fBchar *pstrunwrap(const pstring_t *str, allocator_t *allocator);\fR
+\fBPSTR_INLINE int pstristerm(const pstring_t *str);\fR
 .fi
 .PP
 .nf
@@ -251,7 +284,13 @@ int pstrequalb(
 .PP
 .nf
 \fBint pstrcmp(const pstring_t *left, const pstring_t *right);
-int pstrcmps(const pstring_t *left, const char *right, size_t length);\fR
+int pstrcmps(const pstring_t *left, const char *right, size_t length);
+int pstrcmpb(const pstring_t *left, const char *right, size_t length);\fR
+.fi
+.PP
+.nf
+\fBint pstrnatcmp(const pstring_t *left, const pstring_t *right);
+int pstrnatcasecmp(const pstring_t *left, const pstring_t *right);\fR
 .fi
 .PP
 .nf
@@ -267,9 +306,9 @@ int pstrcmps(const pstring_t *left, const char *right, size_t length);\fR
 .fi
 .PP
 .nf
-\fBPSTR_INLINE int pstrshift(pstring_t *str, size_t left, size_t right);
-PSTR_INLINE int pstrlshift(pstring_t *str, size_t count);
-PSTR_INLINE int pstrrshift(pstring_t *str, size_t count);\fR
+\fBPSTR_INLINE int pstrdrop(pstring_t *str, size_t start, size_t end);
+PSTR_INLINE int pstrldrop(pstring_t *str, size_t count);
+PSTR_INLINE int pstrrdrop(pstring_t *str, size_t count);\fR
 .fi
 .PP
 .nf
@@ -305,7 +344,7 @@ The \fBpstring_t\fR structure describes strings using 4 variables:
 .IP \(bu 2
 string's character buffer (\fBpstrbuf\fR),
 .IP \(bu 2
-the number of characters inside the buffer (\fBpstrlen\fR),
+the number of bytes inside the buffer (\fBpstrlen\fR),
 .IP \(bu 2
 buffer's size/capacity (\fBpstrcap\fR),
 .IP \(bu 2
@@ -322,7 +361,28 @@ need to be freed, but their buffer needs to be valid during their usage.
 Shorter strings can be stored directly in the \fBpstring_t\fR using SSO,
 provided they have been allocated using the default allocator. This mechanism
 is not noticable most of the time, but can cause obscure bugs if misused.
+.PP
+Strings are expected to hold UTF\-8, but lengths and indices always count
+bytes, so they take constant time. An index can point inside of a UTF\-8
+character, so functions that take one, such as \fBpstrslice\fR, \fBpstrcut\fR,
+\fBpstrinsert\fR and \fBpstrremove\fR, can split it. Indices returned by other
+functions are never inside of a character. To move between characters,
+see \fBpstrnextcode\fR, \fBpstrprevcode\fR and \fBpstrtruncate\fR.
+.PP
+Functions whose name ends in \fBc\fR, such as \fBpstrcatc\fR, take a single byte.
+Sets of characters (\fBpstrpbrk\fR, \fBpstrstrip\fR), \fBpstrdistance\fR and the
+\fBunicode\fR and \fBcasing\fR modules work with whole UTF\-8 characters, and say
+so.
 .SH REFERENCE
+.SS PSTRING_VERSION_MAJOR
+.PP
+Version of the headers. \fBPSTRING_VERSION_NUMBER\fR can be used to compare
+versions: it's \fB20103\fR for version 2.1.3.
+.SS pstrversion
+.PP
+Returns the version of the library that is used by the program, in the same
+format as \fBPSTRING_VERSION_NUMBER\fR. With a shared library, it can be newer
+than the headers.
 .SS pstring_error
 .PP
 Error codes are negated versions of POSIX ones.
@@ -344,6 +404,13 @@ its error code. To catch them:
     } PF_TRY_END;
 .fi
 .RE
+.PP
+A function that holds memory, a lock or a stream doesn't let the
+exceptions of the functions and callbacks it calls jump past it: they
+return their code, the function cleans up, and then it throws the same
+exception, with its message and module. This also holds for exceptions of
+other libraries thrown on the same stack, so a callback that throws has to
+return the code that the throw returned.
 .SS pstrthrow
 .PP
 Emits an exception with given message.
@@ -358,9 +425,9 @@ Emits an exception with given formatting.
 Emits the exception \fBe\fR for the next catcher.
 .SS pstrdetect
 .PP
-When \fBPSTRING_DETECT\fR is defined, this function detects the
-SIMD capabilities of the CPU at runtime. Otherwise, the function
-immediately exits, while the SIMD detection occurs at compile\-time.
+Chooses the SIMD code for the CPU. With GCC and Clang on x86 this
+happens when the library is loaded, so there's no need to call it;
+elsewhere the compiler flags decide and it does nothing.
 .SS pstrbuf
 .PP
 Returns the character buffer of \fBstr\fR. If \fBstr\fR is resized after calling
@@ -386,14 +453,15 @@ Returns the address pointing to the end of the character buffer,
 which, if \fBstr\fR is owned, points to a \fB\e0\fR character.
 .SS pstrget
 .PP
-Returns the character at index \fBi\fR or \fB'\e0'\fR if out of bounds
+Returns the byte at index \fBi\fR or \fB'\e0'\fR if out of bounds
 .SS pstrslot
 .PP
 Returns the pointer to the slot \fBi\fR or \fBNULL\fR if out of bounds
 .SS pstrnew
 .PP
 Initializes \fBout\fR by copying the contents of \fBstr\fR.
-If \fBlen\fR is \fB0\fR and \fBstr\fR is not empty, \fBstrlen\fR is called.
+If \fBlen\fR is \fB0\fR and \fBstr\fR is not empty, \fBstrlen\fR is called. In the \fBpstrnewb\fR
+variant, it means that \fBstr\fR is empty, so it can also be \fBNULL\fR.
 If \fBalloc\fR is \fBNULL\fR, the standard allocator is used.
 .PP
 \fBErrors\fR
@@ -448,6 +516,51 @@ Adds an owned copy of \fBstr\fR to the end of \fBarray\fR.
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM, ERANGE.
+.SS pstrarray_insert
+.PP
+Inserts \fBstr\fR at \fBindex\fR in \fBarray\fR, moving the strings after it up. Like
+\fBpstrarray_push\fR, it doesn't copy the contents of \fBstr\fR. \fBindex\fR can be the
+length of the array. On error, nothing changes.
+.PP
+.RS 4
+.nf
+size_t index;
+if (pstrarray_bsearch(&names, &name, NULL, &index) == PSTRING_FALSE)
+    pstrarray_insert(&names, index, &name);
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL (also if \fBindex\fR is past the end), ENOMEM, ERANGE.
+.SS pstrarray_remove
+.PP
+Removes \fBcount\fR strings from \fBarray\fR, starting at \fBindex\fR, and moves the
+strings after them down. The removed strings are freed if they are owned.
+On error, nothing changes.
+.PP
+\fBErrors\fR
+.PP
+EINVAL (also if the strings are past the end).
+.SS pstrarray_pop
+.PP
+Removes the last string of \fBarray\fR and moves it to \fBout\fR, which becomes
+its owner. If \fBout\fR is \fBNULL\fR, the string is freed instead. \fBENOENT\fR is
+returned, without throwing, if the array is empty.
+.PP
+.RS 4
+.nf
+pstring_t str;
+while (pstrarray_pop(&stack, &str) == PSTRING_OK) {
+    ...
+    pstrfree(&str);
+}
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOENT.
 .SS pstrarray_split
 .PP
 Adds the parts of \fBsrc\fR separated by \fBsep\fR to the end of \fBarray\fR. They are
@@ -484,6 +597,25 @@ pstrarray_sort(&names, pstrcasecmp);
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM.
+.SS pstrarray_bsearch
+.PP
+Looks for \fBstr\fR in \fBarray\fR, which has to be sorted with \fBcmp\fR, or with
+\fBpstrcmp\fR if it's \fBNULL\fR. Returns \fBPSTRING_TRUE\fR if it's found, and
+\fBPSTRING_FALSE\fR if not. If \fBindex\fR isn't \fBNULL\fR, it's set to the position
+of the first equal string, or to the position where \fBstr\fR would be
+inserted to keep the array sorted.
+.PP
+.RS 4
+.nf
+size_t index;
+if (pstrarray_bsearch(&names, PSTR("bob"), NULL, &index) == PSTRING_TRUE)
+    printf("found at %zu\en", index);
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL.
 .SS pstrdump
 .PP
 Copies the contents of \fBstr\fR to \fBbuffer\fR as a null\-terminated string.
@@ -507,10 +639,6 @@ Returned string is either \fBbuffer\fR or \fBpstrbuf(str)\fR.
 .SS pstristerm
 .PP
 Checks if \fBstr\fR is null\-terminated.
-.SS pstrunwrap
-.PP
-Returns the character buffer of \fBstr\fR. If \fBstr\fR is using SSO,
-the contents of \fBstr\fR will be copied to a brand new buffer.
 .SS pstrwrap
 .PP
 Initializes \fBout\fR as a slice, using the \fBbuffer\fR for storage.
@@ -571,6 +699,9 @@ to be a null\-terminated statically allocated string/array.
 .PP
 Returns a reference to \fBpstring_t\fR that is initialized as a slice of \fBstr\fR,
 which is assumed to be a null\-terminated statically allocated string/array.
+.PP
+In C++, the reference is only valid until the end of the full expression.
+Use it for arguments and \fBPSTRWRAP\fR for variables.
 .SS pstrreserve
 .PP
 Reserves space to fit additional \fBcount\fR items in \fBstr\fR
@@ -611,6 +742,28 @@ a negative number if \fBleft\fR should appear before \fBright\fR.
 a positive number if \fBleft\fR should appear after \fBright\fR.
 .IP \(bu 2
 \fB0\fR if they are equal.
+.PP
+If \fBlength\fR is zero, \fBpstrcmps\fR uses \fBstrlen\fR to calculate it, while
+\fBpstrcmpb\fR treats \fBright\fR as empty.
+.SS pstrnatcmp
+.PP
+Compares \fBleft\fR and \fBright\fR in natural order, where runs of ASCII digits
+are compared by their numeric value, so \fBfile2\fR comes before \fBfile10\fR.
+Other bytes are compared like in \fBpstrcmp\fR, and \fBpstrnatcasecmp\fR also
+ignores the case of ASCII letters. Numbers of any length are supported.
+.PP
+Numbers that only differ in leading zeros (\fB7\fR and \fB007\fR) are equal at
+first, and the strings are then ordered by \fBpstrcmp\fR (or by \fBpstrcmp\fR of
+the ASCII lowercase forms), so only equal strings compare as \fB0\fR. Signs,
+decimal points and digit grouping are not interpreted.
+.PP
+Both functions can be used with \fBpstrarray_sort\fR:
+.PP
+.RS 4
+.nf
+pstrarray_sort(&files, pstrnatcmp); // a1, a2, a10, b
+.fi
+.RE
 .SS pstrcpy
 .PP
 Copies the contents of \fBsrc\fR into \fBdst\fR
@@ -627,21 +780,43 @@ Returns a non\-unique integer value representing the contents of \fBstr\fR.
 EINVAL, ENOMEM.
 .SS pstrdistance
 .PP
-Returns Damerau–Levenshtein distance between \fBleft\fR and \fBright\fR.
-The distance is measured in bytes, so replacing a single UTF\-8 character
-outside of ASCII can count as multiple changes.
+Returns the Damerau–Levenshtein distance between \fBleft\fR and \fBright\fR: the
+number of characters that have to be inserted, removed, replaced or swapped
+with the next one to turn one into the other. Each character is only
+changed once.
+.PP
+Characters are UTF\-8 sequences, compared by their bytes, so \fBé\fR and \fBe\fR
+followed by a combining accent differ. Each byte that is not part of a
+valid sequence is a character of its own.
+.PP
+.RS 4
+.nf
+pstrdistance(PSTR("čaj"), PSTR("caj")); // 1
+.fi
+.RE
 .PP
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM.
-.SS pstrshift
+.SS pstrdrop
 .PP
-This function slices \fBstr\fR by moving the starting index by \fBright\fR and
-the ending index by \fBleft\fR number of characters. (\fBstr\fR must be a slice)
+Removes \fBstart\fR bytes from the start and \fBend\fR bytes from the end of \fBstr\fR,
+which must be a slice. If there are fewer of them, \fBstr\fR becomes empty. For
+strings that aren't slices, see \fBpstrcut\fR.
+.PP
+The \fBpstrldrop\fR variant only removes bytes from the start, while
+\fBpstrrdrop\fR only removes them from the end.
+.PP
+.RS 4
+.nf
+pstring_t str = PSTRWRAP("[text];");
+pstrdrop(&str, 1, 2); // text
+.fi
+.RE
 .PP
 \fBErrors\fR
 .PP
-EINVAL.
+EINVAL (also if \fBstr\fR is not a slice).
 .SS pstrprefix
 .PP
 Checks if \fBstr\fR starts with a \fBprefix\fR.

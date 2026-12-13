@@ -33,6 +33,9 @@ too large become the largest number.
 Operands of `&&`, `||` and `?:` that don't affect the result are not
 evaluated: they don't assign variables or divide by zero.
 
+This module can be excluded from the library with the `shell` build option.
+In that case, `PSTRING_NO_SHELL` is defined and nothing below is available.
+
 - [`long`](#long) — Called for every bare identifier the expression references.
 - [`const`](#const) — Called when the expression assigns to an identifier (`x = 1`, `x += 2`, a leading/trailing `++`/`--`, ...).
 - [`pstreval`](#pstreval) — Evaluates `expr` and writes the result to `*out`.

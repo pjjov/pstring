@@ -14,14 +14,21 @@ of parameter `src` are encoded and concatenated to parameter `dst`:
 int pstrenc_*(pstring_t *dst, const pstring_t *src);
 ```
 
-This way of handling parameters allows for encoding a stream of data.
+If one of these functions fails, `dst` is left unchanged.
+
+Each call handles `src` as a whole. To process data in chunks, split it where
+the results can be joined: for base32 and base64, every chunk except for the
+last one has to be a multiple of 5 and 3 bytes long (8 and 4 characters when
+decoding), because padding is added to the end. With the others, don't split
+a UTF-8 character or, when decoding, an escape sequence. `shell` can't be
+decoded in chunks, as quotes can contain any number of characters.
 
 Many operations on pstrings are encoding-agnostic, while others assume
 an ASCII or UTF-8 encoding. For those, UTF-16 support is not explicitly
 supported and pstrings need to be converted to UTF-8 for them to work.
 
 - [`pstrenc_fn`](#pstrenc_fn) — Encoding/decoding function prototype.
-- [`pstrenc`](#pstrenc) — Encodes/decodes `src` using the encoding named `enc`: "base32", "base64", "base64url", "cstring", "hex", "html", "json", "shell", "url", "xml" or one added with `pstrenc_register`.
+- [`pstrenc`](#pstrenc) — Encodes/decodes `src` using the encoding named `enc`: "base32", "base64", "base64url", "base64url-nopad", "cstring", "hex", "html", "json", "shell", "url", "xml" or one added with `pstrenc_register`.
 - [`pstrenc_register`](#pstrenc_register) — Makes an encoding available by name to `pstrenc`, `pstrdec` and the `%!` option of formatting functions.
 - [`pstrenc_hex`](#pstrenc_hex) — Encodes/Decodes the bytes from `src` as a string of hexadecimal numbers.
 - [`pstrenc_url`](#pstrenc_url) — Encodes/decodes `src` as a URL compatible string.
@@ -62,8 +69,8 @@ int pstrdec(pstring_t *dst, const pstring_t *src, const char *enc);
 ```
 
 Encodes/decodes `src` using the encoding named `enc`: "base32", "base64",
-"base64url", "cstring", "hex", "html", "json", "shell", "url", "xml" or one
-added with `pstrenc_register`.
+"base64url", "base64url-nopad", "cstring", "hex", "html", "json", "shell",
+"url", "xml" or one added with `pstrenc_register`.
 
 **Errors**
 
@@ -160,11 +167,12 @@ int pstrenc_base64(pstring_t *dst, const pstring_t *src);
 int pstrdec_base64(pstring_t *dst, const pstring_t *src);
 ```
 
-Encodes/decodes `src` as a Base64-encoded string.
+Encodes/decodes `src` as a Base64-encoded string. Padding is optional when
+decoding.
 
 **Errors**
 
-EINVAL, ENOMEM, EENCODE, EDECODE.
+EINVAL, ENOMEM, EDECODE.
 
 <a id="pstrenc_base64url"></a>
 
@@ -173,13 +181,20 @@ EINVAL, ENOMEM, EENCODE, EDECODE.
 ```c
 int pstrenc_base64url(pstring_t *dst, const pstring_t *src);
 int pstrdec_base64url(pstring_t *dst, const pstring_t *src);
+int pstrenc_base64url_nopad(pstring_t *dst, const pstring_t *src);
+int pstrdec_base64url_nopad(pstring_t *dst, const pstring_t *src);
 ```
 
 Encodes/decodes `src` as a URL-safe Base64-encoded string.
 
+The `nopad` variants are for formats that don't allow padding, such as JSON
+Web Tokens: `pstrenc_base64url_nopad` doesn't add it, while
+`pstrdec_base64url_nopad` doesn't accept it. With `pstrdec_base64url`, it's
+optional.
+
 **Errors**
 
-EINVAL, ENOMEM, EENCODE, EDECODE.
+EINVAL, ENOMEM, EDECODE.
 
 <a id="pstrenc_base64table"></a>
 
@@ -309,11 +324,13 @@ int pstrenc_xml(pstring_t *dst, const pstring_t *src);
 int pstrdec_xml(pstring_t *dst, const pstring_t *src);
 ```
 
-Encodes/decodes `src` as a XML string into `dst`.
+Encodes/decodes `src` as a XML string into `dst`. The predefined entities
+(`&lt;`, `&gt;`, `&amp;`, `&quot;` and `&apos;`) and character references
+(`&#65;` and `&#x41;`) are decoded, while other entities are an error.
 
 **Errors**
 
-EINVAL, ENOMEM, ENOENT, EENCODE, EDECODE.
+EINVAL, ENOMEM, EDECODE.
 
 <a id="pstrenc_html"></a>
 
@@ -321,14 +338,18 @@ EINVAL, ENOMEM, ENOENT, EENCODE, EDECODE.
 
 ```c
 PSTR_INLINE int pstrenc_html(pstring_t *dst, const pstring_t *src);
-PSTR_INLINE int pstrdec_html(pstring_t *dst, const pstring_t *src);
+int pstrdec_html(pstring_t *dst, const pstring_t *src);
 ```
 
 Encodes/decodes `src` as a HTML string into `dst`.
 
+Encoding is the same as with `pstrenc_xml`. Decoding also accepts the named
+characters of HTML 4, such as `&nbsp;` and `&eacute;`. The ones added in
+HTML 5 are an error, except for `&apos;`.
+
 **Errors**
 
-EINVAL, ENOMEM, ENOENT, EENCODE, EDECODE.
+EINVAL, ENOMEM, EDECODE.
 
 <a id="pstrenc_shell"></a>
 

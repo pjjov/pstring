@@ -1,6 +1,6 @@
 .TH "DYNAMIC OBJECT HANDLING AND SERIALIZATION." "3" "" "pstring 1.5" "pstring manual"
 .SH NAME
-Dynamic object handling and serialization. \- pstrobj_t represents a dynamically typed object which can be saved to and loaded from various formats.
+Dynamic object handling and serialization. \- This module is a part of the pstring\-serde library, which has to be linked in addition to pstring.
 .SH SYNOPSIS
 .nf
 \fB#include <object.h>\fR
@@ -8,6 +8,40 @@ Dynamic object handling and serialization. \- pstrobj_t represents a dynamically
 .PP
 .nf
 \fB#define PSTROBJ_MAX_DEPTH 512\fR
+.fi
+.PP
+.nf
+\fBenum pstrobj_toml_datetime_kind {
+
+    PSTROBJ_TOML_OFFSET_DATETIME,
+
+    PSTROBJ_TOML_LOCAL_DATETIME,
+
+    PSTROBJ_TOML_LOCAL_DATE,
+
+    PSTROBJ_TOML_LOCAL_TIME,
+};\fR
+.fi
+.PP
+.nf
+\fBtypedef struct pstrobj_toml_datetime_t {
+
+    int16_t year;
+
+    uint8_t month, day;
+
+    uint8_t hour, minute, second;
+
+    uint8_t kind;
+
+    int16_t offset;
+
+    uint32_t nanosecond;
+} pstrobj_toml_datetime_t;\fR
+.fi
+.PP
+.nf
+\fB#define PSTROBJ_TOML_DATETIME_MAX 35\fR
 .fi
 .PP
 .nf
@@ -25,9 +59,11 @@ Dynamic object handling and serialization. \- pstrobj_t represents a dynamically
     union {
         char bool_;
         int64_t long_;
+        uint64_t ulong_;
         double double_;
         pstring_t *string;
         void *pointer;
+        pstrobj_toml_datetime_t toml_datetime;
         struct {
             pstrobj_t *tail;
             size_t count;
@@ -43,7 +79,7 @@ Dynamic object handling and serialization. \- pstrobj_t represents a dynamically
 .PP
 .nf
 \fBpstrobj_t *pstrobj_from_buffer(
-    const char *format, pstring_t *source, allocator_t *allocator
+    const char *format, const pstring_t *source, allocator_t *allocator
 );\fR
 .fi
 .PP
@@ -66,6 +102,12 @@ Dynamic object handling and serialization. \- pstrobj_t represents a dynamically
 .fi
 .PP
 .nf
+\fBpstrobj_t *pstrobj_load_toml(
+    pf_stream_t *stream, allocator_t *allocator
+);\fR
+.fi
+.PP
+.nf
 \fBpstrobj_t *pstrobj_from_path(
     const char *format, const char *path, allocator_t *allocator
 );\fR
@@ -73,28 +115,32 @@ Dynamic object handling and serialization. \- pstrobj_t represents a dynamically
 .PP
 .nf
 \fBint pstrobj_to_buffer(
-    pstrobj_t *obj, const char *format, pstring_t *source
+    const pstrobj_t *obj, const char *format, pstring_t *source
 );\fR
 .fi
 .PP
 .nf
 \fBint pstrobj_to_stream(
-    pstrobj_t *obj, const char *format, pf_stream_t *stream
+    const pstrobj_t *obj, const char *format, pf_stream_t *stream
 );\fR
 .fi
 .PP
 .nf
-\fBint pstrobj_save_json(pstrobj_t *obj, pf_stream_t *stream);
+\fBint pstrobj_save_json(const pstrobj_t *obj, pf_stream_t *stream);
 int pstrobj_save_json_pretty(
-    pstrobj_t *obj, pf_stream_t *stream, int indent
+    const pstrobj_t *obj, pf_stream_t *stream, int indent
 );\fR
 .fi
 .PP
 .nf
-\fBint pstrobj_save_xml(pstrobj_t *obj, pf_stream_t *stream);
+\fBint pstrobj_save_xml(const pstrobj_t *obj, pf_stream_t *stream);
 int pstrobj_save_xml_pretty(
-    pstrobj_t *obj, pf_stream_t *stream, int indent
+    const pstrobj_t *obj, pf_stream_t *stream, int indent
 );\fR
+.fi
+.PP
+.nf
+\fBint pstrobj_save_toml(const pstrobj_t *obj, pf_stream_t *stream);\fR
 .fi
 .PP
 .nf
@@ -118,8 +164,8 @@ int pstrobj_save_xml_pretty(
 .fi
 .PP
 .nf
-\fBpstrobj_t *pstrobj_query(pstrobj_t *obj, const char *query);
-void *pstrobj_query_value(pstrobj_t *obj, const char *query);\fR
+\fBpstrobj_t *pstrobj_query(const pstrobj_t *obj, const char *query);
+void *pstrobj_query_value(const pstrobj_t *obj, const char *query);\fR
 .fi
 .PP
 .nf
@@ -136,6 +182,7 @@ int pstrobj_set_bool(pstrobj_t *obj, char value);
 int pstrobj_set_int(pstrobj_t *obj, int value);
 int pstrobj_set_long(pstrobj_t *obj, long value);
 int pstrobj_set_int64(pstrobj_t *obj, int64_t value);
+int pstrobj_set_uint64(pstrobj_t *obj, uint64_t value);
 int pstrobj_set_float(pstrobj_t *obj, float value);
 int pstrobj_set_double(pstrobj_t *obj, double value);
 int pstrobj_set_list(pstrobj_t *obj);
@@ -143,47 +190,73 @@ int pstrobj_set_dict(pstrobj_t *obj);\fR
 .fi
 .PP
 .nf
+\fBint pstrobj_set_toml_datetime(
+    pstrobj_t *obj, const pstrobj_toml_datetime_t *value
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrobj_toml_datetime_parse(
+    pstrobj_toml_datetime_t *out, const char *text, size_t length
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrobj_toml_datetime_format(
+    char *buf, const pstrobj_toml_datetime_t *value
+);\fR
+.fi
+.PP
+.nf
 \fBint pstrobj_set_pointer(pstrobj_t *obj, void *value);\fR
 .fi
 .PP
 .nf
-\fBvoid pstrobj_expect_null(pstrobj_t *obj, int *status);
-int pstrobj_expect_bool(pstrobj_t *obj, int *status);
-int pstrobj_expect_int(pstrobj_t *obj, int *status);
-long pstrobj_expect_long(pstrobj_t *obj, int *status);
-int64_t pstrobj_expect_int64(pstrobj_t *obj, int *status);
-float pstrobj_expect_float(pstrobj_t *obj, int *status);
-double pstrobj_expect_double(pstrobj_t *obj, int *status);
-const char *pstrobj_expect_string(pstrobj_t *obj, int *status);
-pstring_t *pstrobj_expect_pstring(pstrobj_t *obj, int *status);
-pstrobj_t *pstrobj_expect_list(pstrobj_t *obj, int *status);
-pstrobj_t *pstrobj_expect_dict(pstrobj_t *obj, int *status);
-void *pstrobj_expect_pointer(pstrobj_t *obj, int *status);\fR
+\fBvoid pstrobj_expect_null(const pstrobj_t *obj, int *status);
+int pstrobj_expect_bool(const pstrobj_t *obj, int *status);
+int pstrobj_expect_int(const pstrobj_t *obj, int *status);
+long pstrobj_expect_long(const pstrobj_t *obj, int *status);
+int64_t pstrobj_expect_int64(const pstrobj_t *obj, int *status);
+uint64_t pstrobj_expect_uint64(const pstrobj_t *obj, int *status);
+float pstrobj_expect_float(const pstrobj_t *obj, int *status);
+double pstrobj_expect_double(const pstrobj_t *obj, int *status);
+const char *pstrobj_expect_string(const pstrobj_t *obj, int *status);
+pstring_t *pstrobj_expect_pstring(const pstrobj_t *obj, int *status);
+pstrobj_t *pstrobj_expect_list(const pstrobj_t *obj, int *status);
+pstrobj_t *pstrobj_expect_dict(const pstrobj_t *obj, int *status);
+void *pstrobj_expect_pointer(const pstrobj_t *obj, int *status);
+const pstrobj_toml_datetime_t *pstrobj_expect_toml_datetime(
+    const pstrobj_t *obj, int *status
+);\fR
 .fi
 .PP
 .nf
 \fB#define PSTROBJ__IMPL_QUERY(NAME, TYPE)
-PSTROBJ__IMPL_QUERY(bool, int);
-PSTROBJ__IMPL_QUERY(int, int);
-PSTROBJ__IMPL_QUERY(long, long);
-PSTROBJ__IMPL_QUERY(int64, int64_t);
-PSTROBJ__IMPL_QUERY(float, float);
-PSTROBJ__IMPL_QUERY(double, double);
-PSTROBJ__IMPL_QUERY(string, const char *);
-PSTROBJ__IMPL_QUERY(pstring, pstring_t *);
-PSTROBJ__IMPL_QUERY(list, pstrobj_t *);
-PSTROBJ__IMPL_QUERY(dict, pstrobj_t *);
-PSTROBJ__IMPL_QUERY(pointer, void *);\fR
+PSTROBJ__IMPL_QUERY(bool, int)
+PSTROBJ__IMPL_QUERY(int, int)
+PSTROBJ__IMPL_QUERY(long, long)
+PSTROBJ__IMPL_QUERY(int64, int64_t)
+PSTROBJ__IMPL_QUERY(uint64, uint64_t)
+PSTROBJ__IMPL_QUERY(float, float)
+PSTROBJ__IMPL_QUERY(double, double)
+PSTROBJ__IMPL_QUERY(string, const char *)
+PSTROBJ__IMPL_QUERY(pstring, pstring_t *)
+PSTROBJ__IMPL_QUERY(list, pstrobj_t *)
+PSTROBJ__IMPL_QUERY(dict, pstrobj_t *)
+PSTROBJ__IMPL_QUERY(pointer, void *)
+PSTROBJ__IMPL_QUERY(toml_datetime, const pstrobj_toml_datetime_t *)
+#undef PSTROBJ__IMPL_QUERY;\fR
 .fi
 .PP
 .nf
-\fBint pstrobj_get_int(pstrobj_t *obj, int def);
-long pstrobj_get_long(pstrobj_t *obj, long def);
-int64_t pstrobj_get_int64(pstrobj_t *obj, int64_t def);
-float pstrobj_get_float(pstrobj_t *obj, float def);
-double pstrobj_get_double(pstrobj_t *obj, double def);
-int pstrobj_get_bool(pstrobj_t *obj, int def);
-const char *pstrobj_get_string(pstrobj_t *obj, const char *def);\fR
+\fBint pstrobj_get_int(const pstrobj_t *obj, int def);
+long pstrobj_get_long(const pstrobj_t *obj, long def);
+int64_t pstrobj_get_int64(const pstrobj_t *obj, int64_t def);
+uint64_t pstrobj_get_uint64(const pstrobj_t *obj, uint64_t def);
+float pstrobj_get_float(const pstrobj_t *obj, float def);
+double pstrobj_get_double(const pstrobj_t *obj, double def);
+int pstrobj_get_bool(const pstrobj_t *obj, int def);
+const char *pstrobj_get_string(const pstrobj_t *obj, const char *def);\fR
 .fi
 .PP
 .nf
@@ -213,7 +286,7 @@ int pstrobj_wrap_keys(pstrobj_t *obj, const char *str, size_t len);\fR
 .fi
 .PP
 .nf
-\fBpstrobj_t *pstrobj_list_get(pstrobj_t *list, size_t i);\fR
+\fBpstrobj_t *pstrobj_list_get(const pstrobj_t *list, size_t i);\fR
 .fi
 .PP
 .nf
@@ -225,9 +298,11 @@ int pstrobj_wrap_keys(pstrobj_t *obj, const char *str, size_t len);\fR
 .fi
 .PP
 .nf
-\fBpstrobj_t *pstrobj_dict_get(pstrobj_t *dict, const pstring_t *key);
+\fBpstrobj_t *pstrobj_dict_get(
+    const pstrobj_t *dict, const pstring_t *key
+);
 pstrobj_t *pstrobj_dict_gets(
-    pstrobj_t *dict, const char *key, size_t length
+    const pstrobj_t *dict, const char *key, size_t length
 );\fR
 .fi
 .PP
@@ -255,8 +330,14 @@ pstrobj_t *pstrobj_dict_puts(
 .fi
 .SH DESCRIPTION
 .PP
+This module is a part of the \fBpstring\-serde\fR library, which has to be linked
+in addition to \fBpstring\fR. It isn't included by \fB<pstring/pstring.h>\fR.
+.PP
 \fBpstrobj_t\fR represents a dynamically typed object which can be saved to and
 loaded from various formats. The whole object is kept in memory.
+.PP
+When a document fails to load, \fBpserde_last_error()\fR from
+\fB<pstring/serde.h>\fR gives the reason and its line, such as \fBduplicate key at line 3\fR. The cpolyfill exception carries the same message.
 .PP
 Loading, saving, cloning, comparing and merging walk the tree recursively
 and refuse trees nested deeper than \fBPSTROBJ_MAX_DEPTH\fR levels (ERANGE, or
@@ -265,6 +346,17 @@ EOBJECT for a document that fails to load). \fBpstrobj_free\fR has no limit.
 .SS PSTROBJ_MAX_DEPTH
 .PP
 Deepest nesting of lists and dicts that loading and saving accept.
+.SS pstrobj_toml_datetime_kind
+.PP
+Kinds of \fBpstrobj_toml_datetime_t\fR, after the four TOML types.
+.SS pstrobj_toml_datetime_t
+.PP
+A TOML date, time or date\-time. The fields that \fBkind\fR doesn't use are
+0: a local date has no time, a local time has no date, and only an offset
+date\-time has an offset.
+.SS PSTROBJ_TOML_DATETIME_MAX
+.PP
+Longest text of a \fBpstrobj_toml_datetime_t\fR, without the terminator.
 .SS pstrobj_t
 .PP
 A node of a dynamic object tree.
@@ -284,8 +376,8 @@ Loads an object from \fBsource\fR that is in specified \fBformat\fR.
 Loads an object in \fBformat\fR by reading from \fBstream\fR.
 .SS pstrobj_load_json
 .PP
-Loads a JSON document (RFC 8259) from \fBstream\fR. Integers that don't fit
-in \fBint64_t\fR become doubles, and duplicate keys fail.
+Loads a JSON document (RFC 8259) from \fBstream\fR. Integers that fit
+in neither \fBint64_t\fR nor \fBuint64_t\fR become doubles, and duplicate keys fail.
 .PP
 \fBErrors\fR
 .PP
@@ -322,6 +414,17 @@ loads as \fB{"@id":7,"tag":["a","b"],"note":{"@lang":"en","#text":"hi"}}\fR.
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM, EOBJECT (invalid or too deeply nested).
+.SS pstrobj_load_toml
+.PP
+Loads a TOML 1.1 document from \fBstream\fR into a dict. Integers become
+\fBPSTROBJ_LONG\fR, floats \fBPSTROBJ_DOUBLE\fR (\fBinf\fR and \fBnan\fR included), and
+dates and times \fBPSTROBJ_TOML_DATETIME\fR. Arrays of tables are lists of
+dicts. A table defined twice, a key that repeats, an integer outside
+\fBint64_t\fR and invalid UTF\-8 fail.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, EIO, EOBJECT (invalid or too deeply nested).
 .SS pstrobj_from_path
 .PP
 Loads an object in \fBformat\fR by reading from the file at \fBpath\fR.
@@ -331,7 +434,8 @@ Saves an object to \fBsource\fR in specified \fBformat\fR.
 .SS pstrobj_to_stream
 .PP
 Saves an object in \fBformat\fR by writing to \fBstream\fR. Saving a pointer
-value gives EINVAL, and an infinity or NaN gives EDOM.
+value gives EINVAL, and a value the format can't represent gives EDOM,
+such as an infinity or NaN in JSON and XML.
 .PP
 \fBErrors\fR
 .PP
@@ -359,6 +463,20 @@ number or bool, and a dict holding only \fB#text\fR reads back as its text.
 \fBErrors\fR
 .PP
 EINVAL, EDOM, ERANGE, EIO.
+.SS pstrobj_save_toml
+.PP
+Saves the dict \fBobj\fR as a TOML document: first its scalars and arrays
+as \fBkey = value\fR, then a \fB[table]\fR section for each dict and \fB[[name]]\fR
+sections for each non\-empty list that holds only dicts. Dicts and lists
+inside arrays are written inline. A dict item that is null is left out,
+as TOML has no null.
+.PP
+The root must be a dict, and a null in a list or an integer larger
+than \fBINT64_MAX\fR can't be saved (EDOM).
+.PP
+\fBErrors\fR
+.PP
+EINVAL, EDOM, ERANGE, EIO.
 .SS pstrobj_free
 .PP
 Frees \fBobj\fR and everything it holds. An object that is still inside a
@@ -380,7 +498,8 @@ EINVAL, ENOMEM, ERANGE.
 .PP
 Compares the values of \fBa\fR and \fBb\fR deeply; their own keys are ignored.
 Dicts are equal when they hold the same keys with equal values, in any
-order. Integers and doubles compare by numeric value.
+order. Integers and doubles compare by numeric value. TOML date\-times
+compare field by field, so the same instant at two offsets differs.
 .SS pstrobj_merge
 .PP
 Applies \fBpatch\fR to \fBtarget\fR as a JSON Merge Patch (RFC 7386): a dict patch
@@ -402,6 +521,9 @@ EINVAL, ENOMEM, ERANGE.
 .PP
 Finds an object using the JSON Pointer format (RFC 6901). As an
 extension, \fB\-\fR refers to the last item of a list.
+.PP
+Like with \fBstrchr\fR, the result is not \fBconst\fR even if \fBobj\fR is. This is the
+same for all functions that return a part of an object.
 .SS pstrobj_query_create
 .PP
 Finds the object at the JSON Pointer \fBquery\fR, creating what is missing.
@@ -430,6 +552,41 @@ is released first: a list or dict loses all of its items, so
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM.
+.SS pstrobj_set_toml_datetime
+.PP
+Sets a TOML date, time or date\-time. The fields that \fBvalue\->kind\fR
+doesn't use are stored as 0.
+.PP
+.RS 4
+.nf
+pstrobj_toml_datetime_t date = { 1979, 5, 27 };
+date.kind = PSTROBJ_TOML_LOCAL_DATE;
+pstrobj_set_toml_datetime(obj, &date);
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL (NULL, or a field out of range for its kind).
+.SS pstrobj_toml_datetime_parse
+.PP
+Parses \fBtext\fR as one of the TOML date and time forms into \fBout\fR: RFC
+3339 with a space allowed for \fBT\fR, a lowercase \fBt\fR and \fBz\fR, and seconds
+optional (TOML 1.1). Digits past nanoseconds are dropped.
+.PP
+\fBErrors\fR
+.PP
+EINVAL.
+.SS pstrobj_toml_datetime_format
+.PP
+Writes \fBvalue\fR as RFC 3339 text to \fBbuf\fR, which holds at least
+\fBPSTROBJ_TOML_DATETIME_MAX + 1\fR bytes, and returns its length. An offset
+of 0 is written as \fBZ\fR, and the fraction without trailing zeros.
+JSON and XML save a TOML date\-time as this text, in a string.
+.PP
+\fBErrors\fR
+.PP
+EINVAL (an invalid value).
 .SS pstrobj_set_pointer
 .PP
 Sets a pointer value. The object does not own it: freeing the object

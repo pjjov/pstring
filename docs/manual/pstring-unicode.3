@@ -27,7 +27,15 @@ Unicode text processing \- The length and indices of a pstring are always in byt
 .fi
 .PP
 .nf
+\fBint pstrprevcode(pstring_t *out, const pstring_t *str, uint32_t *code);\fR
+.fi
+.PP
+.nf
 \fBint pstrnextgrapheme(pstring_t *out, const pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBint pstrprevgrapheme(pstring_t *out, const pstring_t *str);\fR
 .fi
 .PP
 .nf
@@ -59,6 +67,23 @@ int pstrcode_isalnum(uint32_t code);
 int pstrcode_isspace(uint32_t code);
 int pstrcode_ispunct(uint32_t code);\fR
 .fi
+.PP
+.nf
+\fBenum pstr_normal_form {
+
+    PSTR_NFC,
+
+    PSTR_NFD,
+};\fR
+.fi
+.PP
+.nf
+\fBint pstrnormalize(pstring_t *str, int form);\fR
+.fi
+.PP
+.nf
+\fBint pstrisnormalized(const pstring_t *str, int form);\fR
+.fi
 .SH DESCRIPTION
 .PP
 The length and indices of a pstring are always in bytes. This module
@@ -70,6 +95,9 @@ grapheme clusters, what a reader sees as one character, which can consist
 of many codepoints: a letter with its accents, a flag or an emoji family,
 .IP \(bu 2
 columns, the space that text takes up in a terminal.
+.PP
+Codepoints and clusters can be read in either direction. Text can also be
+normalized, so that equivalent ways of writing it compare equal.
 .PP
 .RS 4
 .nf
@@ -84,10 +112,10 @@ Bytes that are not valid UTF\-8 never cause an error. Each of the longest
 sequences that could have started a character is treated as one \fBU+FFFD\fR
 codepoint, as recommended by the Unicode standard.
 .PP
-Grapheme clusters, columns and character classes require tables that can be
-excluded from the library with the \fBunicode_tables\fR build option. In that
-case, \fBPSTRING_NO_UNICODE_TABLES\fR is defined and only the functions up to
-and including \fBpstrnextcode\fR are available.
+Grapheme clusters, columns, character classes and normalization require
+tables that can be excluded from the library with the \fBunicode_tables\fR
+build option. In that case, \fBPSTRING_NO_UNICODE_TABLES\fR is defined and
+only the functions up to and including \fBpstrprevcode\fR are available.
 .PP
 For letter case, see \fB<pstring/casing.h>\fR.
 .SH REFERENCE
@@ -140,6 +168,29 @@ are read as \fBU+FFFD\fR, but \fBout\fR still contains the original bytes.
 \fBErrors\fR
 .PP
 EINVAL, ENOENT.
+.SS pstrprevcode
+.PP
+Stores the codepoint of \fBstr\fR that comes before \fBout\fR in \fBcode\fR, if it's not
+\fBNULL\fR, and changes \fBout\fR to a slice of its bytes. Before the first one,
+\fBPSTRING_ENOENT\fR is returned and \fBout\fR is left unchanged.
+.PP
+To start from the last codepoint, initialize \fBout\fR with \fB{ 0 }\fR:
+.PP
+.RS 4
+.nf
+uint32_t code;
+pstring_t chr = { 0 };
+while (pstrprevcode(&chr, &str, &code) == PSTRING_OK)
+    printf("U+%04X\en", (unsigned)code);
+.fi
+.RE
+.PP
+\fBout\fR can also be a slice of \fBstr\fR, to start from its start. The codepoints
+are the same as those of \fBpstrnextcode\fR, also for invalid bytes.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOENT.
 .SS pstrnextgrapheme
 .PP
 Changes \fBout\fR to a slice of the grapheme cluster that comes after it in
@@ -148,6 +199,16 @@ Changes \fBout\fR to a slice of the grapheme cluster that comes after it in
 .PP
 Clusters are the extended grapheme clusters defined by Unicode Standard
 Annex #29. A line ending \fB\er\en\fR is a single cluster.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOENT.
+.SS pstrprevgrapheme
+.PP
+Changes \fBout\fR to a slice of the grapheme cluster that comes before it in
+\fBstr\fR. It is used in the same way as \fBpstrprevcode\fR, and finds the same
+clusters as \fBpstrnextgrapheme\fR. If \fBout\fR is a slice of \fBstr\fR, it should
+start between two clusters.
 .PP
 \fBErrors\fR
 .PP
@@ -235,3 +296,41 @@ Checks if the codepoint \fBcode\fR belongs to a class of characters:
 .PP
 For ASCII, the results are the same as those of the functions from
 \fB<ctype.h>\fR in the "C" locale. They never depend on the current locale.
+.SS pstr_normal_form
+.PP
+Normalization forms, for \fBpstrnormalize\fR and \fBpstrisnormalized\fR.
+.SS pstrnormalize
+.PP
+Converts \fBstr\fR to the normalization form \fBform\fR, \fBPSTR_NFC\fR or \fBPSTR_NFD\fR,
+as defined by Unicode Standard Annex #15. Canonically equivalent strings,
+which only differ in how their characters are encoded, are equal after
+they are converted to the same form:
+.PP
+.RS 4
+.nf
+pstring_t str = { 0 };
+pstrcats(&str, "e\eu0301", 0); // "e" and a combining acute accent
+pstrnormalize(&str, PSTR_NFC);
+pstrequals(&str, "\eu00E9", 0); // PSTRING_TRUE, "é" as one codepoint
+.fi
+.RE
+.PP
+NFC is the form used by most text, and the more compact one. Strings
+that are already normalized are only read. Bytes that are not valid UTF\-8
+are left unchanged and keep characters on either side of them apart.
+.PP
+The length of \fBstr\fR can increase in both forms. If \fBstr\fR is a slice, the
+memory it points to is modified, and \fBENOMEM\fR is returned if the result
+doesn't fit in its capacity. On error, \fBstr\fR is left unchanged.
+.PP
+\fBErrors\fR
+.PP
+EINVAL (also for an unknown form), ENOMEM.
+.SS pstrisnormalized
+.PP
+Checks if \fBstr\fR is in the normalization form \fBform\fR, \fBPSTR_NFC\fR or
+\fBPSTR_NFD\fR, without changing it. An empty string is in both forms.
+.PP
+Most text is checked without allocating memory. Long sequences of
+combining marks need some, and the result is \fBPSTRING_FALSE\fR if it can't
+be allocated, or if \fBstr\fR is \fBNULL\fR or \fBform\fR is unknown.

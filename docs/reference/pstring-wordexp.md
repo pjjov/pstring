@@ -6,8 +6,7 @@ a command:
 ```c
 pstrarray_t words = { 0 };
 int rc = pstrexpand(
-    &words, PSTR("~/src *.{c,h} \"$NAME\" $((1 + 2))"), PSTREXPAND_NOCMD,
-    NULL
+    &words, PSTR("~/src *.{c,h} \"$NAME\" $((1 + 2))"), 0, NULL
 );
 if (rc == PSTRING_OK)
     pstrarray_free(&words);
@@ -27,13 +26,17 @@ done inside of double quotes. `\` quotes a single character. To quote any
 string, see `pstrenc_shell`.
 
 `${...}` supports `${NAME:-word}`, `${NAME:=word}` (which doesn't assign
-anything), `${NAME:+word}`, `${NAME:?word}`, `${#NAME}` (in bytes),
+anything), `${NAME:+word}`, `${NAME:?word}`, `${#NAME}` (in characters,
+where each byte that is not valid UTF-8 counts as one),
 `${NAME#pattern}`, `${NAME##pattern}`, `${NAME%pattern}` and
 `${NAME%%pattern}`. Nothing is expanded inside of `word` and `pattern`.
 
-> By default, commands are run by the shell. Use `PSTREXPAND_NOCMD` for
-> strings from an untrusted source. They can still read environment
-> variables and list files.
+> Commands are only run with `PSTREXPAND_CMD`, which must not be used for
+> strings from an untrusted source. Even without it, they can read
+> environment variables and list files.
+
+This module can be excluded from the library with the `shell` build option.
+In that case, `PSTRING_NO_SHELL` is defined and nothing below is available.
 
 - [`pstrexpand_hook`](#pstrexpand_hook) — Kinds of expansions, passed to the callback as `kind`.
 - [`pstrexpand_flags`](#pstrexpand_flags) — Flags for the `pstrexpand` family of functions.
@@ -93,14 +96,15 @@ enum pstrexpand_flags {
 
     PSTREXPAND_REUSE = 0x2,
 
-    PSTREXPAND_NOCMD = 0x4,
-
     PSTREXPAND_APPEND = 0x8,
+
+    PSTREXPAND_CMD = 0x10,
 };
 ```
 
 Flags for the `pstrexpand` family of functions. They are also passed to the
-callback, which is responsible for the first two.
+callback, which is responsible for `PSTREXPAND_UNDEF` and
+`PSTREXPAND_CMD`.
 
 <a id="pstrexpand_error"></a>
 
@@ -170,15 +174,19 @@ static int expand(void *dst, void *src, int flags, int kind, void *user) {
 
 ```c
 int pstrexpand(
-    pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb
+    pstrarray_t *dst, const pstring_t *src, int flags, pstrexpand_fn *cb
 );
 int pstrexpand_with(
-    pstrarray_t *dst, pstring_t *src, int flags, pstrexpand_fn *cb, void *user
+    pstrarray_t *dst,
+    const pstring_t *src,
+    int flags,
+    pstrexpand_fn *cb,
+    void *user
 );
 ```
 
 Expands `src` and stores the resulting words in `dst`, which should be
-freed with `pstrarray_free`. `src` is not modified.
+freed with `pstrarray_free`.
 
 Without `PSTREXPAND_APPEND` and `PSTREXPAND_REUSE`, the previous contents of
 `dst` are overwritten without being freed. On error, `dst` is left
@@ -205,5 +213,6 @@ int pstrexpand_default_cb(
 ```
 
 The default callback. Variables come from the environment of the process,
-and commands are run by the shell. `user` is ignored.
+and commands are run by the shell if `flags` has `PSTREXPAND_CMD`. `user` is
+ignored.
 

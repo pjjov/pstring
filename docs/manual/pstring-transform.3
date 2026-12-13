@@ -16,12 +16,16 @@ PSTR_INLINE int pstrcatb(pstring_t *dst, const char *src, size_t length);\fR
 .nf
 \fBint pstrrcat(pstring_t *dst, const pstring_t *src);
 int pstrrcats(pstring_t *dst, const char *src, size_t length);
+int pstrrcatb(pstring_t *dst, const char *src, size_t length);
 PSTR_INLINE int pstrrcatc(pstring_t *dst, char chr);\fR
 .fi
 .PP
 .nf
-\fBint pstrinsert(pstring_t *dst, size_t at, pstring_t *src);
+\fBint pstrinsert(pstring_t *dst, size_t at, const pstring_t *src);
 int pstrinserts(
+    pstring_t *dst, size_t at, const char *src, size_t length
+);
+int pstrinsertb(
     pstring_t *dst, size_t at, const char *src, size_t length
 );\fR
 .fi
@@ -65,6 +69,16 @@ int pstrrstrip(pstring_t *str, const char *chars);\fR
 .fi
 .PP
 .nf
+\fBtypedef int(pstrcode_fn)(uint32_t code);\fR
+.fi
+.PP
+.nf
+\fBint pstrstripfn(pstring_t *str, pstrcode_fn *fn);
+int pstrlstripfn(pstring_t *str, pstrcode_fn *fn);
+int pstrrstripfn(pstring_t *str, pstrcode_fn *fn);\fR
+.fi
+.PP
+.nf
 \fBint pstrdedent(pstring_t *str, int count, int tab);\fR
 .fi
 .PP
@@ -75,6 +89,10 @@ int pstrrstrip(pstring_t *str, const char *chars);\fR
 .PP
 This module provides function for inserting, removing and replacing
 parts of the string.
+.PP
+If \fBlength\fR is \fB0\fR, functions ending with \fBs\fR (\fBpstrcats\fR) use \fBstrlen\fR to
+calculate it. In the ones ending with \fBb\fR (\fBpstrcatb\fR), it means that \fBsrc\fR
+is empty, so it doesn't have to be null\-terminated and can be \fBNULL\fR.
 .SH REFERENCE
 .SS pstrcat
 .PP
@@ -92,21 +110,22 @@ Concatenates \fBsrc\fR onto the start of \fBdst\fR.
 EINVAL, ENOMEM.
 .SS pstrinsert
 .PP
-Inserts characters from \fBsrc\fR into \fBdst\fR at index \fBat\fR.
+Inserts \fBsrc\fR into \fBdst\fR at the byte index \fBat\fR.
 .PP
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM.
 .SS pstrinsertc
 .PP
-Inserts \fBchr\fR character \fBcount\fR times into \fBdst\fR at index \fBat\fR.
+Inserts the byte \fBchr\fR \fBcount\fR times into \fBdst\fR at the byte index \fBat\fR.
 .PP
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM.
 .SS pstrremove
 .PP
-Removes characters from \fBstr\fR in the specified range.
+Removes the bytes of \fBstr\fR from index \fBfrom\fR (inclusive) to \fBto\fR
+(exclusive).
 .PP
 \fBErrors\fR
 .PP
@@ -143,7 +162,8 @@ EINVAL, ENOMEM.
 .SS pstrrepl
 .PP
 Replaces at most \fBmax\fR instances of substring \fBsrc\fR with \fBdst\fR.
-If \fBmax\fR is zero, all instances of \fBsrc\fR will be replaced.
+If \fBmax\fR is zero, all instances of \fBsrc\fR will be replaced. \fBpstrreplc\fR
+replaces single bytes, so characters outside of ASCII need \fBpstrrepls\fR.
 .PP
 \fBErrors\fR
 .PP
@@ -156,9 +176,38 @@ Removes leading and trailing characters from \fBstr\fR that are specified in
 The \fBpstrlstrip\fR variant only removes leading, while \fBpstrrstrip\fR only
 removes trailing characters from \fBstr\fR that are specified in \fBchars\fR.
 .PP
-\fBchars\fR is a set of bytes and should only contain ASCII characters.
-Otherwise, parts of UTF\-8 characters that share a byte with the ones in
-\fBchars\fR can be removed, leaving \fBstr\fR with invalid UTF\-8.
+\fBchars\fR is a string of UTF\-8 characters, like the set of \fBpstrpbrk\fR, so
+only whole characters are removed. If it's \fBNULL\fR, ASCII whitespace
+(\fB" \et\er\en\ev\ef"\fR) is removed:
+.PP
+.RS 4
+.nf
+pstring_t quote = PSTRWRAP("«Здраво»");
+pstrstrip(&quote, "«»"); // Здраво
+.fi
+.RE
+.PP
+\fBErrors\fR
+.PP
+EINVAL.
+.SS pstrcode_fn
+.PP
+A test of the codepoint \fBcode\fR, which returns a nonzero value if it passes,
+such as \fBpstrcode_isspace\fR from \fBunicode.h\fR.
+.SS pstrstripfn
+.PP
+Removes leading and trailing characters from \fBstr\fR whose codepoint passes
+the test \fBfn\fR, like \fBpstrstrip\fR. Bytes that are not valid UTF\-8 are passed
+to \fBfn\fR as \fBU+FFFD\fR, one at a time.
+.PP
+The \fBpstrlstripfn\fR variant only removes leading, while \fBpstrrstripfn\fR only
+removes trailing characters.
+.PP
+.RS 4
+.nf
+pstrstripfn(&str, pstrcode_isspace); // also U+00A0 and U+3000
+.fi
+.RE
 .PP
 \fBErrors\fR
 .PP

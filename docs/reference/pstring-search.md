@@ -7,8 +7,8 @@ as separate bytes inside of character sets. To go through the characters
 of a UTF-8 string, see `pstrnextcode`.
 
 - [`pstrchr`](#pstrchr) — Searches for character `ch` from the start of `str`, returning it's address if found and `NULL` otherwise.
-- [`pstrpbrk`](#pstrpbrk) — Searches for a character in `str` that is also found in `set`, returning it's address if found and `NULL` otherwise.
-- [`pstrspn`](#pstrspn) — Returns the number of consecutive characters that appear at the start of `str` that are included in the `set`.
+- [`pstrpbrk`](#pstrpbrk) — Searches for a character in `str` that is also found in `set`, returning the address of its first byte if found and `NULL` otherwise.
+- [`pstrspn`](#pstrspn) — Returns the length in bytes of the characters at the start of `str` that are found in `set`.
 - [`pstrstr`](#pstrstr) — Searches for `sub` inside `str`, returning the address of the first character of the first match, or `NULL` if not found.
 - [`pstrrstr`](#pstrrstr) — Searches for `sub` inside `str` from the end, returning the address of the first character of the last match, or `NULL` if not found.
 - [`pstrstrcount`](#pstrstrcount) — Returns the number of times `sub` appears in `str`, without overlapping: `aa` appears twice in `aaaaa`.
@@ -43,15 +43,25 @@ char *pstrrcpbrk(const pstring_t *str, const char *set);
 ```
 
 Searches for a character in `str` that is also found in `set`,
-returning it's address if found and `NULL` otherwise.
+returning the address of its first byte if found and `NULL` otherwise.
 
 The `pstrrpbrk` and `pstrrcpbrk` variants search from the end instead.
 
 `pstrcpbrk` and `pstrrcpbrk` variants search for a character that is not
-found in `set` returning it's address if found and `NULL` otherwise.
+found in `set`.
 
-`set` is a set of bytes and should only contain ASCII characters.
-Otherwise, a part of a UTF-8 character can be found.
+`set` is a string of UTF-8 characters, of which only the first 256 bytes
+are used. Each byte that is not part of a valid UTF-8 character, in `set`
+or in `str`, is a character of its own, so sets of bytes still work on
+binary data. Parts of characters are never found:
+
+```c
+pstring_t str = PSTRWRAP("Брза …");
+pstrpbrk(&str, "…"); // the address of `…`, not of the 0x80 in `р`
+```
+
+Characters are compared by their bytes, without normalization: `é` is not
+found in `e` followed by a combining accent.
 
 <a id="pstrspn"></a>
 
@@ -64,16 +74,16 @@ size_t pstrrspn(const pstring_t *str, const char *set);
 size_t pstrrcspn(const pstring_t *str, const char *set);
 ```
 
-Returns the number of consecutive characters that appear
-at the start of `str` that are included in the `set`.
+Returns the length in bytes of the characters at the start of `str` that
+are found in `set`.
 
 The `pstrrspn` and `pstrrcspn` variants count from the end instead.
 
-`pstrcspn` and `pstrrcspn` variants count the number of consecutive
-characters that aren't included in `set`, from start and end respectively.
+`pstrcspn` and `pstrrcspn` variants count the characters that aren't found
+in `set`, from start and end respectively.
 
-`set` is a set of bytes and should only contain ASCII characters.
-Otherwise, the result can end in the middle of a UTF-8 character.
+`set` is a string of UTF-8 characters, like in `pstrpbrk`, so the result
+never ends inside of a character.
 
 <a id="pstrstr"></a>
 
@@ -127,8 +137,8 @@ function with `NULL` passed for `set` or set it to `{ 0 }`.
 The next token is started at the first character not found in `set` and
 ends in the first character that is found in `set`, or the end of `src`.
 
-`set` is a set of bytes and should only contain ASCII characters, or tokens
-can split UTF-8 characters. Use `pstrsplit` for other separators.
+`set` is a string of UTF-8 characters, like in `pstrpbrk`. Use `pstrsplit`
+for separators that are longer than one character.
 
 **Errors**
 

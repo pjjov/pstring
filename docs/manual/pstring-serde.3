@@ -1,6 +1,6 @@
 .TH "SERIALIZATION OF C VALUES THROUGH CALLBACKS." "3" "" "pstring 1.5" "pstring manual"
 .SH NAME
-Serialization of C values through callbacks. \- A pserde_fn describes the fields of one C struct, and the same callback saves, loads and releases it: | Mode | The callback runs | A field function | Returns | | \-\-\-\- | \-\-\-\- | \-\-\-\- | \-\-\-\- | | save | once | writes its key and value | false | | load | once per key, then once more at the end | reads the value if the key is its name | true when it took the key | | release | once | frees what loading allocated | false | Because a field function returns true only when it takes the pending key, a callback can chain them with || or test each one with if.
+Serialization of C values through callbacks. \- This module is a part of the pstring\-serde library, which has to be linked in addition to pstring.
 .SH SYNOPSIS
 .nf
 \fB#include <serde.h>\fR
@@ -299,7 +299,7 @@ int pserde_item_pstring(pserde_t *s, void *item);\fR
     int (*read)(pserde_t *s, pserde_scan_t *token);
 
 
-    int (*load)(pf_stream_t *stream, allocator_t *allocator, pstrobj_t **out);
+    int (*load)(pserde_t *s, pstrobj_t **out);
     int (*save)(const pstrobj_t *obj, pf_stream_t *stream, int indent);
 };\fR
 .fi
@@ -312,6 +312,9 @@ int pserde_item_pstring(pserde_t *s, void *item);\fR
 \fBconst pserde_format_t *pserde_find_format(const char *name);\fR
 .fi
 .SH DESCRIPTION
+.PP
+This module is a part of the \fBpstring\-serde\fR library, which has to be linked
+in addition to \fBpstring\fR. It isn't included by \fB<pstring/pstring.h>\fR.
 .PP
 A \fBpserde_fn\fR describes the fields of one C struct, and the same callback
 saves, loads and releases it:
@@ -378,8 +381,10 @@ keys. The \fB"obj"\fR backend (\fBpserde_save_obj\fR, \fBpserde_load_obj\fR) sav
 and loads from a \fBpstrobj_t\fR tree, which allows overlays: load defaults,
 apply a patch with \fBpstrobj_merge\fR, then load the struct from the result.
 .PP
-JSON is read token by token, without building a tree. XML is loaded into
-a \fBpstrobj_t\fR first, and saved from one. XML is untyped, so with it a
+JSON is read token by token, without building a tree. XML and TOML are
+loaded into a \fBpstrobj_t\fR first, and saved from one. TOML has no null:
+saving leaves out a null value or an unset \fBpserde_any\fR, and a TOML
+date or time loads into a string field as its text. XML is untyped, so with it a
 string field also takes a number or bool as its text, and null (an empty
 element) is an empty string, list or object.
 .SH REFERENCE
@@ -560,8 +565,7 @@ return true in other modes.
 .PP
 Scalars. Integers must fit the target type, and \fB_range\fR also checks
 bounds. A number is accepted for an integer only without a fraction.
-Formats store integers as \fBint64_t\fR, so larger values of \fBpserde_size\fR and
-\fBpserde_uint64\fR can't be saved (ERANGE) or loaded.
+All values of \fBpserde_uint64\fR can be saved and loaded.
 .PP
 Like every field function, these name their key with \fBname\fR, and \fBNULL\fR
 stands for the value itself, which is what a value callback (a list
@@ -573,7 +577,8 @@ returns false.
 .PP
 A string. Loading reuses an owned string, and replaces anything else (a
 slice, such as a wrapped default) with a new string from the allocator.
-Releasing frees an owned string.
+Releasing frees an owned string. A TOML date\-time loads as its RFC 3339
+text.
 .SS pserde_buffer
 .PP
 A string in a fixed array of \fBsize\fR bytes, always NUL\-terminated. A

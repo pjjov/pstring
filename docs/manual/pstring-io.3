@@ -37,6 +37,38 @@ Streaming and file I/O for pstrings. \- The pf_stream_t object can be used as a 
 .nf
 \fBint pstrgetline(pstring_t *out, pf_stream_t *stream);\fR
 .fi
+.PP
+.nf
+\fBtypedef struct pstrreader {
+    pf_stream_t *stream;
+    allocator_t *allocator;
+    char *buffer;
+    size_t capacity;
+    size_t start;
+    size_t end;
+    size_t scanned;
+    size_t max;
+    int eof;
+} pstrreader_t;\fR
+.fi
+.PP
+.nf
+\fBint pstrreader_init(
+    pstrreader_t *reader, pf_stream_t *stream, size_t max, allocator_t *alloc
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrreader_getline(pstrreader_t *reader, pstring_t *line);\fR
+.fi
+.PP
+.nf
+\fBint pstrreader_buffered(const pstrreader_t *reader, pstring_t *out);\fR
+.fi
+.PP
+.nf
+\fBvoid pstrreader_free(pstrreader_t *reader);\fR
+.fi
 .SH DESCRIPTION
 .PP
 The \fBpf_stream_t\fR object can be used as a generic interface for interacting
@@ -120,10 +152,69 @@ pstrfree(&line);
 .PP
 Bytes are read one at a time, so nothing after the line is consumed. Streams
 from \fBpf_stream_from_fd\fR make a system call for each of them; prefer
-\fBpf_stream_fopen\fR and \fBpf_stream_from_file\fR, which are buffered.
+\fBpstrreader_t\fR, or \fBpf_stream_fopen\fR and \fBpf_stream_from_file\fR, which
+are buffered.
 .PP
 After an error, \fBout\fR contains the part of the line that was read.
 .PP
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM, ENOENT, stream error codes.
+.SS pstrreader_t
+.PP
+Buffered line reader. It reads from its stream in blocks and hands out
+lines as slices of its buffer, so it's much faster than \fBpstrgetline\fR
+on unbuffered streams, but it reads ahead: the stream's position is past
+the lines that were returned.
+.PP
+The fields are private; initialize it with \fBpstrreader_init\fR.
+.SS pstrreader_init
+.PP
+Prepares \fBreader\fR to read lines from \fBstream\fR, which has to outlive it.
+A line longer than \fBmax\fR bytes, without its line ending, is an error
+(\fB0\fR means no limit, but then a stream without line feeds is read into
+memory whole). The buffer is taken from \fBalloc\fR, or the standard
+allocator if it's \fBNULL\fR, when the first line is read.
+.PP
+\fBErrors\fR
+.PP
+EINVAL.
+.SS pstrreader_getline
+.PP
+Reads the next line, like \fBpstrgetline\fR: the line ending (\fB\en\fR or \fB\er\en\fR)
+is not included, the last line doesn't need one, and \fBPSTRING_ENOENT\fR is
+returned after the last line.
+.PP
+\fBline\fR is replaced with a slice of the reader's buffer, without being
+freed. It stays valid until the next call or \fBpstrreader_free\fR.
+.PP
+.RS 4
+.nf
+pstrreader_t reader;
+pstring_t line;
+pstrreader_init(&reader, &stream, 1 << 20, NULL);
+while ((rc = pstrreader_getline(&reader, &line)) == PSTRING_OK)
+    pstrprintf("%P\en", &line);
+pstrreader_free(&reader);
+.fi
+.RE
+.PP
+After an error the reader can only be freed.
+error codes.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, ENOENT, ERANGE (line longer than \fBmax\fR), stream
+.SS pstrreader_buffered
+.PP
+Changes \fBout\fR to a slice of the data that was read from the stream but
+not returned as a line yet, for example to read a body that follows
+the header lines. The slice is valid until the next call of
+\fBpstrreader_getline\fR or \fBpstrreader_free\fR.
+.PP
+\fBErrors\fR
+.PP
+EINVAL.
+.SS pstrreader_free
+.PP
+Releases the reader's buffer. The stream is not closed.

@@ -74,6 +74,9 @@ too large become the largest number.
 .PP
 Operands of \fB&&\fR, \fB||\fR and \fB?:\fR that don't affect the result are not
 evaluated: they don't assign variables or divide by zero.
+.PP
+This module can be excluded from the library with the \fBshell\fR build option.
+In that case, \fBPSTRING_NO_SHELL\fR is defined and nothing below is available.
 .SH REFERENCE
 .SS long
 .PP

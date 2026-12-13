@@ -43,7 +43,9 @@ int pstrdec_base64(pstring_t *dst, const pstring_t *src);\fR
 .PP
 .nf
 \fBint pstrenc_base64url(pstring_t *dst, const pstring_t *src);
-int pstrdec_base64url(pstring_t *dst, const pstring_t *src);\fR
+int pstrdec_base64url(pstring_t *dst, const pstring_t *src);
+int pstrenc_base64url_nopad(pstring_t *dst, const pstring_t *src);
+int pstrdec_base64url_nopad(pstring_t *dst, const pstring_t *src);\fR
 .fi
 .PP
 .nf
@@ -89,7 +91,7 @@ int pstrdec_xml(pstring_t *dst, const pstring_t *src);\fR
 .PP
 .nf
 \fBPSTR_INLINE int pstrenc_html(pstring_t *dst, const pstring_t *src);
-PSTR_INLINE int pstrdec_html(pstring_t *dst, const pstring_t *src);\fR
+int pstrdec_html(pstring_t *dst, const pstring_t *src);\fR
 .fi
 .PP
 .nf
@@ -135,7 +137,14 @@ int pstrenc_*(pstring_t *dst, const pstring_t *src);
 .fi
 .RE
 .PP
-This way of handling parameters allows for encoding a stream of data.
+If one of these functions fails, \fBdst\fR is left unchanged.
+.PP
+Each call handles \fBsrc\fR as a whole. To process data in chunks, split it where
+the results can be joined: for base32 and base64, every chunk except for the
+last one has to be a multiple of 5 and 3 bytes long (8 and 4 characters when
+decoding), because padding is added to the end. With the others, don't split
+a UTF\-8 character or, when decoding, an escape sequence. \fBshell\fR can't be
+decoded in chunks, as quotes can contain any number of characters.
 .PP
 Many operations on pstrings are encoding\-agnostic, while others assume
 an ASCII or UTF\-8 encoding. For those, UTF\-16 support is not explicitly
@@ -147,8 +156,8 @@ Encoding/decoding function prototype.
 .SS pstrenc
 .PP
 Encodes/decodes \fBsrc\fR using the encoding named \fBenc\fR: "base32", "base64",
-"base64url", "cstring", "hex", "html", "json", "shell", "url", "xml" or one
-added with \fBpstrenc_register\fR.
+"base64url", "base64url\-nopad", "cstring", "hex", "html", "json", "shell",
+"url", "xml" or one added with \fBpstrenc_register\fR.
 .PP
 \fBErrors\fR
 .PP
@@ -206,18 +215,24 @@ Crockford's own variant uses a different alphabet, not this one).
 EINVAL, ENOMEM, EENCODE, EDECODE.
 .SS pstrenc_base64
 .PP
-Encodes/decodes \fBsrc\fR as a Base64\-encoded string.
+Encodes/decodes \fBsrc\fR as a Base64\-encoded string. Padding is optional when
+decoding.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM, EENCODE, EDECODE.
+EINVAL, ENOMEM, EDECODE.
 .SS pstrenc_base64url
 .PP
 Encodes/decodes \fBsrc\fR as a URL\-safe Base64\-encoded string.
 .PP
+The \fBnopad\fR variants are for formats that don't allow padding, such as JSON
+Web Tokens: \fBpstrenc_base64url_nopad\fR doesn't add it, while
+\fBpstrdec_base64url_nopad\fR doesn't accept it. With \fBpstrdec_base64url\fR, it's
+optional.
+.PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM, EENCODE, EDECODE.
+EINVAL, ENOMEM, EDECODE.
 .SS pstrenc_base64table
 .PP
 Encodes/decodes \fBsrc\fR as a Base64\-encoded string using the provided
@@ -285,18 +300,24 @@ single character, and an unpaired surrogate is replaced with \fBU+FFFD\fR.
 EINVAL, ENOMEM, EENCODE, EDECODE.
 .SS pstrenc_xml
 .PP
-Encodes/decodes \fBsrc\fR as a XML string into \fBdst\fR.
+Encodes/decodes \fBsrc\fR as a XML string into \fBdst\fR. The predefined entities
+(\fB&lt;\fR, \fB&gt;\fR, \fB&amp;\fR, \fB&quot;\fR and \fB&apos;\fR) and character references
+(\fB&#65;\fR and \fB&#x41;\fR) are decoded, while other entities are an error.
 .PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM, ENOENT, EENCODE, EDECODE.
+EINVAL, ENOMEM, EDECODE.
 .SS pstrenc_html
 .PP
 Encodes/decodes \fBsrc\fR as a HTML string into \fBdst\fR.
 .PP
+Encoding is the same as with \fBpstrenc_xml\fR. Decoding also accepts the named
+characters of HTML 4, such as \fB&nbsp;\fR and \fB&eacute;\fR. The ones added in
+HTML 5 are an error, except for \fB&apos;\fR.
+.PP
 \fBErrors\fR
 .PP
-EINVAL, ENOMEM, ENOENT, EENCODE, EDECODE.
+EINVAL, ENOMEM, EDECODE.
 .SS pstrenc_shell
 .PP
 Encodes \fBsrc\fR as a single word of a POSIX shell command, quoting it if

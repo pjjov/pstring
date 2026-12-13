@@ -1,24 +1,36 @@
 # Dynamic object handling and serialization.
 
+This module is a part of the `pstring-serde` library, which has to be linked
+in addition to `pstring`. It isn't included by `<pstring/pstring.h>`.
+
 `pstrobj_t` represents a dynamically typed object which can be saved to and
 loaded from various formats. The whole object is kept in memory.
+
+When a document fails to load, `pserde_last_error()` from
+`<pstring/serde.h>` gives the reason and its line, such as `duplicate key
+at line 3`. The cpolyfill exception carries the same message.
 
 Loading, saving, cloning, comparing and merging walk the tree recursively
 and refuse trees nested deeper than `PSTROBJ_MAX_DEPTH` levels (ERANGE, or
 EOBJECT for a document that fails to load). `pstrobj_free` has no limit.
 
 - [`PSTROBJ_MAX_DEPTH`](#pstrobj_max_depth) — Deepest nesting of lists and dicts that loading and saving accept.
+- [`pstrobj_toml_datetime_kind`](#pstrobj_toml_datetime_kind) — Kinds of `pstrobj_toml_datetime_t`, after the four TOML types.
+- [`pstrobj_toml_datetime_t`](#pstrobj_toml_datetime_t) — A TOML date, time or date-time.
+- [`PSTROBJ_TOML_DATETIME_MAX`](#pstrobj_toml_datetime_max) — Longest text of a `pstrobj_toml_datetime_t`, without the terminator.
 - [`pstrobj_t`](#pstrobj_t) — A node of a dynamic object tree.
 - [`pstrobj_new`](#pstrobj_new) — Allocates a new object with NULL type.
 - [`pstrobj_from_buffer`](#pstrobj_from_buffer) — Loads an object from `source` that is in specified `format`.
 - [`pstrobj_from_stream`](#pstrobj_from_stream) — Loads an object in `format` by reading from `stream`.
 - [`pstrobj_load_json`](#pstrobj_load_json) — Loads a JSON document (RFC 8259) from `stream`.
 - [`pstrobj_load_xml`](#pstrobj_load_xml) — Loads an XML document from `stream`.
+- [`pstrobj_load_toml`](#pstrobj_load_toml) — Loads a TOML 1.1 document from `stream` into a dict.
 - [`pstrobj_from_path`](#pstrobj_from_path) — Loads an object in `format` by reading from the file at `path`.
 - [`pstrobj_to_buffer`](#pstrobj_to_buffer) — Saves an object to `source` in specified `format`.
 - [`pstrobj_to_stream`](#pstrobj_to_stream) — Saves an object in `format` by writing to `stream`.
 - [`pstrobj_save_json`](#pstrobj_save_json) — Saves `obj` as compact JSON, or indented by `indent` spaces per level.
 - [`pstrobj_save_xml`](#pstrobj_save_xml) — Saves `obj` as XML inside a `<root>` element, the reverse of `pstrobj_load_xml`: dict items become elements named after their keys, list items become `<item>` elements, and null becomes an empty element.
+- [`pstrobj_save_toml`](#pstrobj_save_toml) — Saves the dict `obj` as a TOML document: first its scalars and arrays as `key = value`, then a `[table]` section for each dict and `[[name]]` sections for each non-empty list that holds only dicts.
 - [`pstrobj_free`](#pstrobj_free) — Frees `obj` and everything it holds.
 - [`pstrobj_detach`](#pstrobj_detach) — Removes `obj` from the list or dict that holds it, if any, and returns it.
 - [`pstrobj_clone`](#pstrobj_clone) — Returns a deep copy of `obj`, including its key, allocated with `allocator` (NULL for the allocator of `obj`).
@@ -28,6 +40,9 @@ EOBJECT for a document that fails to load). `pstrobj_free` has no limit.
 - [`pstrobj_query_create`](#pstrobj_query_create) — Finds the object at the JSON Pointer `query`, creating what is missing.
 - [`pstrobj_count`](#pstrobj_count) — Returns the number of items in a list or dict, and 0 for anything else.
 - [`pstrobj_set_*`](#pstrobj_set_) — Following functions set the object's value and type.
+- [`pstrobj_set_toml_datetime`](#pstrobj_set_toml_datetime) — Sets a TOML date, time or date-time.
+- [`pstrobj_toml_datetime_parse`](#pstrobj_toml_datetime_parse) — Parses `text` as one of the TOML date and time forms into `out`: RFC 3339 with a space allowed for `T`, a lowercase `t` and `z`, and seconds optional (TOML 1.1).
+- [`pstrobj_toml_datetime_format`](#pstrobj_toml_datetime_format) — Writes `value` as RFC 3339 text to `buf`, which holds at least `PSTROBJ_TOML_DATETIME_MAX + 1` bytes, and returns its length.
 - [`pstrobj_set_pointer`](#pstrobj_set_pointer) — Sets a pointer value.
 - [`pstrobj_expect_*`](#pstrobj_expect_) — Following functions return the object's value if `obj` has a matching type.
 - [`pstrobj_query_*`](#pstrobj_query_) — Following functions query `obj` for a child and return the child's value if `obj` has a matching type.
@@ -56,6 +71,60 @@ EOBJECT for a document that fails to load). `pstrobj_free` has no limit.
 
 Deepest nesting of lists and dicts that loading and saving accept.
 
+<a id="pstrobj_toml_datetime_kind"></a>
+
+## `pstrobj_toml_datetime_kind`
+
+```c
+enum pstrobj_toml_datetime_kind {
+
+    PSTROBJ_TOML_OFFSET_DATETIME,
+
+    PSTROBJ_TOML_LOCAL_DATETIME,
+
+    PSTROBJ_TOML_LOCAL_DATE,
+
+    PSTROBJ_TOML_LOCAL_TIME,
+};
+```
+
+Kinds of `pstrobj_toml_datetime_t`, after the four TOML types.
+
+<a id="pstrobj_toml_datetime_t"></a>
+
+## `pstrobj_toml_datetime_t`
+
+```c
+typedef struct pstrobj_toml_datetime_t {
+
+    int16_t year;
+
+    uint8_t month, day;
+
+    uint8_t hour, minute, second;
+
+    uint8_t kind;
+
+    int16_t offset;
+
+    uint32_t nanosecond;
+} pstrobj_toml_datetime_t;
+```
+
+A TOML date, time or date-time. The fields that `kind` doesn't use are
+0: a local date has no time, a local time has no date, and only an offset
+date-time has an offset.
+
+<a id="pstrobj_toml_datetime_max"></a>
+
+## `PSTROBJ_TOML_DATETIME_MAX`
+
+```c
+#define PSTROBJ_TOML_DATETIME_MAX 35
+```
+
+Longest text of a `pstrobj_toml_datetime_t`, without the terminator.
+
 <a id="pstrobj_t"></a>
 
 ## `pstrobj_t`
@@ -75,9 +144,11 @@ struct pstrobj_t {
     union {
         char bool_;
         int64_t long_;
+        uint64_t ulong_;
         double double_;
         pstring_t *string;
         void *pointer;
+        pstrobj_toml_datetime_t toml_datetime;
         struct {
             pstrobj_t *tail;
             size_t count;
@@ -110,7 +181,7 @@ Allocates a new object with NULL type.
 
 ```c
 pstrobj_t *pstrobj_from_buffer(
-    const char *format, pstring_t *source, allocator_t *allocator
+    const char *format, const pstring_t *source, allocator_t *allocator
 );
 ```
 
@@ -138,8 +209,8 @@ pstrobj_t *pstrobj_load_json(
 );
 ```
 
-Loads a JSON document (RFC 8259) from `stream`. Integers that don't fit
-in `int64_t` become doubles, and duplicate keys fail.
+Loads a JSON document (RFC 8259) from `stream`. Integers that fit
+in neither `int64_t` nor `uint64_t` become doubles, and duplicate keys fail.
 
 **Errors**
 
@@ -181,6 +252,26 @@ loads as `{"@id":7,"tag":["a","b"],"note":{"@lang":"en","#text":"hi"}}`.
 
 EINVAL, ENOMEM, EOBJECT (invalid or too deeply nested).
 
+<a id="pstrobj_load_toml"></a>
+
+## `pstrobj_load_toml`
+
+```c
+pstrobj_t *pstrobj_load_toml(
+    pf_stream_t *stream, allocator_t *allocator
+);
+```
+
+Loads a TOML 1.1 document from `stream` into a dict. Integers become
+`PSTROBJ_LONG`, floats `PSTROBJ_DOUBLE` (`inf` and `nan` included), and
+dates and times `PSTROBJ_TOML_DATETIME`. Arrays of tables are lists of
+dicts. A table defined twice, a key that repeats, an integer outside
+`int64_t` and invalid UTF-8 fail.
+
+**Errors**
+
+EINVAL, ENOMEM, EIO, EOBJECT (invalid or too deeply nested).
+
 <a id="pstrobj_from_path"></a>
 
 ## `pstrobj_from_path`
@@ -199,7 +290,7 @@ Loads an object in `format` by reading from the file at `path`.
 
 ```c
 int pstrobj_to_buffer(
-    pstrobj_t *obj, const char *format, pstring_t *source
+    const pstrobj_t *obj, const char *format, pstring_t *source
 );
 ```
 
@@ -211,12 +302,13 @@ Saves an object to `source` in specified `format`.
 
 ```c
 int pstrobj_to_stream(
-    pstrobj_t *obj, const char *format, pf_stream_t *stream
+    const pstrobj_t *obj, const char *format, pf_stream_t *stream
 );
 ```
 
 Saves an object in `format` by writing to `stream`. Saving a pointer
-value gives EINVAL, and an infinity or NaN gives EDOM.
+value gives EINVAL, and a value the format can't represent gives EDOM,
+such as an infinity or NaN in JSON and XML.
 
 **Errors**
 
@@ -227,9 +319,9 @@ EINVAL, ENOSYS (unknown format), EDOM, ERANGE (too deep), EIO.
 ## `pstrobj_save_json`
 
 ```c
-int pstrobj_save_json(pstrobj_t *obj, pf_stream_t *stream);
+int pstrobj_save_json(const pstrobj_t *obj, pf_stream_t *stream);
 int pstrobj_save_json_pretty(
-    pstrobj_t *obj, pf_stream_t *stream, int indent
+    const pstrobj_t *obj, pf_stream_t *stream, int indent
 );
 ```
 
@@ -244,9 +336,9 @@ EINVAL, EDOM, ERANGE, EIO.
 ## `pstrobj_save_xml`
 
 ```c
-int pstrobj_save_xml(pstrobj_t *obj, pf_stream_t *stream);
+int pstrobj_save_xml(const pstrobj_t *obj, pf_stream_t *stream);
 int pstrobj_save_xml_pretty(
-    pstrobj_t *obj, pf_stream_t *stream, int indent
+    const pstrobj_t *obj, pf_stream_t *stream, int indent
 );
 ```
 
@@ -260,6 +352,27 @@ written as `<field key="...">`.
 Not everything survives a round trip: an empty string, list or dict
 reads back as null, a string such as `"12"` or `"true"` reads back as a
 number or bool, and a dict holding only `#text` reads back as its text.
+
+**Errors**
+
+EINVAL, EDOM, ERANGE, EIO.
+
+<a id="pstrobj_save_toml"></a>
+
+## `pstrobj_save_toml`
+
+```c
+int pstrobj_save_toml(const pstrobj_t *obj, pf_stream_t *stream);
+```
+
+Saves the dict `obj` as a TOML document: first its scalars and arrays
+as `key = value`, then a `[table]` section for each dict and `[[name]]`
+sections for each non-empty list that holds only dicts. Dicts and lists
+inside arrays are written inline. A dict item that is null is left out,
+as TOML has no null.
+
+The root must be a dict, and a null in a list or an integer larger
+than `INT64_MAX` can't be saved (EDOM).
 
 **Errors**
 
@@ -313,7 +426,8 @@ int pstrobj_equal(const pstrobj_t *a, const pstrobj_t *b);
 
 Compares the values of `a` and `b` deeply; their own keys are ignored.
 Dicts are equal when they hold the same keys with equal values, in any
-order. Integers and doubles compare by numeric value.
+order. Integers and doubles compare by numeric value. TOML date-times
+compare field by field, so the same instant at two offsets differs.
 
 <a id="pstrobj_merge"></a>
 
@@ -342,12 +456,15 @@ EINVAL, ENOMEM, ERANGE.
 ## `pstrobj_query`
 
 ```c
-pstrobj_t *pstrobj_query(pstrobj_t *obj, const char *query);
-void *pstrobj_query_value(pstrobj_t *obj, const char *query);
+pstrobj_t *pstrobj_query(const pstrobj_t *obj, const char *query);
+void *pstrobj_query_value(const pstrobj_t *obj, const char *query);
 ```
 
 Finds an object using the JSON Pointer format (RFC 6901). As an
 extension, `-` refers to the last item of a list.
+
+Like with `strchr`, the result is not `const` even if `obj` is. This is the
+same for all functions that return a part of an object.
 
 <a id="pstrobj_query_create"></a>
 
@@ -390,6 +507,7 @@ int pstrobj_set_bool(pstrobj_t *obj, char value);
 int pstrobj_set_int(pstrobj_t *obj, int value);
 int pstrobj_set_long(pstrobj_t *obj, long value);
 int pstrobj_set_int64(pstrobj_t *obj, int64_t value);
+int pstrobj_set_uint64(pstrobj_t *obj, uint64_t value);
 int pstrobj_set_float(pstrobj_t *obj, float value);
 int pstrobj_set_double(pstrobj_t *obj, double value);
 int pstrobj_set_list(pstrobj_t *obj);
@@ -403,6 +521,66 @@ is released first: a list or dict loses all of its items, so
 **Errors**
 
 EINVAL, ENOMEM.
+
+<a id="pstrobj_set_toml_datetime"></a>
+
+## `pstrobj_set_toml_datetime`
+
+```c
+int pstrobj_set_toml_datetime(
+    pstrobj_t *obj, const pstrobj_toml_datetime_t *value
+);
+```
+
+Sets a TOML date, time or date-time. The fields that `value->kind`
+doesn't use are stored as 0.
+
+```c
+pstrobj_toml_datetime_t date = { 1979, 5, 27 };
+date.kind = PSTROBJ_TOML_LOCAL_DATE;
+pstrobj_set_toml_datetime(obj, &date);
+```
+
+**Errors**
+
+EINVAL (NULL, or a field out of range for its kind).
+
+<a id="pstrobj_toml_datetime_parse"></a>
+
+## `pstrobj_toml_datetime_parse`
+
+```c
+int pstrobj_toml_datetime_parse(
+    pstrobj_toml_datetime_t *out, const char *text, size_t length
+);
+```
+
+Parses `text` as one of the TOML date and time forms into `out`: RFC
+3339 with a space allowed for `T`, a lowercase `t` and `z`, and seconds
+optional (TOML 1.1). Digits past nanoseconds are dropped.
+
+**Errors**
+
+EINVAL.
+
+<a id="pstrobj_toml_datetime_format"></a>
+
+## `pstrobj_toml_datetime_format`
+
+```c
+int pstrobj_toml_datetime_format(
+    char *buf, const pstrobj_toml_datetime_t *value
+);
+```
+
+Writes `value` as RFC 3339 text to `buf`, which holds at least
+`PSTROBJ_TOML_DATETIME_MAX + 1` bytes, and returns its length. An offset
+of 0 is written as `Z`, and the fraction without trailing zeros.
+JSON and XML save a TOML date-time as this text, in a string.
+
+**Errors**
+
+EINVAL (an invalid value).
 
 <a id="pstrobj_set_pointer"></a>
 
@@ -424,18 +602,22 @@ EINVAL.
 ## `pstrobj_expect_*`
 
 ```c
-void pstrobj_expect_null(pstrobj_t *obj, int *status);
-int pstrobj_expect_bool(pstrobj_t *obj, int *status);
-int pstrobj_expect_int(pstrobj_t *obj, int *status);
-long pstrobj_expect_long(pstrobj_t *obj, int *status);
-int64_t pstrobj_expect_int64(pstrobj_t *obj, int *status);
-float pstrobj_expect_float(pstrobj_t *obj, int *status);
-double pstrobj_expect_double(pstrobj_t *obj, int *status);
-const char *pstrobj_expect_string(pstrobj_t *obj, int *status);
-pstring_t *pstrobj_expect_pstring(pstrobj_t *obj, int *status);
-pstrobj_t *pstrobj_expect_list(pstrobj_t *obj, int *status);
-pstrobj_t *pstrobj_expect_dict(pstrobj_t *obj, int *status);
-void *pstrobj_expect_pointer(pstrobj_t *obj, int *status);
+void pstrobj_expect_null(const pstrobj_t *obj, int *status);
+int pstrobj_expect_bool(const pstrobj_t *obj, int *status);
+int pstrobj_expect_int(const pstrobj_t *obj, int *status);
+long pstrobj_expect_long(const pstrobj_t *obj, int *status);
+int64_t pstrobj_expect_int64(const pstrobj_t *obj, int *status);
+uint64_t pstrobj_expect_uint64(const pstrobj_t *obj, int *status);
+float pstrobj_expect_float(const pstrobj_t *obj, int *status);
+double pstrobj_expect_double(const pstrobj_t *obj, int *status);
+const char *pstrobj_expect_string(const pstrobj_t *obj, int *status);
+pstring_t *pstrobj_expect_pstring(const pstrobj_t *obj, int *status);
+pstrobj_t *pstrobj_expect_list(const pstrobj_t *obj, int *status);
+pstrobj_t *pstrobj_expect_dict(const pstrobj_t *obj, int *status);
+void *pstrobj_expect_pointer(const pstrobj_t *obj, int *status);
+const pstrobj_toml_datetime_t *pstrobj_expect_toml_datetime(
+    const pstrobj_t *obj, int *status
+);
 ```
 
 Following functions return the object's value if `obj` has a matching type.
@@ -452,17 +634,20 @@ an integer outside the range of the requested type gives ERANGE.
 
 ```c
 #define PSTROBJ__IMPL_QUERY(NAME, TYPE)
-PSTROBJ__IMPL_QUERY(bool, int);
-PSTROBJ__IMPL_QUERY(int, int);
-PSTROBJ__IMPL_QUERY(long, long);
-PSTROBJ__IMPL_QUERY(int64, int64_t);
-PSTROBJ__IMPL_QUERY(float, float);
-PSTROBJ__IMPL_QUERY(double, double);
-PSTROBJ__IMPL_QUERY(string, const char *);
-PSTROBJ__IMPL_QUERY(pstring, pstring_t *);
-PSTROBJ__IMPL_QUERY(list, pstrobj_t *);
-PSTROBJ__IMPL_QUERY(dict, pstrobj_t *);
-PSTROBJ__IMPL_QUERY(pointer, void *);
+PSTROBJ__IMPL_QUERY(bool, int)
+PSTROBJ__IMPL_QUERY(int, int)
+PSTROBJ__IMPL_QUERY(long, long)
+PSTROBJ__IMPL_QUERY(int64, int64_t)
+PSTROBJ__IMPL_QUERY(uint64, uint64_t)
+PSTROBJ__IMPL_QUERY(float, float)
+PSTROBJ__IMPL_QUERY(double, double)
+PSTROBJ__IMPL_QUERY(string, const char *)
+PSTROBJ__IMPL_QUERY(pstring, pstring_t *)
+PSTROBJ__IMPL_QUERY(list, pstrobj_t *)
+PSTROBJ__IMPL_QUERY(dict, pstrobj_t *)
+PSTROBJ__IMPL_QUERY(pointer, void *)
+PSTROBJ__IMPL_QUERY(toml_datetime, const pstrobj_toml_datetime_t *)
+#undef PSTROBJ__IMPL_QUERY;
 ```
 
 Following functions query `obj` for a child and return the child's value
@@ -474,13 +659,14 @@ if `obj` has a matching type. Otherwise a default value is returned and
 ## `pstrobj_get_*`
 
 ```c
-int pstrobj_get_int(pstrobj_t *obj, int def);
-long pstrobj_get_long(pstrobj_t *obj, long def);
-int64_t pstrobj_get_int64(pstrobj_t *obj, int64_t def);
-float pstrobj_get_float(pstrobj_t *obj, float def);
-double pstrobj_get_double(pstrobj_t *obj, double def);
-int pstrobj_get_bool(pstrobj_t *obj, int def);
-const char *pstrobj_get_string(pstrobj_t *obj, const char *def);
+int pstrobj_get_int(const pstrobj_t *obj, int def);
+long pstrobj_get_long(const pstrobj_t *obj, long def);
+int64_t pstrobj_get_int64(const pstrobj_t *obj, int64_t def);
+uint64_t pstrobj_get_uint64(const pstrobj_t *obj, uint64_t def);
+float pstrobj_get_float(const pstrobj_t *obj, float def);
+double pstrobj_get_double(const pstrobj_t *obj, double def);
+int pstrobj_get_bool(const pstrobj_t *obj, int def);
+const char *pstrobj_get_string(const pstrobj_t *obj, const char *def);
 ```
 
 Following functions return the object's value or the default value `def`,
@@ -577,7 +763,7 @@ EINVAL, EOBJECT, ENOMEM.
 ## `pstrobj_list_get`
 
 ```c
-pstrobj_t *pstrobj_list_get(pstrobj_t *list, size_t i);
+pstrobj_t *pstrobj_list_get(const pstrobj_t *list, size_t i);
 ```
 
 Returns the item at index `i` of a list or dict, or NULL past the end.
@@ -613,9 +799,11 @@ EINVAL.
 ## `pstrobj_dict_get`
 
 ```c
-pstrobj_t *pstrobj_dict_get(pstrobj_t *dict, const pstring_t *key);
+pstrobj_t *pstrobj_dict_get(
+    const pstrobj_t *dict, const pstring_t *key
+);
 pstrobj_t *pstrobj_dict_gets(
-    pstrobj_t *dict, const char *key, size_t length
+    const pstrobj_t *dict, const char *key, size_t length
 );
 ```
 

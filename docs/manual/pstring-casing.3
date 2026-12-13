@@ -76,6 +76,7 @@ Azeri and Lithuanian are not applied, so \fBI\fR and \fBi\fR always form a pair.
 .PP
 Strings are not normalized: a letter with a combining accent and the
 equivalent precomposed letter are different, even when ignoring case.
+Use \fBpstrnormalize\fR first to treat them as equal.
 .PP
 Bytes that are not valid UTF\-8 have no case. They are left unchanged by
 conversions and only match the same bytes in comparisons.

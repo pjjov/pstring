@@ -80,13 +80,19 @@ Locking and counting are built on cpolyfill's `<cpolyfill/threads.h>` and
 compiler has no atomics the counts are guarded by the same mutex. Define
 `PSTREXPR_SINGLE_THREADED` when building pstring to drop all locking.
 
+This module can be excluded from the library with the `pattern` build option.
+In that case, `PSTRING_NO_PATTERN` is defined and nothing below is available.
+
 - [`PSTREXPR_CACHE_SIZE`](#pstrexpr_cache_size) — Number of compiled patterns kept by the cached variants (LRU eviction).
 - [`PSTREXPR_NOSPAN`](#pstrexpr_nospan) — Value of `start` and `end` of an unset (non-participating) group.
 - [`pstrexpr_flag`](#pstrexpr_flag) — Engine properties, set in `pstrexpr_vt.flags`.
 - [`pstrexpr_prop`](#pstrexpr_prop) — Properties of a compiled pattern, set by `pstrexpr_vt.compile`.
 - [`pstrexpr_span_t`](#pstrexpr_span_t) — Byte range `[start, end)` inside the searched string.
+- [`PSTREXPR_MESSAGE_SIZE`](#pstrexpr_message_size) — Size of the message buffers of `struct pstrexpr_info` and `pstrexpr_error_t`, terminating null included.
 - [`pstrexpr_info`](#pstrexpr_info) — Information about a pattern, reported by `pstrexpr_vt.compile`.
+- [`pstrexpr_error_t`](#pstrexpr_error_t) — Why a pattern failed to compile, reported by `pstrexpr_compile_error`.
 - [`pstriterp_fn`](#pstriterp_fn) — Callback for `pstriterp` and `pstrexpr_iter`.
+- [`pstrreplp_fn`](#pstrreplp_fn) — Callback for `pstrreplp_with` and `pstrexpr_repl_with`.
 - [`pstrexpr_vt`](#pstrexpr_vt) — Pattern matching engine vtable.
 - [`pstrexpr_register`](#pstrexpr_register) — Registers an engine under the name `prefix`.
 - [`pstrexpr_alias`](#pstrexpr_alias) — Makes `alias` an alternative name of the engine registered as `prefix`, replacing a previous alias with that name.
@@ -95,11 +101,15 @@ compiler has no atomics the counts are guarded by the same mutex. Define
 - [`pstrmatch`](#pstrmatch) — Searches `src` for the first match of `pattern`.
 - [`pstrsplitp`](#pstrsplitp) — Splits `src` on every match of `pattern`, storing the pieces (slices of `src`) in `parts`.
 - [`pstrreplp`](#pstrreplp) — Replaces at most `max` matches of `pattern` in `str` with `repl` (`0` means all of them).
+- [`pstrreplp_with`](#pstrreplp_with) — Like `pstrreplp`, but `fn` appends the replacement of each match, so it can be computed (see `pstrreplp_fn`).
 - [`pstriterp`](#pstriterp) — Calls `iter` for every match of `pattern` in `src`, until it asks to stop.
 - [`pstrexpr_compile`](#pstrexpr_compile) — Compiles `pattern` and stores it in `out`, which must be released with `pstrexpr_free`.
+- [`pstrexpr_compile_error`](#pstrexpr_compile_error) — Like `pstrexpr_compile`, but it never throws: on failure the error is described in `error` (optional) instead, which is meant for reporting mistakes in patterns that come from users or configuration files.
 - [`pstrexpr_free`](#pstrexpr_free) — Releases a pattern created by `pstrexpr_compile`.
 - [`pstrexpr_groups`](#pstrexpr_groups) — Returns the number of capture groups, not counting the whole match.
-- [`pstrexpr_match`](#pstrexpr_match) — Variants of `pstrmatch`, `pstrsplitp`, `pstrreplp` and `pstriterp` which take a precompiled pattern.
+- [`pstrexpr_group`](#pstrexpr_group) — Returns the index of the capture group called `name`, or `PSTRING_ENOENT` if there is none or the engine has no named groups.
+- [`pstrexpr_match`](#pstrexpr_match) — Variants of `pstrmatch`, `pstrsplitp`, `pstrreplp`, `pstrreplp_with` and `pstriterp` which take a precompiled pattern.
+- [`pstrexpr_match_at`](#pstrexpr_match_at) — Like `pstrexpr_match`, but the search begins at byte `start` of `src`.
 - [`pstrexpr_escape`](#pstrexpr_escape) — Appends `text` to `out`, escaped so that the engine registered as `prefix` (the generic one if `NULL` or empty) matches it literally.
 - [`pstrexpr_quote`](#pstrexpr_quote) — Appends a complete pattern to `out` that matches `text` literally, including the prefix, a delimiter which is guaranteed not to occur in the body, and the given `flags` (optional).
 
@@ -162,6 +172,17 @@ typedef struct pstrexpr_span {
 
 Byte range `[start, end)` inside the searched string.
 
+<a id="pstrexpr_message_size"></a>
+
+## `PSTREXPR_MESSAGE_SIZE`
+
+```c
+#define PSTREXPR_MESSAGE_SIZE 128
+```
+
+Size of the message buffers of `struct pstrexpr_info` and
+`pstrexpr_error_t`, terminating null included.
+
 <a id="pstrexpr_info"></a>
 
 ## `pstrexpr_info`
@@ -172,10 +193,29 @@ struct pstrexpr_info {
     size_t groups;
 
     unsigned props;
+
+    char message[PSTREXPR_MESSAGE_SIZE];
+
+    size_t offset;
 };
 ```
 
 Information about a pattern, reported by `pstrexpr_vt.compile`.
+
+<a id="pstrexpr_error_t"></a>
+
+## `pstrexpr_error_t`
+
+```c
+typedef struct pstrexpr_error {
+
+    char message[PSTREXPR_MESSAGE_SIZE];
+
+    size_t offset;
+} pstrexpr_error_t;
+```
+
+Why a pattern failed to compile, reported by `pstrexpr_compile_error`.
 
 <a id="pstriterp_fn"></a>
 
@@ -191,6 +231,26 @@ only valid during the call.
 
 Returns `0` to continue, a positive value to stop iterating, or
 a negative `pstring_error` to abort with that error.
+
+<a id="pstrreplp_fn"></a>
+
+## `pstrreplp_fn`
+
+```c
+typedef int(pstrreplp_fn)(
+    pstring_t *out, const pstrarray_t *groups, size_t index, void *user
+);
+```
+
+Callback for `pstrreplp_with` and `pstrexpr_repl_with`. It appends the
+replacement of the match number `index` to `out`, which holds the result
+so far and must not be changed otherwise. `groups` holds the captures
+(see CAPTURES); they are slices of the original string, valid during the
+call.
+
+Returns `0` to continue, a positive value to stop after this match
+(the rest of the string is kept), or a negative `pstring_error` to
+abort with that error, leaving the string untouched.
 
 <a id="pstrexpr_vt"></a>
 
@@ -260,11 +320,12 @@ Registers an engine under the name `prefix`. If the engine is marked
 `PSTREXPR_REGEX` and the prefix "re" is not taken, "re" will refer to it.
 
 The same prefix can't be registered twice, except for "re" when it's only
-an alias. Registration is meant to happen during initialization.
+an alias. Registration is meant to happen during initialization. There is
+room for 16 names, aliases included.
 
 **Errors**
 
-EINVAL, EEXIST, ENOMEM.
+EINVAL, EEXIST, ERANGE (no room for another name).
 
 <a id="pstrexpr_alias"></a>
 
@@ -278,9 +339,11 @@ Makes `alias` an alternative name of the engine registered as `prefix`,
 replacing a previous alias with that name. This can be used to select
 which engine the generic prefix "re" refers to.
 
+for another name).
+
 **Errors**
 
-EINVAL, ENOENT, EEXIST (`alias` is a real engine), ENOMEM.
+EINVAL, ENOENT, EEXIST (`alias` is a real engine), ERANGE (no room
 
 <a id="pstrexpr_cache_clear"></a>
 
@@ -360,6 +423,39 @@ literal `$`. Groups that didn't take part in the match are empty.
 
 Returns the number of replacements or a negative error.
 
+<a id="pstrreplp_with"></a>
+
+## `pstrreplp_with`
+
+```c
+int pstrreplp_with(
+    const char *pattern,
+    pstrreplp_fn *fn,
+    void *user,
+    pstring_t *str,
+    size_t max
+);
+```
+
+Like `pstrreplp`, but `fn` appends the replacement of each match, so it
+can be computed (see `pstrreplp_fn`). At most `max` matches are replaced
+(`0` means all of them). The string must be owned (not a slice) and is
+left untouched on failure.
+
+```c
+static int mask(pstring_t *out, const pstrarray_t *groups, size_t index,
+                void *user) {
+    int rc = PSTRING_OK;
+    for (size_t i = 0; !rc && i < pstrlen(&groups->items[0]); i++)
+        rc = pstrcatc(out, '*');
+    return rc;
+}
+
+pstrreplp_with("re/[0-9]{4,}/", mask, NULL, &str, 0);
+```
+
+Returns the number of replacements or a negative error.
+
 <a id="pstriterp"></a>
 
 ## `pstriterp`
@@ -385,10 +481,41 @@ int pstrexpr_compile(
 
 Compiles `pattern` and stores it in `out`, which must be released with
 `pstrexpr_free`. If `alloc` is `NULL`, the standard allocator is used.
+The exception thrown for a malformed pattern carries the engine's
+message and the offset of the error.
 
 **Errors**
 
 EINVAL, ENOENT, ENOMEM, and any error reported by the engine.
+
+<a id="pstrexpr_compile_error"></a>
+
+## `pstrexpr_compile_error`
+
+```c
+int pstrexpr_compile_error(
+    pstrexpr_t **out,
+    const char *pattern,
+    allocator_t *alloc,
+    pstrexpr_error_t *error
+);
+```
+
+Like `pstrexpr_compile`, but it never throws: on failure the error is
+described in `error` (optional) instead, which is meant for reporting
+mistakes in patterns that come from users or configuration files.
+
+```c
+pstrexpr_error_t error;
+if (pstrexpr_compile_error(&expr, "pcre/a(b/", NULL, &error))
+    fprintf(stderr, "%s at offset %zu\n", error.message, error.offset);
+```
+
+any error reported by the engine.
+
+**Errors**
+
+EINVAL (malformed pattern), ENOENT (unknown engine), ENOMEM, and
 
 <a id="pstrexpr_free"></a>
 
@@ -410,6 +537,30 @@ size_t pstrexpr_groups(const pstrexpr_t *expr);
 
 Returns the number of capture groups, not counting the whole match.
 
+<a id="pstrexpr_group"></a>
+
+## `pstrexpr_group`
+
+```c
+int pstrexpr_group(const pstrexpr_t *expr, const char *name);
+```
+
+Returns the index of the capture group called `name`, or `PSTRING_ENOENT`
+if there is none or the engine has no named groups. The index can be used
+with the captures of a match:
+
+```c
+int year = pstrexpr_group(expr, "year");
+if (year >= 0 && pstrexpr_match(expr, src, &caps) == PSTRING_TRUE)
+    print(&caps.items[year]);
+```
+
+can't tell which one is meant), ENOENT.
+
+**Errors**
+
+EINVAL (also for a name shared by several groups, if the engine
+
 <a id="pstrexpr_match"></a>
 
 ## `pstrexpr_match`
@@ -417,6 +568,22 @@ Returns the number of capture groups, not counting the whole match.
 ```c
 int pstrexpr_match(
     const pstrexpr_t *expr, const pstring_t *src, pstrarray_t *captures
+);
+```
+
+Variants of `pstrmatch`, `pstrsplitp`, `pstrreplp`, `pstrreplp_with` and
+`pstriterp` which take a precompiled pattern.
+
+<a id="pstrexpr_match_at"></a>
+
+## `pstrexpr_match_at`
+
+```c
+int pstrexpr_match_at(
+    const pstrexpr_t *expr,
+    const pstring_t *src,
+    size_t start,
+    pstrarray_t *captures
 );
 int pstrexpr_split(
     const pstrexpr_t *expr,
@@ -427,13 +594,27 @@ int pstrexpr_split(
 int pstrexpr_repl(
     const pstrexpr_t *expr, const char *repl, pstring_t *str, size_t max
 );
+int pstrexpr_repl_with(
+    const pstrexpr_t *expr,
+    pstrreplp_fn *fn,
+    void *user,
+    pstring_t *str,
+    size_t max
+);
 int pstrexpr_iter(
     const pstrexpr_t *expr, const pstring_t *src, pstriterp_fn *iter, void *user
 );
 ```
 
-Variants of `pstrmatch`, `pstrsplitp`, `pstrreplp` and `pstriterp` which
-take a precompiled pattern.
+Like `pstrexpr_match`, but the search begins at byte `start` of `src`.
+The text before it is still visible to anchors and look-behinds, so
+`^` doesn't match at `start` unless it's also the beginning of `src` (or
+of a line, in multiline mode). For patterns that operate on UTF-8, `start`
+should be at the beginning of a character.
+
+Returns `PSTRING_TRUE`, `PSTRING_FALSE` or a negative error:
+EINVAL (also for `start` past the end of `src`), ENOMEM, ERANGE, and any
+error reported by the engine.
 
 <a id="pstrexpr_escape"></a>
 

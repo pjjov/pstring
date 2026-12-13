@@ -3,16 +3,22 @@
 This module provides function for inserting, removing and replacing
 parts of the string.
 
+If `length` is `0`, functions ending with `s` (`pstrcats`) use `strlen` to
+calculate it. In the ones ending with `b` (`pstrcatb`), it means that `src`
+is empty, so it doesn't have to be null-terminated and can be `NULL`.
+
 - [`pstrcat`](#pstrcat) — Concatenates `src` onto the end of `dst`.
 - [`pstrrcat`](#pstrrcat) — Concatenates `src` onto the start of `dst`.
-- [`pstrinsert`](#pstrinsert) — Inserts characters from `src` into `dst` at index `at`.
-- [`pstrinsertc`](#pstrinsertc) — Inserts `chr` character `count` times into `dst` at index `at`.
-- [`pstrremove`](#pstrremove) — Removes characters from `str` in the specified range.
+- [`pstrinsert`](#pstrinsert) — Inserts `src` into `dst` at the byte index `at`.
+- [`pstrinsertc`](#pstrinsertc) — Inserts the byte `chr` `count` times into `dst` at the byte index `at`.
+- [`pstrremove`](#pstrremove) — Removes the bytes of `str` from index `from` (inclusive) to `to` (exclusive).
 - [`pstrjoin`](#pstrjoin) — Concatenates `count` pstrings from `srcs` onto `dst`.
 - [`pstrjoinsep`](#pstrjoinsep) — Concatenates `count` pstrings from `srcs` onto `dst`, with `sep` between each two of them.
 - [`pstrrepeat`](#pstrrepeat) — Concatenates `src` onto the end of `dst`, `count` times.
 - [`pstrrepl`](#pstrrepl) — Replaces at most `max` instances of substring `src` with `dst`.
 - [`pstrstrip`](#pstrstrip) — Removes leading and trailing characters from `str` that are specified in `chars`.
+- [`pstrcode_fn`](#pstrcode_fn) — A test of the codepoint `code`, which returns a nonzero value if it passes, such as `pstrcode_isspace` from `unicode.h`.
+- [`pstrstripfn`](#pstrstripfn) — Removes leading and trailing characters from `str` whose codepoint passes the test `fn`, like `pstrstrip`.
 - [`pstrdedent`](#pstrdedent) — Removes leading whitespace up to `count`, assuming that `\t` character is equivalent to `tab` blank characters (defaults to 4 instead).
 - [`pstrindent`](#pstrindent) — Inserts leading whitespace up to `count`, assuming that `\t` character is equivalent to `tab` blank characters (defaults to 4 instead).
 
@@ -40,6 +46,7 @@ EINVAL, ENOMEM.
 ```c
 int pstrrcat(pstring_t *dst, const pstring_t *src);
 int pstrrcats(pstring_t *dst, const char *src, size_t length);
+int pstrrcatb(pstring_t *dst, const char *src, size_t length);
 PSTR_INLINE int pstrrcatc(pstring_t *dst, char chr);
 ```
 
@@ -54,13 +61,16 @@ EINVAL, ENOMEM.
 ## `pstrinsert`
 
 ```c
-int pstrinsert(pstring_t *dst, size_t at, pstring_t *src);
+int pstrinsert(pstring_t *dst, size_t at, const pstring_t *src);
 int pstrinserts(
+    pstring_t *dst, size_t at, const char *src, size_t length
+);
+int pstrinsertb(
     pstring_t *dst, size_t at, const char *src, size_t length
 );
 ```
 
-Inserts characters from `src` into `dst` at index `at`.
+Inserts `src` into `dst` at the byte index `at`.
 
 **Errors**
 
@@ -74,7 +84,7 @@ EINVAL, ENOMEM.
 int pstrinsertc(pstring_t *dst, size_t at, size_t count, char chr);
 ```
 
-Inserts `chr` character `count` times into `dst` at index `at`.
+Inserts the byte `chr` `count` times into `dst` at the byte index `at`.
 
 **Errors**
 
@@ -88,7 +98,8 @@ EINVAL, ENOMEM.
 int pstrremove(pstring_t *str, size_t from, size_t to);
 ```
 
-Removes characters from `str` in the specified range.
+Removes the bytes of `str` from index `from` (inclusive) to `to`
+(exclusive).
 
 **Errors**
 
@@ -159,7 +170,8 @@ int pstrreplc(pstring_t *str, char src, char dst, size_t max);
 ```
 
 Replaces at most `max` instances of substring `src` with `dst`.
-If `max` is zero, all instances of `src` will be replaced.
+If `max` is zero, all instances of `src` will be replaced. `pstrreplc`
+replaces single bytes, so characters outside of ASCII need `pstrrepls`.
 
 **Errors**
 
@@ -181,9 +193,50 @@ Removes leading and trailing characters from `str` that are specified in
 The `pstrlstrip` variant only removes leading, while `pstrrstrip` only
 removes trailing characters from `str` that are specified in `chars`.
 
-`chars` is a set of bytes and should only contain ASCII characters.
-Otherwise, parts of UTF-8 characters that share a byte with the ones in
-`chars` can be removed, leaving `str` with invalid UTF-8.
+`chars` is a string of UTF-8 characters, like the set of `pstrpbrk`, so
+only whole characters are removed. If it's `NULL`, ASCII whitespace
+(`" \t\r\n\v\f"`) is removed:
+
+```c
+pstring_t quote = PSTRWRAP("«Здраво»");
+pstrstrip(&quote, "«»"); // Здраво
+```
+
+**Errors**
+
+EINVAL.
+
+<a id="pstrcode_fn"></a>
+
+## `pstrcode_fn`
+
+```c
+typedef int(pstrcode_fn)(uint32_t code);
+```
+
+A test of the codepoint `code`, which returns a nonzero value if it passes,
+such as `pstrcode_isspace` from `unicode.h`.
+
+<a id="pstrstripfn"></a>
+
+## `pstrstripfn`
+
+```c
+int pstrstripfn(pstring_t *str, pstrcode_fn *fn);
+int pstrlstripfn(pstring_t *str, pstrcode_fn *fn);
+int pstrrstripfn(pstring_t *str, pstrcode_fn *fn);
+```
+
+Removes leading and trailing characters from `str` whose codepoint passes
+the test `fn`, like `pstrstrip`. Bytes that are not valid UTF-8 are passed
+to `fn` as `U+FFFD`, one at a time.
+
+The `pstrlstripfn` variant only removes leading, while `pstrrstripfn` only
+removes trailing characters.
+
+```c
+pstrstripfn(&str, pstrcode_isspace); // also U+00A0 and U+3000
+```
 
 **Errors**
 

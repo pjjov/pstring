@@ -13,6 +13,9 @@ are collected depth-first, so a pattern with multiple wildcard segments
 (e.g. `src` then `*` then `*.c`) works the same way it would in a
 POSIX shell.
 
+This module can be excluded from the library with the `shell` build option.
+In that case, `PSTRING_NO_SHELL` is defined and nothing below is available.
+
 - [`pstrglob_match`](#pstrglob_match) — Tests whether `name` matches the shell-style wildcard `pattern`: - `*` matches any run of characters (including none), - `?` matches exactly one character, - `[abc]` matches one of `a`, `b`, or `c`, - `[a-z]` matches one character in the given range, - `[[:digit:]]` matches one character of the given class, - `[!...]` or `[^...]` matches any character NOT in the set, - `\\x` matches the literal character `x` (unless `PSTRGLOB_NOESCAPE`).
 - [`pstrglob`](#pstrglob) — Expands `pattern` into every path that exists on disk and matches it, appending results to `dst` (which follows the same ownership rules as `pstrarray_t` elsewhere in pstring: initialize with `{0}` and free with `pstrarray_free`).
 - [`pstrbrace`](#pstrbrace) — Expands shell-style `{a,b,c}` brace notation, appending every resulting combination to `dst` (same ownership rules as `pstrglob`: initialize with `{0}`, free with `pstrarray_free`).
