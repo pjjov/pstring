@@ -188,12 +188,11 @@ int pstrrange(
         return PSTRTHROW_EINVAL;
 
     if (str) {
-        if (to > pstrend(str))
-            to = pstrend(str);
-        if (to < pstrbuf(str))
-            to = pstrbuf(str);
-        if (from < pstrbuf(str))
+        /* NULL or outside of `str`: the start, or the end for `to`. */
+        if (!from || from < pstrbuf(str) || from > pstrend(str))
             from = pstrbuf(str);
+        if (!to || to < pstrbuf(str) || to > pstrend(str))
+            to = pstrend(str);
     }
 
     if (from > to)

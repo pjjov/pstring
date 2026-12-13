@@ -106,6 +106,18 @@ static int test_pstring_wrap_slice(int seed, int repetition) {
     PF_ASSERT_ALWAYS(!(pstrsso(&str)));
     PF_ASSERT_ALWAYS(!(pstrowned(&str)));
 
+    /* NULL stands for the start and the end of the string. */
+    PF_ASSERT_ALWAYS_EQ(pstrrange(&slice, &str, &buffer[7], NULL), 0);
+    PF_ASSERT_ALWAYS(pstrbuf(&slice) == &buffer[7]);
+    PF_ASSERT_ALWAYS(pstrend(&slice) == pstrend(&str));
+
+    PF_ASSERT_ALWAYS_EQ(pstrrange(&slice, &str, NULL, &buffer[5]), 0);
+    PF_ASSERT_ALWAYS(pstrbuf(&slice) == pstrbuf(&str));
+    PF_ASSERT_ALWAYS(pstrlen(&slice) == 5);
+
+    PF_ASSERT_ALWAYS_EQ(pstrrange(&slice, &str, NULL, NULL), 0);
+    PF_ASSERT_ALWAYS(pstrlen(&slice) == pstrlen(&str));
+
     return 0;
 }
 
