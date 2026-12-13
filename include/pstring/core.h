@@ -583,9 +583,19 @@ PSTR_API int pstrcpy(pstring_t *dst, const pstring_t *src);
 */
 PSTR_API size_t pstrhash(const pstring_t *str);
 
-/** Returns Damerau–Levenshtein distance between `left` and `right`.
-    The distance is measured in bytes, so replacing a single UTF-8 character
-    outside of ASCII can count as multiple changes.
+/** Returns the Damerau–Levenshtein distance between `left` and `right`: the
+    number of characters that have to be inserted, removed, replaced or swapped
+    with the next one to turn one into the other. Each character is only
+    changed once.
+
+    Characters are UTF-8 sequences, compared by their bytes, so `é` and `e`
+    followed by a combining accent differ. Each byte that is not part of a
+    valid sequence is a character of its own.
+
+    ```c
+    pstrdistance(PSTR("čaj"), PSTR("caj")); // 1
+    ```
+
     Errors: EINVAL, ENOMEM.
 */
 PSTR_API int pstrdistance(const pstring_t *left, const pstring_t *right);

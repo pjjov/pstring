@@ -31,6 +31,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "utf8.h"
+
 #define ALIGNMENT 32
 
 #define GROWTH(old, req) (((old) + (req)) * 2 - (old))
@@ -639,28 +641,47 @@ int pstrcpy(pstring_t *dst, const pstring_t *src) {
     return pstrcat(dst, src);
 }
 
-static int distance(const pstring_t *left, const pstring_t *right, int **rows) {
-    const char *lbuf = pstrbuf(left);
-    const char *rbuf = pstrbuf(right);
+/* Stores the characters of `str` in `keys`, returning their number. */
+static size_t split_chars(const pstring_t *str, uint32_t *keys) {
+    const char *chr = pstrbuf(str);
+    const char *end = pstrend(str);
+    size_t count = 0;
 
+    while (chr < end) {
+        size_t size = pstr__utf8_len(chr, end);
+        keys[count++] = pstr__utf8_key(chr, size);
+        chr += size;
+    }
+
+    return count;
+}
+
+/* The optimal string alignment distance, with three rows of `rcount + 1`. */
+static int distance(
+    const uint32_t *left,
+    size_t lcount,
+    const uint32_t *right,
+    size_t rcount,
+    int *rows
+) {
 #define MIN3(a, b, c) (PF_MIN(PF_MIN((a), (b)), (c)))
-    int *transpose = rows[0];
-    int *prev = rows[1];
-    int *curr = rows[2];
+    int *transpose = rows;
+    int *prev = rows + (rcount + 1);
+    int *curr = rows + 2 * (rcount + 1);
 
-    for (int j = 0; j <= pstrlen(right); j++)
-        prev[j] = j;
+    for (size_t j = 0; j <= rcount; j++)
+        prev[j] = (int)j;
 
-    for (int i = 1; i <= pstrlen(left); i++) {
-        curr[0] = i;
+    for (size_t i = 1; i <= lcount; i++) {
+        curr[0] = (int)i;
 
-        for (int j = 1; j <= pstrlen(right); j++) {
-            int cost = (lbuf[i - 1] == rbuf[j - 1]) ? 0 : 1;
+        for (size_t j = 1; j <= rcount; j++) {
+            int cost = left[i - 1] == right[j - 1] ? 0 : 1;
 
             curr[j] = MIN3(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
 
-            if (i > 1 && j > 1 && lbuf[i - 1] == rbuf[j - 2]
-                && lbuf[i - 2] == rbuf[j - 1]) {
+            if (i > 1 && j > 1 && left[i - 1] == right[j - 2]
+                && left[i - 2] == right[j - 1]) {
                 curr[j] = PF_MIN(curr[j], transpose[j - 2] + cost);
             }
         }
@@ -671,35 +692,47 @@ static int distance(const pstring_t *left, const pstring_t *right, int **rows) {
         curr = tmp;
     }
 
-    return prev[pstrlen(right)];
+    return prev[rcount];
 }
+
+/* Strings up to this many bytes are measured without allocating memory. */
+#define PSTRDISTANCE_STACK 256
 
 int pstrdistance(const pstring_t *left, const pstring_t *right) {
     if (!left || !right)
         return PSTRTHROW_EINVAL;
 
-    size_t mlen = PF_MAX(pstrlen(left), pstrlen(right)) + 1;
+    /* characters are never more than bytes */
+    size_t lbytes = pstrlen(left), rbytes = pstrlen(right);
+    uint32_t stack_keys[2 * PSTRDISTANCE_STACK];
+    int stack_rows[3 * (PSTRDISTANCE_STACK + 1)];
+    uint32_t *keys = stack_keys;
+    int *rows = stack_rows;
 
-    if (pstrlen(left) == 0 || pstrlen(right) == 0)
-        return mlen - 1;
+    size_t key_bytes = (lbytes + rbytes) * sizeof(uint32_t);
+    size_t row_bytes = 3 * (rbytes + 1) * sizeof(int);
+    int heap = lbytes > PSTRDISTANCE_STACK || rbytes > PSTRDISTANCE_STACK;
 
-#define PSTRDISTANCE_BUF_SIZE 1024
-    int _buffer[3 * PSTRDISTANCE_BUF_SIZE];
-    int *buffer = _buffer;
+    if (heap) {
+        keys = allocate(&standard_allocator, key_bytes);
+        rows = allocate(&standard_allocator, row_bytes);
+        if (!keys || !rows) {
+            if (keys)
+                deallocate(&standard_allocator, keys, key_bytes);
+            if (rows)
+                deallocate(&standard_allocator, rows, row_bytes);
+            return PSTRTHROW_ENOMEM;
+        }
+    }
 
-    size_t bytes = 3 * mlen * sizeof(int);
+    size_t lcount = split_chars(left, keys);
+    size_t rcount = split_chars(right, keys + lcount);
+    int result = distance(keys, lcount, keys + lcount, rcount, rows);
 
-    if (mlen > PSTRDISTANCE_BUF_SIZE)
-        buffer = allocate(&standard_allocator, bytes);
-
-    if (buffer == NULL)
-        return PSTRTHROW_ENOMEM;
-
-    int *rows[3] = { buffer, &buffer[mlen], &buffer[2 * mlen] };
-    int result = distance(left, right, rows);
-
-    if (mlen > PSTRDISTANCE_BUF_SIZE)
-        deallocate(&standard_allocator, buffer, bytes);
+    if (heap) {
+        deallocate(&standard_allocator, keys, key_bytes);
+        deallocate(&standard_allocator, rows, row_bytes);
+    }
     return result;
 }
 

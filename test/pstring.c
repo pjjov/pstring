@@ -915,6 +915,31 @@ int test_pstring_distance(int seed, int rep) {
     PF_ASSERT_ALWAYS(1 == pstrdistance(PSTR("abc"), PSTR("acb")));
     PF_ASSERT_ALWAYS(3 == pstrdistance(PSTR("saturday"), PSTR("sunday")));
 
+    /* characters, not bytes */
+    PF_ASSERT_ALWAYS(1 == pstrdistance(PSTR("\xC4\x8D" "aj"), PSTR("caj")));
+    PF_ASSERT_ALWAYS(1 == pstrdistance(PSTR("\xC4\x8D"), PSTR("\xC4\x87")));
+    PF_ASSERT_ALWAYS(
+        1 == pstrdistance(PSTR("\xE6\x97\xA5\xE6\x9C\xAC"), PSTR("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E"))
+    );
+    PF_ASSERT_ALWAYS(1 == pstrdistance(PSTR("\xC3\xA9" "a"), PSTR("a\xC3\xA9")));
+    PF_ASSERT_ALWAYS(2 == pstrdistance(PSTR(""), PSTR("\xF0\x9F\x98\x80\xC3\xA9")));
+
+    /* invalid bytes are characters of their own */
+    PF_ASSERT_ALWAYS(1 == pstrdistance(PSTR("\xFF"), PSTR("\xFE")));
+    PF_ASSERT_ALWAYS(2 == pstrdistance(PSTR("\xE2\x82"), PSTR("")));
+
+    /* long strings are measured on the heap */
+    pstring_t a = { 0 }, b = { 0 };
+    for (int i = 0; i < 300; i++) {
+        PF_ASSERT_ALWAYS_EQ(pstrcats(&a, "\xD0\xB6", 0), 0);
+        PF_ASSERT_ALWAYS_EQ(pstrcats(&b, i == 150 ? "x" : "\xD0\xB6", 0), 0);
+    }
+    PF_ASSERT_ALWAYS(1 == pstrdistance(&a, &b));
+    PF_ASSERT_ALWAYS(300 == pstrdistance(&a, PSTR("")));
+    pstrfree(&a);
+    pstrfree(&b);
+    PF_ASSERT_ALWAYS_EQ(pstrdistance(NULL, &a), PSTRING_EINVAL);
+
     return 0;
 }
 
