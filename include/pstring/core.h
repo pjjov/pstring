@@ -12,7 +12,7 @@
 
     The `pstring_t` structure describes strings using 4 variables:
     - string's character buffer (`pstrbuf`),
-    - the number of characters inside the buffer (`pstrlen`),
+    - the number of bytes inside the buffer (`pstrlen`),
     - buffer's size/capacity (`pstrcap`),
     - allocator which owns the buffer's memory (`pstrallocator`).
 
@@ -27,6 +27,18 @@
     Shorter strings can be stored directly in the `pstring_t` using SSO,
     provided they have been allocated using the default allocator. This mechanism
     is not noticable most of the time, but can cause obscure bugs if misused.
+
+    Strings are expected to hold UTF-8, but lengths and indices always count
+    bytes, so they take constant time. An index can point inside of a UTF-8
+    character, so functions that take one, such as `pstrslice`, `pstrcut`,
+    `pstrinsert` and `pstrremove`, can split it. Indices returned by other
+    functions are never inside of a character. To move between characters,
+    see `pstrnextcode`, `pstrprevcode` and `pstrtruncate`.
+
+    Functions whose name ends in `c`, such as `pstrcatc`, take a single byte.
+    Sets of characters (`pstrpbrk`, `pstrstrip`), `pstrdistance` and the
+    `unicode` and `casing` modules work with whole UTF-8 characters, and say
+    so.
 */
 
 #ifndef PSTR_INLINE
@@ -248,7 +260,7 @@ PSTR_INLINE char *pstrend(const pstring_t *str) {
     return &pstrbuf(str)[pstrlen(str)];
 }
 
-/** Returns the character at index `i` or `'\0'` if out of bounds */
+/** Returns the byte at index `i` or `'\0'` if out of bounds */
 PSTR_INLINE char pstrget(const pstring_t *str, size_t i) {
     return (i < pstrlen(str)) ? pstrbuf(str)[i] : '\0';
 }
@@ -600,11 +612,11 @@ PSTR_API size_t pstrhash(const pstring_t *str);
 */
 PSTR_API int pstrdistance(const pstring_t *left, const pstring_t *right);
 
-/** Removes `start` characters from the start and `end` characters from the end
-    of `str`, which must be a slice. If there are fewer of them, `str` becomes
-    empty. For strings that aren't slices, see `pstrcut`.
+/** Removes `start` bytes from the start and `end` bytes from the end of `str`,
+    which must be a slice. If there are fewer of them, `str` becomes empty. For
+    strings that aren't slices, see `pstrcut`.
 
-    The `pstrldrop` variant only removes characters from the start, while
+    The `pstrldrop` variant only removes bytes from the start, while
     `pstrrdrop` only removes them from the end.
 
     ```c

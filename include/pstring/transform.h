@@ -56,7 +56,7 @@ PSTR_INLINE int pstrrcatc(pstring_t *dst, char chr) {
     return pstrrcats(dst, &chr, 1);
 }
 
-/** Inserts characters from `src` into `dst` at index `at`.
+/** Inserts `src` into `dst` at the byte index `at`.
     Errors: EINVAL, ENOMEM.
 */
 PSTR_API int pstrinsert(pstring_t *dst, size_t at, const pstring_t *src);
@@ -67,12 +67,13 @@ PSTR_API int pstrinsertb(
     pstring_t *dst, size_t at, const char *src, size_t length
 );
 
-/** Inserts `chr` character `count` times into `dst` at index `at`.
+/** Inserts the byte `chr` `count` times into `dst` at the byte index `at`.
     Errors: EINVAL, ENOMEM.
 */
 PSTR_API int pstrinsertc(pstring_t *dst, size_t at, size_t count, char chr);
 
-/** Removes characters from `str` in the specified range.
+/** Removes the bytes of `str` from index `from` (inclusive) to `to`
+    (exclusive).
     Errors: EINVAL, ENOMEM.
 */
 PSTR_API int pstrremove(pstring_t *str, size_t from, size_t to);
@@ -101,7 +102,8 @@ PSTR_API int pstrjoinsep(
 PSTR_API int pstrrepeat(pstring_t *dst, const pstring_t *src, size_t count);
 
 /** Replaces at most `max` instances of substring `src` with `dst`.
-    If `max` is zero, all instances of `src` will be replaced.
+    If `max` is zero, all instances of `src` will be replaced. `pstrreplc`
+    replaces single bytes, so characters outside of ASCII need `pstrrepls`.
     Errors: EINVAL (also if `src` is empty), ENOMEM.
 */
 PSTR_API int pstrrepl(
