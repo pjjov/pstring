@@ -204,6 +204,10 @@ PSTR_API int pstrdec_utf16(
 
 /** Encodes/decodes `src` as a JSON string into `dst`.
 
+    Encoding escapes only what JSON requires: `"`, `\` and control
+    characters. `/` is left alone, so to embed the result in an HTML
+    `<script>` element, escape `</` yourself.
+
     When decoding, a surrogate pair such as `\uD83D\uDE00` is decoded as a
     single character, and an unpaired surrogate is replaced with `U+FFFD`.
 

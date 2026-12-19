@@ -7,9 +7,10 @@
 
 #include "common.h"
 
-/* Bytes from 0x80 up are UTF-8 and are not escaped. */
+/* Bytes from 0x80 up are UTF-8 and are not escaped. Neither is `/`, whose
+   escape is optional. */
 static inline int is_json_esc(unsigned char c) {
-    return c < 0x20 || c == '/' || c == '\\' || c == '"';
+    return c < 0x20 || c == '\\' || c == '"';
 }
 
 int pstrenc_json(pstring_t *dst, const pstring_t *src) {

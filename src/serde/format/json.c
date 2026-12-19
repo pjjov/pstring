@@ -417,7 +417,7 @@ static int json_write_string(pf_stream_t *s, const pstring_t *str) {
 
         switch (c) {
             /* clang-format off */
-        case '"': case '\\': case '/': esc[1] = (char)c; break;
+        case '"': case '\\': esc[1] = (char)c; break;
         case '\b': esc[1] = 'b'; break;
         case '\f': esc[1] = 'f'; break;
         case '\n': esc[1] = 'n'; break;

@@ -649,9 +649,7 @@ int test_object_query_create(int seed, int rep) {
     PF_ASSERT_ALWAYS_EQ(
         pstrobj_set_int(pstrobj_query_create(root, "/~1x~0"), 5), 0
     );
-    PF_ASSERT_ALWAYS(
-        saves_as(root, "{\"a\":{\"b\":1},\"l\":[4,3],\"\\/x~\":5}")
-    );
+    PF_ASSERT_ALWAYS(saves_as(root, "{\"a\":{\"b\":1},\"l\":[4,3],\"/x~\":5}"));
 
     PF_ASSERT_ALWAYS_NULL(pstrobj_query_create(root, "/l/5"));
     PF_ASSERT_ALWAYS_NULL(pstrobj_query_create(root, "/a/b/c"));

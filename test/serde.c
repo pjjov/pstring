@@ -597,7 +597,7 @@ int test_serde_custom(int seed, int rep) {
     PF_ASSERT_ALWAYS_EQ(e.count, 2);
     PF_ASSERT_ALWAYS(pstrequals(&e.names[1], "HOME", 0));
     PF_ASSERT_ALWAYS(pstrequals(&e.values[1], "/root", 0));
-    saves_as(env_fields, &e, "{\"PATH\":\"\\/bin\",\"HOME\":\"\\/root\"}");
+    saves_as(env_fields, &e, "{\"PATH\":\"/bin\",\"HOME\":\"/root\"}");
 
     for (size_t i = 0; i < e.count; i++) {
         pstrfree(&e.names[i]);
