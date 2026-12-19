@@ -2233,16 +2233,23 @@ bool pserde_pstring(pserde_t *s, const char *name, pstring_t *value) {
     if (!load_text(s, &text, buf, sizeof(buf)))
         return true;
 
+    /* An owned string is reused, unless an allocator was chosen for the run
+       and the string isn't already from it (an inline string has none, and
+       would grow with the standard one). */
+    bool reuse = pstrowned(value)
+        && (!s->allocator || pstrallocator(value) == s->allocator);
     int rc;
 
-    if (pstrowned(value)) {
+    if (reuse) {
         pstrclear(value);
         rc = pstrlen(&text) > 0 ? pstrcat(value, &text) : PSTRING_OK;
     } else {
         pstring_t copy = { 0 };
 
-        if (!(rc = pstrdup(&copy, &text, s->allocator)))
+        if (!(rc = pstrdup(&copy, &text, s->allocator))) {
+            pstrfree(value); /* does nothing for a slice */
             *value = copy;
+        }
     }
 
     if (rc)

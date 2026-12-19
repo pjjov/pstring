@@ -14,6 +14,9 @@
 #include <pstring/pstring.h>
 #include <pstring/serde.h>
 
+#include <allocator.h>
+#include <allocator_std.h>
+
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1056,6 +1059,85 @@ int test_serde_toml_datetime(int seed, int rep) {
     return 0;
 }
 
+/* Counts the live blocks. */
+struct counting {
+    allocator_t base;
+    long live;
+};
+
+static void *counting_fn(
+    allocator_t *self, void *ptr, size_t old, size_t size, size_t align
+) {
+    struct counting *c = (struct counting *)self;
+    void *out = standard_allocator_fn(self, ptr, old, size, align);
+
+    if (!ptr && out)
+        c->live++;
+    else if (ptr && size == 0)
+        c->live--;
+    return out;
+}
+
+/* Loads `text` into `str` with `alloc`. */
+static void load_string(const char *text, pstring_t *str, allocator_t *alloc) {
+    pf_stream_t stream;
+    pserde_t s;
+
+    PF_ASSERT_ALWAYS_EQ(
+        pf_stream_memory(&stream, (void *)text, strlen(text), false, NULL), 0
+    );
+    PF_ASSERT_ALWAYS_EQ(pserde_init(&s, "json", PSERDE_LOAD, &stream), 0);
+    s.allocator = alloc;
+    PF_ASSERT_ALWAYS_EQ(pserde_run(&s, datetime_fields, str), 0);
+    pserde_free(&s);
+    pf_stream_close(&stream);
+}
+
+int test_serde_allocator(int seed, int rep) {
+    static const char first
+        [] = "a string that is far too long to be stored inline in a pstring_t";
+    static const char second
+        [] = "another string that is too long to be stored inline in pstring_t";
+    char doc1[128], doc2[128];
+    struct counting a = { { counting_fn }, 0 };
+    struct counting b = { { counting_fn }, 0 };
+    pstring_t str = { 0 };
+
+    snprintf(doc1, sizeof(doc1), "{\"when\":\"%s\"}", first);
+    snprintf(doc2, sizeof(doc2), "{\"when\":\"%s\"}", second);
+
+    /* an empty string takes the allocator of the run */
+    load_string(doc1, &str, &a.base);
+    PF_ASSERT_ALWAYS(pstrequals(&str, first, 0));
+    PF_ASSERT_ALWAYS(pstrallocator(&str) == &a.base);
+    PF_ASSERT_ALWAYS_EQ(a.live, 1);
+
+    /* a string from the same allocator is reused */
+    const char *buffer = pstrbuf(&str);
+    load_string(doc2, &str, &a.base);
+    PF_ASSERT_ALWAYS(pstrequals(&str, second, 0));
+    PF_ASSERT_ALWAYS(pstrbuf(&str) == buffer);
+
+    /* also without an allocator for the run */
+    load_string(doc1, &str, NULL);
+    PF_ASSERT_ALWAYS(pstrequals(&str, first, 0));
+    PF_ASSERT_ALWAYS(pstrallocator(&str) == &a.base);
+
+    /* a string from another one is replaced and freed */
+    load_string(doc2, &str, &b.base);
+    PF_ASSERT_ALWAYS(pstrequals(&str, second, 0));
+    PF_ASSERT_ALWAYS(pstrallocator(&str) == &b.base);
+    PF_ASSERT_ALWAYS_EQ(a.live, 0);
+    PF_ASSERT_ALWAYS_EQ(b.live, 1);
+
+    load_string("{\"when\":\"\"}", &str, &b.base);
+    PF_ASSERT_ALWAYS_EQ(pstrlen(&str), 0);
+
+    pserde_release(datetime_fields, &str, NULL);
+    PF_ASSERT_ALWAYS_EQ(b.live, 0);
+    return 0;
+}
+
 /* Takes "a" and throws at the key "b". */
 static int fields_throw(pserde_t *s, void *value) {
     pserde_int(s, "a", value);
@@ -1103,6 +1185,7 @@ const pf_test_t suite_serde[] = {
     { test_serde_depth, "/pstring/serde/depth" },
     { test_serde_integers, "/pstring/serde/integers" },
     { test_serde_shortcuts, "/pstring/serde/shortcuts" },
+    { test_serde_allocator, "/pstring/serde/allocator" },
     { test_serde_toml_datetime, "/pstring/serde/toml_datetime" },
     { 0 },
 };
