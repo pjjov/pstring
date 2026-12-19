@@ -541,8 +541,10 @@ returns false.
 bool pserde_pstring(pserde_t *s, const char *name, pstring_t *value);
 ```
 
-A string. Loading reuses an owned string, and replaces anything else (a
-slice, such as a wrapped default) with a new string from the allocator.
+A string. Loading replaces it with a new string from the `allocator` of
+the run, and frees the old one if it was owned. A string already from
+that allocator is reused, and so is every owned string if `allocator` is
+NULL. A slice, such as a wrapped default, is never written to.
 Releasing frees an owned string. A TOML date-time loads as its RFC 3339
 text.
 

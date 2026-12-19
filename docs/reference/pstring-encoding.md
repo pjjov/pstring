@@ -308,6 +308,10 @@ int pstrdec_json(pstring_t *dst, const pstring_t *src);
 
 Encodes/decodes `src` as a JSON string into `dst`.
 
+Encoding escapes only what JSON requires: `"`, `\` and control
+characters. `/` is left alone, so to embed the result in an HTML
+`<script>` element, escape `</` yourself.
+
 When decoding, a surrogate pair such as `\uD83D\uDE00` is decoded as a
 single character, and an unpaired surrogate is replaced with `U+FFFD`.
 

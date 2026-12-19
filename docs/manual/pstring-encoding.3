@@ -292,6 +292,10 @@ EINVAL, ENOMEM, EENCODE, EDECODE.
 .PP
 Encodes/decodes \fBsrc\fR as a JSON string into \fBdst\fR.
 .PP
+Encoding escapes only what JSON requires: \fB"\fR, \fB\e\fR and control
+characters. \fB/\fR is left alone, so to embed the result in an HTML
+\fB<script>\fR element, escape \fB</\fR yourself.
+.PP
 When decoding, a surrogate pair such as \fB\euD83D\euDE00\fR is decoded as a
 single character, and an unpaired surrogate is replaced with \fBU+FFFD\fR.
 .PP
