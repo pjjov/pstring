@@ -8,14 +8,17 @@
 #ifndef PSTRING_PATTERN_POSIX_H
 #define PSTRING_PATTERN_POSIX_H
 
-/** Adapter: POSIX `<regex.h>` (extended regular expressions) engine for
-    `<pstring/pattern.h>`. It needs no third-party library on POSIX systems.
+/** Module: POSIX regex engine for pattern matching
+
+    Adapter for `<pstring/pattern.h>`, using extended regular expressions from
+    `<regex.h>`. It needs no third-party library on POSIX systems.
 
         #include <pstring/pattern/posix.h>
 
         pstrexpr_register_posix(NULL);   // "posix/.../", and "re/.../"
 
     Flags:
+
         i  case-insensitive
         n  newline-sensitive (`.` and `[^x]` don't match newline,
            `^` and `$` match at lines)

@@ -59,6 +59,7 @@ enum pstrobj_error {
     PSTROBJ_EINVAL = -22,
 };
 
+/** Types of values held by `pstrobj_t`. */
 enum pstrobj_type {
     PSTROBJ_NULL,
     PSTROBJ_BOOL,

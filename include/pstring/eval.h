@@ -32,7 +32,7 @@
     - `++ --` (before or after an identifier)
     - `( expr )`
     - integer literals: decimal, `0x`/`0X` hex, `0` + octal digits
-    - identifiers, resolved via the `resolve`/`assign` callbacks
+    - identifiers, resolved via the `get`/`set` callbacks
 
     Division and modulo by zero are reported as `PSTRING_ERANGE` rather
     than invoking undefined behaviour.
@@ -66,13 +66,15 @@ typedef struct pstring_t pstring_t;
     error to abort evaluation. May be `NULL`, in which case every
     identifier evaluates to `0`.
 */
-typedef int pstreval_get_fn(long long *out, const pstring_t *name, void *user);
+typedef int(pstreval_get_fn)(long long *out, const pstring_t *name, void *user);
 
 /** Called when the expression assigns to an identifier (`x = 1`, `x += 2`,
     a leading/trailing `++`/`--`, ...). May be `NULL`, in which case
     assignment expressions fail with `PSTRING_EINVAL`.
 */
-typedef int pstreval_set_fn(const pstring_t *name, long long value, void *user);
+typedef int(pstreval_set_fn)(
+    const pstring_t *name, long long value, void *user
+);
 
 /** Evaluates `expr` and writes the result to `*out`. `get`/`set` resolve
     and store variable references; either may be `NULL` per their

@@ -56,6 +56,7 @@ extern "C" {
 /* Forward declarations */
 typedef struct pstring_t pstring_t;
 
+/** Byte order of UTF-16 text. */
 enum pstr_utf16_endian {
     /** Little-endian byte order (the common case: x86/x64, and the
         default assumed by Windows' `wchar_t`/`UTF-16LE`). */

@@ -8,14 +8,17 @@
 #ifndef PSTRING_PATTERN_ONIG_H
 #define PSTRING_PATTERN_ONIG_H
 
-/** Adapter: Oniguruma (UTF-8, Perl syntax with named groups) engine for
-    `<pstring/pattern.h>`.
+/** Module: Oniguruma engine for pattern matching
+
+    Adapter for `<pstring/pattern.h>`, using UTF-8 and Perl syntax with named
+    groups.
 
         #include <pstring/pattern/onig.h>
 
         pstrexpr_register_onig(NULL);   // "onig/.../", and "re/.../"
 
     Flags:
+
         i  case-insensitive      s  dot matches newline
         m  `^` and `$` match at lines (Perl semantics)
         x  extended (ignore whitespace)

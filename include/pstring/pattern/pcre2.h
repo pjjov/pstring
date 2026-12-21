@@ -8,7 +8,9 @@
 #ifndef PSTRING_PATTERN_PCRE2_H
 #define PSTRING_PATTERN_PCRE2_H
 
-/** Adapter: PCRE2 (8-bit) engine for `<pstring/pattern.h>`.
+/** Module: PCRE2 engine for pattern matching
+
+    Adapter for `<pstring/pattern.h>`, using the 8-bit PCRE2 library.
 
     This is a single header with no link-time dependency on pstring besides
     the public API. Include it in the translation unit which initializes your
@@ -21,6 +23,7 @@
         pstrmatch("pcre/(?<year>\\d{4})-\\d\\d/", PSTR("on 2026-03"), &caps);
 
     Flags:
+
         i  caseless              m  multiline (^ and $ match at lines)
         s  dot matches newline   x  extended (ignore whitespace)
         u  UTF-8 and Unicode properties (\d, \w, ...)

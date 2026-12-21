@@ -42,6 +42,7 @@ typedef struct allocator_t allocator_t;
 typedef struct pstring_t pstring_t;
 typedef struct pstrarray_t pstrarray_t;
 
+/** Flags for `pstrglob` and `pstrglob_match`. */
 enum pstrglob_flag {
     /** Let wildcards match a leading `.` in a filename. Without it, the
         pattern's corresponding component has to start with a literal `.`
