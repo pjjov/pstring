@@ -129,6 +129,10 @@ pstrfree(&s);
 - **Compare:** `pstrequal(a, b)`, `pstrequals(a, "lit", 0)`, `pstrcmp`,
   `pstrprefix(a, "lit", 0)` and `pstrsuffix`, with `b` variants for buffers
   and `p` variants for pstrings.
+- **Compare protocol names** (headers, schemes, tokens):
+  `pstrcaseequal_ascii(a, b)`, or `pstrcaseequals_ascii` and
+  `pstrcaseequalb_ascii`. They only ignore the case of ASCII letters.
+  `pstrcaseequal` follows Unicode, where the Kelvin sign equals `k`.
 - **Search:** `pstrchr`, `pstrstr`, `pstrspn`, `pstrpbrk` and their `r`
   forms. `pstrstrcount` counts occurrences of a substring.
 - **Tokenize:** `pstrsplit` and `pstrsplits` step through tokens. Start with
@@ -166,6 +170,9 @@ pstrfree(&s);
   work on whole UTF-8 characters, so `pstrstrip(&s, "«»")` is fine. For
   text, also use these:
   - `pstrisutf8` checks and `pstrfixutf8` repairs input.
+  - `pstrutf8_feed(&state, &chunk)` checks text that arrives in chunks. Start
+    with `pstrutf8_t state = { 0 }`, stop when it returns `PSTRING_FALSE`, and
+    check `pstrutf8_done(&state)` at the end.
   - `pstrnextcode(&chr, &s, &code)` and `pstrnextgrapheme(&chr, &s)` step
     through `s`, and `pstrprevcode` and `pstrprevgrapheme` step back from its
     end. Start with `pstring_t chr = { 0 }` and loop while they return
@@ -198,6 +205,10 @@ pstrfree(&s);
   - names: `base32`, `base64`, `base64url`, `base64url-nopad` (for JWT), `cstring`, `hex`, `html`, `json`,
     `shell`, `url`, `xml`, and those added with `pstrenc_register`; plus the
     functions `pstrenc_utf8` and `pstrenc_utf16`.
+  - `pstrenc_url` is for one component. For a whole path, list the characters
+    to keep besides letters and digits:
+    `pstrenc_url_safe(&url, &path, "/-._~!$&'()*+,;=:@")`.
+  - `pstrdec_base64_strict` only accepts the canonical encoding, with padding.
   - Quote arguments of shell commands with `shell`:
     `pstrfmt(&cmd, "rm -- %!shell%P", &path)`.
 - **Files:** `pstrreadall(&s, path)` appends a file's content;
