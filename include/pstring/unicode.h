@@ -60,6 +60,43 @@ typedef struct pstring_t pstring_t;
 /** Checks if `str` is valid UTF-8. An empty string is valid. */
 PSTR_API int pstrisutf8(const pstring_t *str);
 
+/** State of a UTF-8 check that gets the text in chunks. Initialize it with
+    `{ 0 }`, also to start again. The members are private. */
+typedef struct pstrutf8_t {
+    unsigned char need; /* continuation bytes left, or 0xFF after an error */
+    unsigned char min;  /* range of the next continuation byte */
+    unsigned char max;
+} pstrutf8_t;
+
+/** Checks the next chunk of a text, for text that arrives in pieces. Chunks can
+    split a character anywhere.
+
+    Returns `PSTRING_FALSE` as soon as a chunk contains a byte that can't be a
+    part of valid UTF-8, even if its character is not complete, and for all
+    chunks after that. The `pstrutf8_feedb` variant takes a buffer, which is
+    empty if `length` is `0`.
+
+    A text can also end in the middle of a character, so check
+    `pstrutf8_done` after the last chunk:
+
+    ```c
+    pstrutf8_t state = { 0 };
+    while (read_chunk(&chunk))
+        if (!pstrutf8_feed(&state, &chunk))
+            return PSTRING_EDECODE;
+    if (!pstrutf8_done(&state))
+        return PSTRING_EDECODE;
+    ```
+*/
+PSTR_API int pstrutf8_feed(pstrutf8_t *state, const pstring_t *chunk);
+PSTR_API int pstrutf8_feedb(
+    pstrutf8_t *state, const char *chunk, size_t length
+);
+
+/** Checks if the chunks given to `pstrutf8_feed` so far are valid UTF-8 when
+    joined, without an incomplete character at the end. */
+PSTR_API int pstrutf8_done(const pstrutf8_t *state);
+
 /** Replaces everything in `str` that is not valid UTF-8 with `U+FFFD`.
 
     Since `U+FFFD` is three bytes long, the length of `str` can increase. If

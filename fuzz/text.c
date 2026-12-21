@@ -66,6 +66,14 @@ static void fuzz_unicode(const pstring_t *src, size_t width) {
     CHECK(pstrisutf8(&str));
     CHECK(pstrcount(&str) == pstrcount(src));
 
+    /* checking in two chunks gives the same result */
+    pstrutf8_t state = { 0 };
+    size_t half = width < pstrlen(src) ? width : pstrlen(src);
+    int valid = pstrutf8_feedb(&state, pstrbuf(src), half)
+        && pstrutf8_feedb(&state, pstrbuf(src) + half, pstrlen(src) - half)
+        && pstrutf8_done(&state);
+    CHECK(valid == pstrisutf8(src));
+
     CHECK(0 == pstrtruncate(&str, width));
     CHECK(pstrlen(&str) <= width && pstrisutf8(&str));
     pstrfree(&str);

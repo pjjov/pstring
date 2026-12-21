@@ -65,6 +65,69 @@ int pstrisutf8(const pstring_t *str) {
         : PSTRING_FALSE;
 }
 
+#define UTF8_FAILED 0xFF
+
+/* Checks one byte. */
+static int feed_byte(pstrutf8_t *state, unsigned char c) {
+    if (state->need) {
+        if (c < state->min || c > state->max)
+            return PSTRING_FALSE;
+        state->need--;
+        state->min = 0x80;
+        state->max = 0xBF;
+        return PSTRING_TRUE;
+    }
+
+    if (c < 0x80)
+        return PSTRING_TRUE;
+    if (c < 0xC2 || c > 0xF4)
+        return PSTRING_FALSE;
+
+    /* overlong encodings, surrogates and values above U+10FFFF
+       are recognized by the second byte */
+    state->need = c < 0xE0 ? 1 : c < 0xF0 ? 2 : 3;
+    state->min = c == 0xE0 ? 0xA0 : c == 0xF0 ? 0x90 : 0x80;
+    state->max = c == 0xED ? 0x9F : c == 0xF4 ? 0x8F : 0xBF;
+    return PSTRING_TRUE;
+}
+
+int pstrutf8_feedb(pstrutf8_t *state, const char *chunk, size_t length) {
+    if (!state || (!chunk && length > 0) || state->need == UTF8_FAILED)
+        return PSTRING_FALSE;
+
+    size_t i = 0;
+
+    /* the rest of a character from the previous chunk */
+    while (state->need && i < length)
+        if (!feed_byte(state, (unsigned char)chunk[i++]))
+            goto fail;
+
+    if (i < length)
+        i += pf_utf8_valid_prefix(&chunk[i], length - i);
+
+    /* an invalid character, or the start of one that continues in the next
+       chunk: at most three bytes */
+    while (i < length)
+        if (!feed_byte(state, (unsigned char)chunk[i++]))
+            goto fail;
+
+    return PSTRING_TRUE;
+
+fail:
+    state->need = UTF8_FAILED;
+    return PSTRING_FALSE;
+}
+
+int pstrutf8_feed(pstrutf8_t *state, const pstring_t *chunk) {
+    if (!chunk)
+        return PSTRING_FALSE;
+    return pstrutf8_feedb(state, pstrbuf(chunk), pstrlen(chunk));
+}
+
+int pstrutf8_done(const pstrutf8_t *state) {
+    return state && state->need == 0 ? PSTRING_TRUE : PSTRING_FALSE;
+}
+
 int pstrfixutf8(pstring_t *str) {
     if (!str)
         return PSTRTHROW_EINVAL;

@@ -46,6 +46,69 @@ static const struct {
 
 #define INVALID_COUNT (sizeof(g_invalid) / sizeof(g_invalid[0]))
 
+/* Checks `str` in chunks of `size` bytes. */
+static int valid_in_chunks(const char *str, size_t length, size_t size) {
+    pstrutf8_t state = { 0 };
+    for (size_t i = 0; i < length; i += size) {
+        size_t left = length - i;
+        if (!pstrutf8_feedb(&state, &str[i], left < size ? left : size)) {
+            PF_ASSERT_ALWAYS(!pstrutf8_done(&state));
+            return 0;
+        }
+    }
+    return pstrutf8_done(&state);
+}
+
+int test_unicode_feed(int seed, int rep) {
+    static const char
+        text[] = "abc ž € \U0001F600 a\0b\xED\x9F\xBF\xF4\x8F\xBF\xBF";
+
+    for (size_t size = 1; size <= sizeof(text); size++) {
+        PF_ASSERT_ALWAYS(valid_in_chunks(text, sizeof(text) - 1, size));
+        for (size_t i = 0; i < INVALID_COUNT; i++) {
+            const char *src = g_invalid[i].src;
+            PF_ASSERT_ALWAYS(!valid_in_chunks(src, strlen(src), size));
+        }
+    }
+
+    /* the same as `pstrisutf8` for all sequences of two bytes, and for a third
+       one from each class of bytes */
+    static const char third[] = "a\x80\x90\xA0\xBF\xC3\xFF";
+    for (int i = 0; i < 0x10000; i++) {
+        char bytes[3] = { (char)(i >> 8), (char)i, 0 };
+        for (size_t j = 0; j < sizeof(third); j++) {
+            pstring_t str;
+            bytes[2] = third[j];
+            for (size_t length = 2; length <= 3; length++) {
+                PF_ASSERT_ALWAYS_EQ(pstrwrapb(&str, bytes, length, length), 0);
+                int valid = pstrisutf8(&str);
+                PF_ASSERT_ALWAYS_EQ(valid_in_chunks(bytes, length, 1), valid);
+                PF_ASSERT_ALWAYS_EQ(valid_in_chunks(bytes, length, 2), valid);
+            }
+        }
+    }
+
+    /* invalid bytes are refused before their character is complete */
+    pstrutf8_t state = { 0 };
+    PF_ASSERT_ALWAYS(pstrutf8_done(&state));
+    PF_ASSERT_ALWAYS(pstrutf8_feed(&state, PSTR("a\xED")));
+    PF_ASSERT_ALWAYS(!pstrutf8_done(&state));
+    PF_ASSERT_ALWAYS(pstrutf8_feedb(&state, NULL, 0));
+    PF_ASSERT_ALWAYS(!pstrutf8_done(&state));
+    PF_ASSERT_ALWAYS(!pstrutf8_feed(&state, PSTR("\xA0")));
+
+    /* and nothing is valid after them */
+    PF_ASSERT_ALWAYS(!pstrutf8_feed(&state, PSTR("a")));
+    PF_ASSERT_ALWAYS(!pstrutf8_feed(&state, PSTR("")));
+    PF_ASSERT_ALWAYS(!pstrutf8_done(&state));
+
+    PF_ASSERT_ALWAYS(!pstrutf8_feed(NULL, PSTR("a")));
+    PF_ASSERT_ALWAYS(!pstrutf8_feed(&(pstrutf8_t) { 0 }, NULL));
+    PF_ASSERT_ALWAYS(!pstrutf8_feedb(&(pstrutf8_t) { 0 }, NULL, 1));
+    PF_ASSERT_ALWAYS(!pstrutf8_done(NULL));
+    return 0;
+}
+
 int test_unicode_validate(int seed, int rep) {
     PF_ASSERT_ALWAYS(pstrisutf8(PSTR("")));
     PF_ASSERT_ALWAYS(pstrisutf8(PSTR("abc ž € \U0001F600")));
@@ -720,6 +783,7 @@ int test_unicode_wordwrap(int seed, int rep) {
 
 const pf_test_t suite_unicode[] = {
     { test_unicode_validate, "/pstring/unicode/validate" },
+    { test_unicode_feed, "/pstring/unicode/feed" },
     { test_unicode_count, "/pstring/unicode/count" },
     { test_unicode_truncate, "/pstring/unicode/truncate" },
     { test_unicode_codes, "/pstring/unicode/codes" },
