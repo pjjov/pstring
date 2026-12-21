@@ -554,6 +554,28 @@ PSTR_API int pstrequals(
     const pstring_t *left, const char *right, size_t length
 );
 
+/** Checks if `left` and `right` are equal, ignoring the case of ASCII letters.
+    All other bytes have to be the same, so the strings can hold any data.
+
+    Use these for names that are ASCII by definition, such as protocol headers,
+    schemes and keywords. `pstrcaseequal` follows Unicode, where the Kelvin sign
+    (`U+212A`) is equal to `k`, so names that others see as different would match:
+
+    ```c
+    pstrcaseequals_ascii(&name, "Content-Type", 0);
+    ```
+
+    If `length` is zero, `pstrcaseequals_ascii` uses `strlen` to calculate it,
+    while `pstrcaseequalb_ascii` treats `right` as empty.
+*/
+PSTR_API int pstrcaseequal_ascii(const pstring_t *left, const pstring_t *right);
+PSTR_API int pstrcaseequals_ascii(
+    const pstring_t *left, const char *right, size_t length
+);
+PSTR_API int pstrcaseequalb_ascii(
+    const pstring_t *left, const char *right, size_t length
+);
+
 /** Compares `left` and `right` lexicographically, returning:
     - a negative number if `left` should appear before `right`.
     - a positive number if `left` should appear after `right`.

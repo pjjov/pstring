@@ -1278,6 +1278,43 @@ static int nat_sign(int value) { return (value > 0) - (value < 0); }
 
 #define NAT(fn, a, b) nat_sign(fn(PSTR(a), PSTR(b)))
 
+int test_pstring_caseequal_ascii(int seed, int rep) {
+    PF_ASSERT_ALWAYS(pstrcaseequal_ascii(PSTR("Host"), PSTR("hOST")));
+    PF_ASSERT_ALWAYS(!pstrcaseequal_ascii(PSTR("Host"), PSTR("Hosts")));
+    PF_ASSERT_ALWAYS(!pstrcaseequal_ascii(PSTR("Host"), PSTR("Most")));
+    PF_ASSERT_ALWAYS(pstrcaseequal_ascii(PSTR(""), PSTR("")));
+
+    /* null characters don't end the comparison */
+    PF_ASSERT_ALWAYS(pstrcaseequal_ascii(PSTR("a\0B"), PSTR("A\0b")));
+    PF_ASSERT_ALWAYS(!pstrcaseequal_ascii(PSTR("a\0b"), PSTR("a\0c")));
+
+    /* the Kelvin sign and other letters are not folded */
+    PF_ASSERT_ALWAYS(!pstrcaseequals_ascii(PSTR("\xE2\x84\xAA"), "k", 0));
+    PF_ASSERT_ALWAYS(!pstrcaseequals_ascii(PSTR("Ž"), "ž", 0));
+
+    /* exactly the letters are folded */
+    for (int i = 0; i < 256; i++) {
+        for (int j = 0; j < 256; j++) {
+            char l = (char)i, r = (char)j;
+            int li = i >= 'A' && i <= 'Z' ? i + 32 : i;
+            int ri = j >= 'A' && j <= 'Z' ? j + 32 : j;
+            pstring_t left;
+            PF_ASSERT_ALWAYS_EQ(pstrwrapb(&left, &l, 1, 1), 0);
+            PF_ASSERT_ALWAYS_EQ(pstrcaseequalb_ascii(&left, &r, 1), li == ri);
+        }
+    }
+
+    PF_ASSERT_ALWAYS(pstrcaseequals_ascii(PSTR("GZIP"), "gzip", 0));
+    PF_ASSERT_ALWAYS(pstrcaseequals_ascii(PSTR("GZIP"), "gzip, br", 4));
+    PF_ASSERT_ALWAYS(pstrcaseequalb_ascii(PSTR("GZIP"), "gzip, br", 4));
+    PF_ASSERT_ALWAYS(!pstrcaseequalb_ascii(PSTR("GZIP"), "gzip", 0));
+    PF_ASSERT_ALWAYS(pstrcaseequalb_ascii(PSTR(""), "gzip", 0));
+    PF_ASSERT_ALWAYS(pstrcaseequalb_ascii(PSTR(""), NULL, 0));
+    PF_ASSERT_ALWAYS(!pstrcaseequals_ascii(PSTR("a"), NULL, 0));
+    PF_ASSERT_ALWAYS(!pstrcaseequalb_ascii(PSTR("a"), NULL, 1));
+    return 0;
+}
+
 int test_pstring_natcmp(int seed, int rep) {
     PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "file2", "file10") < 0);
     PF_ASSERT_ALWAYS(NAT(pstrnatcmp, "file10", "file2") > 0);
@@ -1458,6 +1495,7 @@ const pf_test_t suite_pstring[] = {
     { test_pstring_drop, "/pstring/drop" },
     { test_pstring_resize, "/pstring/resize" },
     { test_pstring_compare, "/pstring/compare" },
+    { test_pstring_caseequal_ascii, "/pstring/caseequal_ascii" },
     { test_pstring_natcmp, "/pstring/natcmp" },
     { test_pstring_concat, "/pstring/concat" },
     { test_pstring_join, "/pstring/join" },

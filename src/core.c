@@ -530,6 +530,49 @@ int pstrequalb(const pstring_t *left, const char *right, size_t length) {
     return pstrequal(left, &tmp);
 }
 
+static inline unsigned char fold_ascii(char chr) {
+    unsigned char c = (unsigned char)chr;
+    return c >= 'A' && c <= 'Z' ? c | 0x20 : c;
+}
+
+int pstrcaseequal_ascii(const pstring_t *left, const pstring_t *right) {
+    if (left == right)
+        return PSTRING_TRUE;
+
+    size_t length = pstrlen(left);
+    if (length != pstrlen(right))
+        return PSTRING_FALSE;
+    if (length == 0)
+        return PSTRING_TRUE;
+
+    const char *l = pstrbuf(left);
+    const char *r = pstrbuf(right);
+
+    for (size_t i = 0; i < length; i++)
+        if (fold_ascii(l[i]) != fold_ascii(r[i]))
+            return PSTRING_FALSE;
+
+    return PSTRING_TRUE;
+}
+
+int pstrcaseequals_ascii(
+    const pstring_t *left, const char *right, size_t length
+) {
+    pstring_t tmp;
+    if (pstrwrap(&tmp, (char *)right, length, length))
+        return PSTRING_FALSE;
+    return pstrcaseequal_ascii(left, &tmp);
+}
+
+int pstrcaseequalb_ascii(
+    const pstring_t *left, const char *right, size_t length
+) {
+    pstring_t tmp = { 0 };
+    if (length > 0 && pstrwrapb(&tmp, (char *)right, length, length))
+        return PSTRING_FALSE;
+    return pstrcaseequal_ascii(left, &tmp);
+}
+
 int pstrcmps(const pstring_t *left, const char *right, size_t length) {
     pstring_t tmp;
     if (pstrwrap(&tmp, (char *)right, length, length))
