@@ -58,8 +58,8 @@ static char base2num(const pstring_t *table, char chr) {
     return match ? match - pstrbuf(table) : pstrlen(table);
 }
 
-int pstrdec_base64table(
-    pstring_t *dst, const pstring_t *src, const pstring_t *table
+static int decode_base64(
+    pstring_t *dst, const pstring_t *src, const pstring_t *table, int strict
 ) {
     if (!dst || !src || !table || pstrlen(table) != 64)
         return PSTRTHROW_EINVAL;
@@ -70,6 +70,10 @@ int pstrdec_base64table(
        below reads one byte before the (empty) buffer */
     if (len == 0)
         return PSTRING_OK;
+
+    /* with padding, the length is always a multiple of four */
+    if (strict && len % 4 != 0)
+        return PSTRTHROW_EDECODE;
 
     if (pstrreserve(dst, (len / 4 + 1) * 3))
         return PSTRTHROW_ENOMEM;
@@ -108,7 +112,7 @@ int pstrdec_base64table(
         v[1] = base2num(table, chr[1]);
         v[2] = base2num(table, chr[2]);
 
-        if (v[0] >= 64 || v[1] >= 64 || v[2] >= 64)
+        if (v[0] >= 64 || v[1] >= 64 || v[2] >= 64 || (strict && (v[2] & 0x03)))
             return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         *out++ = (v[0] << 2) | ((v[1] & 0x30) >> 4);
@@ -117,7 +121,7 @@ int pstrdec_base64table(
         v[0] = base2num(table, chr[0]);
         v[1] = base2num(table, chr[1]);
 
-        if (v[0] >= 64 || v[1] >= 64)
+        if (v[0] >= 64 || v[1] >= 64 || (strict && (v[1] & 0x0F)))
             return THROW_RESTORE(dst, PSTRTHROW_EDECODE);
 
         *out++ = (v[0] << 2) | ((v[1] & 0x30) >> 4);
@@ -125,6 +129,12 @@ int pstrdec_base64table(
 
     pstr__setlen(dst, out - pstrbuf(dst));
     return PSTRING_OK;
+}
+
+int pstrdec_base64table(
+    pstring_t *dst, const pstring_t *src, const pstring_t *table
+) {
+    return decode_base64(dst, src, table, PSTRING_FALSE);
 }
 
 static const pstring_t base64_table = PSTRWRAP(
@@ -149,6 +159,10 @@ int pstrenc_base64url(pstring_t *dst, const pstring_t *src) {
 
 int pstrdec_base64(pstring_t *dst, const pstring_t *src) {
     return pstrdec_base64table(dst, src, &base64_table);
+}
+
+int pstrdec_base64_strict(pstring_t *dst, const pstring_t *src) {
+    return decode_base64(dst, src, &base64_table, PSTRING_TRUE);
 }
 
 int pstrdec_base64url(pstring_t *dst, const pstring_t *src) {

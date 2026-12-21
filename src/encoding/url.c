@@ -7,22 +7,31 @@
 
 #include "common.h"
 
-static inline int is_url_safe(char c) {
+static inline int is_alnum(unsigned char c) {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-        || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '~'
-        || c == '.';
+        || (c >= '0' && c <= '9');
 }
 
 int pstrenc_url(pstring_t *dst, const pstring_t *src) {
-    if (!dst || !src)
+    return pstrenc_url_safe(dst, src, "-._~");
+}
+
+int pstrenc_url_safe(pstring_t *dst, const pstring_t *src, const char *safe) {
+    if (!dst || !src || !safe)
         return PSTRTHROW_EINVAL;
+
+    char keep[256];
+    for (int c = 0; c < 256; c++)
+        keep[c] = (char)is_alnum((unsigned char)c);
+    for (; *safe; safe++)
+        keep[(unsigned char)*safe] = 1;
 
     const char *in = pstrbuf(src);
     size_t length = pstrlen(src);
     size_t required = length;
 
     for (size_t i = 0; i < length; i++)
-        if (!is_url_safe(in[i]))
+        if (!keep[(unsigned char)in[i]])
             required += 2;
 
     if (pstrreserve(dst, required))
@@ -32,7 +41,7 @@ int pstrenc_url(pstring_t *dst, const pstring_t *src) {
     char *out = pstrend(dst);
 
     for (size_t i = 0; i < length; i++) {
-        if (is_url_safe(in[i])) {
+        if (keep[(unsigned char)in[i]]) {
             *out++ = in[i];
         } else {
             *out++ = '%';

@@ -33,6 +33,19 @@ static void fuzz_utf(const pstring_t *src, int endian) {
     pstrfree(&out);
 }
 
+/* the strict decoder accepts exactly what the encoder writes */
+static void fuzz_base64_strict(const pstring_t *src) {
+    pstring_t decoded = { 0 }, encoded = { 0 };
+
+    if (pstrdec_base64_strict(&decoded, src) == PSTRING_OK) {
+        CHECK(0 == pstrenc_base64(&encoded, &decoded));
+        CHECK(pstrequal(&encoded, src));
+    }
+
+    pstrfree(&decoded);
+    pstrfree(&encoded);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (size == 0)
         return 0;
@@ -57,6 +70,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     }
 
     fuzz_utf(&src, data[0] & 1);
+    fuzz_base64_strict(&src);
     pstrfree(&encoded);
     pstrfree(&decoded);
     return 0;

@@ -60,6 +60,71 @@ int test_encoding_url(int seed, int rep) {
     return 0;
 }
 
+#define PATH_SAFE "/-._~!$&'()*+,;=:@"
+
+static int enc_path(pstring_t *dst, const pstring_t *src) {
+    return pstrenc_url_safe(dst, src, PATH_SAFE);
+}
+
+static int enc_alnum(pstring_t *dst, const pstring_t *src) {
+    return pstrenc_url_safe(dst, src, "");
+}
+
+static int enc_bytes(pstring_t *dst, const pstring_t *src) {
+    return pstrenc_url_safe(dst, src, "\xC5");
+}
+
+int test_encoding_url_safe(int seed, int rep) {
+    pstring_t dst = { 0 };
+
+    TEST_ENCODING(enc_path, "/a b/c;d=1/ž?#", "/a%20b/c;d=1/%C5%BE%3F%23");
+    TEST_ENCODING(enc_path, PATH_SAFE, PATH_SAFE);
+    TEST_ENCODING(enc_path, "a\0%", "a%00%25");
+    TEST_ENCODING(enc_path, "", "");
+    TEST_ENCODING(enc_alnum, "azAZ09-._~", "azAZ09%2D%2E%5F%7E");
+    TEST_ENCODING(enc_bytes, "\xC5\xBE", "\xC5%BE");
+
+    PF_ASSERT_ALWAYS_EQ(pstrenc_url_safe(NULL, PSTR("a"), ""), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrenc_url_safe(&dst, NULL, ""), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(
+        pstrenc_url_safe(&dst, PSTR("a"), NULL), PSTRING_EINVAL
+    );
+    pstrfree(&dst);
+
+    /* appending to a buffer of known size, without allocating */
+    char buffer[8] = "";
+    PF_ASSERT_ALWAYS_EQ(pstrwrapb(&dst, buffer, 0, sizeof(buffer) - 1), 0);
+    PF_ASSERT_ALWAYS_EQ(enc_path(&dst, PSTR("/a")), 0);
+    PF_ASSERT_ALWAYS_EQ(enc_path(&dst, PSTR("/ b")), 0);
+    PF_ASSERT_ALWAYS(pstrbuf(&dst) == buffer);
+    PF_ASSERT_ALWAYS(pstrequals(&dst, "/a/%20b", 0));
+    PF_ASSERT_ALWAYS_EQ(enc_path(&dst, PSTR("c")), PSTRING_ENOMEM);
+    PF_ASSERT_ALWAYS(pstrequals(&dst, "/a/%20b", 0));
+    return 0;
+}
+
+int test_encoding_base64_strict(int seed, int rep) {
+    pstring_t dst = { 0 };
+
+    TEST_ENCODING(pstrdec_base64_strict, "", "");
+    TEST_ENCODING(pstrdec_base64_strict, "fg==", "~");
+    TEST_ENCODING(pstrdec_base64_strict, "fn4=", "~~");
+    TEST_ENCODING(pstrdec_base64_strict, "fn5+", "~~~");
+    TEST_ENCODING(
+        pstrdec_base64_strict, "dGhlIHNhbXBsZSBub25jZQ==", "the sample nonce"
+    );
+
+    /* the lenient decoder ignores the unused bits */
+    TEST_ENCODING(pstrdec_base64, "fh==", "~");
+    TEST_ENCODING(pstrdec_base64, "fn5=", "~~");
+
+    PF_ASSERT_ALWAYS_EQ(pstrdec_base64_strict(NULL, NULL), PSTRING_EINVAL);
+    PF_ASSERT_ALWAYS_EQ(pstrdec_base64_strict(&dst, NULL), PSTRING_EINVAL);
+
+    pstrfree(&dst);
+    return 0;
+}
+
 int test_encoding_base64(int seed, int rep) {
     pstring_t dst = { 0 };
 
@@ -419,12 +484,14 @@ int test_encoding_roundtrip(int seed, int rep) {
     } codecs[] = {
         { pstrenc_base32, pstrdec_base32 },
         { pstrenc_base64, pstrdec_base64 },
+        { pstrenc_base64, pstrdec_base64_strict },
         { pstrenc_base64url, pstrdec_base64url },
         { pstrenc_base64url_nopad, pstrdec_base64url_nopad },
         { pstrenc_cstring, pstrdec_cstring },
         { pstrenc_hex, pstrdec_hex },
         { pstrenc_json, pstrdec_json },
         { pstrenc_url, pstrdec_url },
+        { enc_path, pstrdec_url },
         { pstrenc_xml, pstrdec_xml },
         { pstrenc_html, pstrdec_html },
     };
@@ -467,6 +534,17 @@ int test_encoding_invalid(int seed, int rep) {
         { pstrdec_base64, "abcde" },
         { pstrdec_base64, "ab-_" },
         { pstrdec_base64, "a===" },
+        { pstrdec_base64_strict, "fg" },
+        { pstrdec_base64_strict, "fg=" },
+        { pstrdec_base64_strict, "fn4" },
+        { pstrdec_base64_strict, "fh==" },
+        { pstrdec_base64_strict, "fn5=" },
+        { pstrdec_base64_strict, "f===" },
+        { pstrdec_base64_strict, "====" },
+        { pstrdec_base64_strict, "fg==fg==" },
+        { pstrdec_base64_strict, "fn5+====" },
+        { pstrdec_base64_strict, "fn5-" },
+        { pstrdec_base64_strict, "fg==\n" },
         { pstrdec_base64url, "ab+/" },
         { pstrdec_hex, "zz" },
         { pstrdec_base64url_nopad, "fg==" },
@@ -647,7 +725,9 @@ int test_encoding_restore(int seed, int rep) {
 const pf_test_t suite_encoding[] = {
     { test_encoding_hex, "/pstring/encoding/hex" },
     { test_encoding_url, "/pstring/encoding/url" },
+    { test_encoding_url_safe, "/pstring/encoding/url_safe" },
     { test_encoding_base64, "/pstring/encoding/base64" },
+    { test_encoding_base64_strict, "/pstring/encoding/base64_strict" },
     { test_encoding_cstring, "/pstring/encoding/cstring" },
     { test_encoding_restore, "/pstring/encoding/restore" },
     { test_encoding_utf8, "/pstring/encoding/utf8" },

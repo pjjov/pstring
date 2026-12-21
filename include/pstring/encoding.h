@@ -112,6 +112,30 @@ PSTR_API int pstrdec_hex(pstring_t *dst, const pstring_t *src);
 PSTR_API int pstrenc_url(pstring_t *dst, const pstring_t *src);
 PSTR_API int pstrdec_url(pstring_t *dst, const pstring_t *src);
 
+/** Encodes `src` like `pstrenc_url`, but only leaves ASCII letters, digits and
+    the characters in `safe` as they are. `pstrenc_url` escapes everything that
+    could have a meaning in a URL, which is right for a single component. Use
+    this function for text that contains delimiters, such as a whole path:
+
+    ```c
+    pstrenc_url_safe(&url, &path, "/-._~!$&'()*+,;=:@");
+    ```
+
+    Nothing else is implied, so `safe` should usually include `-._~`, which
+    never need escaping. It's a set of bytes: a null character is always escaped,
+    and if `safe` contains `%`, the result can't be decoded reliably. Decode with
+    `pstrdec_url`.
+
+    No memory is allocated if the result fits in the capacity of `dst`, so it
+    can also be a slice of a buffer. Three times the length of `src` is always
+    enough.
+
+    Errors: EINVAL, ENOMEM.
+*/
+PSTR_API int pstrenc_url_safe(
+    pstring_t *dst, const pstring_t *src, const char *safe
+);
+
 /** Encodes/decodes RFC 4648 base32 (the `A-Z2-7` alphabet, `=` padding).
     Unlike base64, base32's alphabet avoids visually ambiguous characters
     (no `0`/`O`, `1`/`I`/`l`) and is case-insensitive on decode, which is
@@ -129,6 +153,14 @@ PSTR_API int pstrdec_base32(pstring_t *dst, const pstring_t *src);
 */
 PSTR_API int pstrenc_base64(pstring_t *dst, const pstring_t *src);
 PSTR_API int pstrdec_base64(pstring_t *dst, const pstring_t *src);
+
+/** Decodes `src` like `pstrdec_base64`, but only accepts what `pstrenc_base64`
+    writes: padding is required, and the unused bits of the last character have
+    to be zero. Each sequence of bytes then has exactly one encoding, so
+    different strings never decode to the same bytes.
+    Errors: EINVAL, ENOMEM, EDECODE.
+*/
+PSTR_API int pstrdec_base64_strict(pstring_t *dst, const pstring_t *src);
 
 /** Encodes/decodes `src` as a URL-safe Base64-encoded string.
 
