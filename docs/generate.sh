@@ -34,6 +34,7 @@ for header in include/pstring/**/*.h; do
     "$nanodoc" -k docs/nanodoc.keywords -f md \
         -o "docs/reference/$name.md" "$header"
     "$nanodoc" -k docs/nanodoc.keywords -f man --synopsis \
+        --include-dir=include --man-name="$name" \
         --man-source="pstring $version" --man-manual="pstring manual" \
         -o "docs/manual/$name.3" "$header"
 done
