@@ -1,62 +1,42 @@
-.TH "CUSTOMIZABLE WORD EXPANSION INSPIRED BY <WORDEXP.H>." "3" "" "pstring 2.0" "pstring manual"
+.TH "PSTRING\-WORDEXP" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-Customizable word expansion inspired by <wordexp.h>. \- Expands a string into words, like a POSIX shell does with the arguments of a command: c pstrarray_t words = { 0 }; int rc = pstrexpand( &words, PSTR("~/src .{c,h} \e"$NAME\e" $((1 + 2))"), 0, NULL ); if (rc == PSTRING_OK) pstrarray_free(&words);  These steps are done in order: 1.
+pstring\-wordexp \- Customizable word expansion inspired by <wordexp.h>.
 .SH SYNOPSIS
 .nf
-\fB#include <wordexp.h>\fR
+\fB#include <pstring/wordexp.h>\fR
 .fi
 .PP
 .nf
 \fBenum pstrexpand_hook {
-
     PSTREXPAND_NONE,
-
     PSTREXPAND_NAMED,
-
     PSTREXPAND_BRACE,
-
     PSTREXPAND_CMD_PAREN,
-
     PSTREXPAND_CMD_TICK,
-
     PSTREXPAND_ARITHMETIC,
-
     PSTREXPAND_TILDE,
-
     PSTREXPAND_STATUS,
-
     PSTREXPAND_PID,
-
     PSTREXPAND_IFS,
-
     PSTREXPAND_GLOB,
-
     PSTREXPAND_TRIM,
 };\fR
 .fi
 .PP
 .nf
 \fBenum pstrexpand_flags {
-
     PSTREXPAND_UNDEF = 0x1,
-
     PSTREXPAND_REUSE = 0x2,
-
     PSTREXPAND_APPEND = 0x8,
-
     PSTREXPAND_CMD = 0x10,
 };\fR
 .fi
 .PP
 .nf
 \fBenum pstrexpand_error {
-
     PSTREXPAND_BADCHAR = \-200,
-
     PSTREXPAND_BADVAL = \-201,
-
     PSTREXPAND_CMDSUB = \-202,
-
     PSTREXPAND_SYNTAX = \-203,
 };\fR
 .fi
@@ -148,14 +128,92 @@ Kinds of expansions, passed to the callback as \fBkind\fR.
 Unless noted otherwise, \fBdst\fR is a \fBpstring_t *\fR that the result should be
 added to, and \fBsrc\fR is a \fBpstring_t *\fR slice with the text to expand, which
 is not null\-terminated.
+.PP
+\fBValues\fR
+.TP
+\fIPSTREXPAND_NONE\fR
+Never used.
+.TP
+\fIPSTREXPAND_NAMED\fR
+\fB$NAME\fR: \fBsrc\fR is the name.
+.TP
+\fIPSTREXPAND_BRACE\fR
+\fB${...}\fR: \fBsrc\fR is the text between the braces.
+.TP
+\fIPSTREXPAND_CMD_PAREN\fR
+\fB$(...)\fR: \fBsrc\fR is the command.
+.TP
+\fIPSTREXPAND_CMD_TICK\fR
+\fB`...`\fR: \fBsrc\fR is the command, including any backslashes.
+.TP
+\fIPSTREXPAND_ARITHMETIC\fR
+\fB$((...))\fR: \fBsrc\fR is the expression.
+.TP
+\fIPSTREXPAND_TILDE\fR
+\fB~\fR or \fB~user\fR: \fBsrc\fR is the name of the user, which can be empty.
+.TP
+\fIPSTREXPAND_STATUS\fR
+\fB$?\fR: \fBsrc\fR is \fBNULL\fR. The default callback always adds \fB0\fR.
+.TP
+\fIPSTREXPAND_PID\fR
+\fB$$\fR: \fBsrc\fR is \fBNULL\fR.
+.TP
+\fIPSTREXPAND_IFS\fR
+The characters that separate words: \fBsrc\fR is \fBNULL\fR. \fBdst\fR is empty and
+can also be replaced with a slice. Return \fBPSTRING_ENOENT\fR to use a
+space, tab and newline.
+.TP
+\fIPSTREXPAND_GLOB\fR
+A word with wildcards: \fBsrc\fR is a pattern for \fBpstrglob\fR, in which
+quoted wildcards and all backslashes are escaped. \fBdst\fR is a
+\fBpstrarray_t *\fR, to which the matching words are added as owned
+strings. If the callback adds nothing, the word is removed.
+.TP
+\fIPSTREXPAND_TRIM\fR
+Pattern removal: \fBsrc\fR is a \fBpstrexpand_trim_t *\fR. It's never used for
+calling the callback, but \fBpstrexpand_default_cb\fR accepts it, to help
+with implementing \fBPSTREXPAND_BRACE\fR.
 .SS pstrexpand_flags
 .PP
 Flags for the \fBpstrexpand\fR family of functions. They are also passed to the
 callback, which is responsible for \fBPSTREXPAND_UNDEF\fR and
 \fBPSTREXPAND_CMD\fR.
+.PP
+\fBValues\fR
+.TP
+\fIPSTREXPAND_UNDEF\fR
+Fail with \fBPSTREXPAND_BADVAL\fR if a variable is not set, instead of
+replacing it with an empty string.
+.TP
+\fIPSTREXPAND_REUSE\fR
+Free the words that are already in \fBdst\fR before replacing them.
+.TP
+\fIPSTREXPAND_APPEND\fR
+Add words to the end of \fBdst\fR, keeping the ones that are already in it.
+This flag has priority over \fBPSTREXPAND_REUSE\fR.
+.TP
+\fIPSTREXPAND_CMD\fR
+Run commands with the shell, instead of failing with
+\fBPSTREXPAND_CMDSUB\fR.
 .SS pstrexpand_error
 .PP
 Error codes of the default callback, which mirror <wordexp.h> codes.
+.PP
+\fBValues\fR
+.TP
+\fIPSTREXPAND_BADCHAR\fR
+Never returned: an unquoted \fB|\fR, \fB&\fR, \fB;\fR, \fB<\fR, \fB>\fR or newline gives
+\fBPSTRING_EINVAL\fR.
+.TP
+\fIPSTREXPAND_BADVAL\fR
+A variable is not set (with \fBPSTREXPAND_UNDEF\fR or \fB${NAME:?word}\fR) or
+it's not a number in an arithmetic expression.
+.TP
+\fIPSTREXPAND_CMDSUB\fR
+A command is not allowed (without \fBPSTREXPAND_CMD\fR) or can't be run.
+.TP
+\fIPSTREXPAND_SYNTAX\fR
+Invalid syntax of an arithmetic expression.
 .SS pstrexpand_trim_t
 .PP
 Payload passed as \fBsrc\fR to a callback invoked with kind ==

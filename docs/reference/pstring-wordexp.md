@@ -52,29 +52,17 @@ In that case, `PSTRING_NO_SHELL` is defined and nothing below is available.
 
 ```c
 enum pstrexpand_hook {
-
     PSTREXPAND_NONE,
-
     PSTREXPAND_NAMED,
-
     PSTREXPAND_BRACE,
-
     PSTREXPAND_CMD_PAREN,
-
     PSTREXPAND_CMD_TICK,
-
     PSTREXPAND_ARITHMETIC,
-
     PSTREXPAND_TILDE,
-
     PSTREXPAND_STATUS,
-
     PSTREXPAND_PID,
-
     PSTREXPAND_IFS,
-
     PSTREXPAND_GLOB,
-
     PSTREXPAND_TRIM,
 };
 ```
@@ -85,26 +73,54 @@ Unless noted otherwise, `dst` is a `pstring_t *` that the result should be
 added to, and `src` is a `pstring_t *` slice with the text to expand, which
 is not null-terminated.
 
+**Values**
+
+- `PSTREXPAND_NONE` — Never used.
+- `PSTREXPAND_NAMED` — `$NAME`: `src` is the name.
+- `PSTREXPAND_BRACE` — `${...}`: `src` is the text between the braces.
+- `PSTREXPAND_CMD_PAREN` — `$(...)`: `src` is the command.
+- `PSTREXPAND_CMD_TICK` — `` `...` ``: `src` is the command, including any backslashes.
+- `PSTREXPAND_ARITHMETIC` — `$((...))`: `src` is the expression.
+- `PSTREXPAND_TILDE` — `~` or `~user`: `src` is the name of the user, which can be empty.
+- `PSTREXPAND_STATUS` — `$?`: `src` is `NULL`. The default callback always adds `0`.
+- `PSTREXPAND_PID` — `$$`: `src` is `NULL`.
+- `PSTREXPAND_IFS` — The characters that separate words: `src` is `NULL`. `dst` is empty and
+  can also be replaced with a slice. Return `PSTRING_ENOENT` to use a
+  space, tab and newline.
+- `PSTREXPAND_GLOB` — A word with wildcards: `src` is a pattern for `pstrglob`, in which
+  quoted wildcards and all backslashes are escaped. `dst` is a
+  `pstrarray_t *`, to which the matching words are added as owned
+  strings. If the callback adds nothing, the word is removed.
+- `PSTREXPAND_TRIM` — Pattern removal: `src` is a `pstrexpand_trim_t *`. It's never used for
+  calling the callback, but [`pstrexpand_default_cb`](#pstrexpand_default_cb) accepts it, to help
+  with implementing `PSTREXPAND_BRACE`.
+
 <a id="pstrexpand_flags"></a>
 
 ## `pstrexpand_flags`
 
 ```c
 enum pstrexpand_flags {
-
     PSTREXPAND_UNDEF = 0x1,
-
     PSTREXPAND_REUSE = 0x2,
-
     PSTREXPAND_APPEND = 0x8,
-
     PSTREXPAND_CMD = 0x10,
 };
 ```
 
-Flags for the `pstrexpand` family of functions. They are also passed to the
+Flags for the [`pstrexpand`](#pstrexpand) family of functions. They are also passed to the
 callback, which is responsible for `PSTREXPAND_UNDEF` and
 `PSTREXPAND_CMD`.
+
+**Values**
+
+- `PSTREXPAND_UNDEF` — Fail with `PSTREXPAND_BADVAL` if a variable is not set, instead of
+  replacing it with an empty string.
+- `PSTREXPAND_REUSE` — Free the words that are already in `dst` before replacing them.
+- `PSTREXPAND_APPEND` — Add words to the end of `dst`, keeping the ones that are already in it.
+  This flag has priority over `PSTREXPAND_REUSE`.
+- `PSTREXPAND_CMD` — Run commands with the shell, instead of failing with
+  `PSTREXPAND_CMDSUB`.
 
 <a id="pstrexpand_error"></a>
 
@@ -112,18 +128,23 @@ callback, which is responsible for `PSTREXPAND_UNDEF` and
 
 ```c
 enum pstrexpand_error {
-
     PSTREXPAND_BADCHAR = -200,
-
     PSTREXPAND_BADVAL = -201,
-
     PSTREXPAND_CMDSUB = -202,
-
     PSTREXPAND_SYNTAX = -203,
 };
 ```
 
 Error codes of the default callback, which mirror <wordexp.h> codes.
+
+**Values**
+
+- `PSTREXPAND_BADCHAR` — Never returned: an unquoted `|`, `&`, `;`, `<`, `>` or newline gives
+  `PSTRING_EINVAL`.
+- `PSTREXPAND_BADVAL` — A variable is not set (with `PSTREXPAND_UNDEF` or `${NAME:?word}`) or
+  it's not a number in an arithmetic expression.
+- `PSTREXPAND_CMDSUB` — A command is not allowed (without `PSTREXPAND_CMD`) or can't be run.
+- `PSTREXPAND_SYNTAX` — Invalid syntax of an arithmetic expression.
 
 <a id="pstrexpand_trim_t"></a>
 
@@ -156,7 +177,7 @@ typedef int(pstrexpand_fn)(
 );
 ```
 
-Performs one expansion of the given `kind`, see `pstrexpand_hook` for the
+Performs one expansion of the given `kind`, see [`pstrexpand_hook`](#pstrexpand_hook) for the
 meaning of `dst` and `src`. Any result other than `PSTRING_OK` stops the
 expansion and is returned to the caller.
 
@@ -193,10 +214,10 @@ Without `PSTREXPAND_APPEND` and `PSTREXPAND_REUSE`, the previous contents of
 unchanged.
 
 `cb` performs the expansions and receives `user`. For `pstrexpand`, it can be
-`NULL` to use `pstrexpand_default_cb`, and its `user` is always `NULL`.
+`NULL` to use [`pstrexpand_default_cb`](#pstrexpand_default_cb), and its `user` is always `NULL`.
 
 ERANGE, ENOSYS (unknown `${...}` operator), ENOENT (unknown user),
-`pstrexpand_error` codes, any error returned by `cb`.
+[`pstrexpand_error`](#pstrexpand_error) codes, any error returned by `cb`.
 
 **Errors**
 

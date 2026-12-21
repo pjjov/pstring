@@ -27,13 +27,16 @@ Many operations on pstrings are encoding-agnostic, while others assume
 an ASCII or UTF-8 encoding. For those, UTF-16 support is not explicitly
 supported and pstrings need to be converted to UTF-8 for them to work.
 
+- [`pstr_utf16_endian`](#pstr_utf16_endian) — Byte order of UTF-16 text.
 - [`pstrenc_fn`](#pstrenc_fn) — Encoding/decoding function prototype.
 - [`pstrenc`](#pstrenc) — Encodes/decodes `src` using the encoding named `enc`: "base32", "base64", "base64url", "base64url-nopad", "cstring", "hex", "html", "json", "shell", "url", "xml" or one added with `pstrenc_register`.
 - [`pstrenc_register`](#pstrenc_register) — Makes an encoding available by name to `pstrenc`, `pstrdec` and the `%!` option of formatting functions.
 - [`pstrenc_hex`](#pstrenc_hex) — Encodes/Decodes the bytes from `src` as a string of hexadecimal numbers.
 - [`pstrenc_url`](#pstrenc_url) — Encodes/decodes `src` as a URL compatible string.
+- [`pstrenc_url_safe`](#pstrenc_url_safe) — Encodes `src` like `pstrenc_url`, but only leaves ASCII letters, digits and the characters in `safe` as they are.
 - [`pstrenc_base32`](#pstrenc_base32) — Encodes/decodes RFC 4648 base32 (the `A-Z2-7` alphabet, `=` padding).
 - [`pstrenc_base64`](#pstrenc_base64) — Encodes/decodes `src` as a Base64-encoded string.
+- [`pstrdec_base64_strict`](#pstrdec_base64_strict) — Decodes `src` like `pstrdec_base64`, but only accepts what `pstrenc_base64` writes: padding is required, and the unused bits of the last character have to be zero.
 - [`pstrenc_base64url`](#pstrenc_base64url) — Encodes/decodes `src` as a URL-safe Base64-encoded string.
 - [`pstrenc_base64table`](#pstrenc_base64table) — Encodes/decodes `src` as a Base64-encoded string using the provided translation table.
 - [`pstrenc_cstring`](#pstrenc_cstring) — Encodes/decodes an escaped version of `src` into `dst`, which, if surrounded by quotes, is safe to use as a string literal in C source code.
@@ -48,6 +51,26 @@ supported and pstrings need to be converted to UTF-8 for them to work.
 - [`pstr_write_utf8`](#pstr_write_utf8) — Writes a UTF-8 character and stores it in `out`, returning the end of the written byte sequence.
 - [`pstr_read_utf16`](#pstr_read_utf16) — Reads one UTF-16 code unit sequence (one code unit, or a surrogate pair) starting at `chr` and stores the decoded codepoint in `out` if it's not `NULL`.
 - [`pstr_write_utf16`](#pstr_write_utf16) — Writes codepoint `c` as one or two UTF-16 code units (four bytes for a surrogate pair), returning the end of the written sequence.
+
+<a id="pstr_utf16_endian"></a>
+
+## `pstr_utf16_endian`
+
+```c
+enum pstr_utf16_endian {
+    PSTR_UTF16_LE = 0,
+    PSTR_UTF16_BE = 1,
+};
+```
+
+Byte order of UTF-16 text.
+
+**Values**
+
+- `PSTR_UTF16_LE` — Little-endian byte order (the common case: x86/x64, and the
+  default assumed by Windows' `wchar_t`/`UTF-16LE`).
+- `PSTR_UTF16_BE` — Big-endian byte order ("UTF-16BE", also the network/file-format
+  default when no BOM is present, per RFC 2781).
 
 <a id="pstrenc_fn"></a>
 
@@ -70,7 +93,7 @@ int pstrdec(pstring_t *dst, const pstring_t *src, const char *enc);
 
 Encodes/decodes `src` using the encoding named `enc`: "base32", "base64",
 "base64url", "base64url-nopad", "cstring", "hex", "html", "json", "shell",
-"url", "xml" or one added with `pstrenc_register`.
+"url", "xml" or one added with [`pstrenc_register`](#pstrenc_register).
 
 **Errors**
 
@@ -86,7 +109,7 @@ int pstrenc_register(
 );
 ```
 
-Makes an encoding available by name to `pstrenc`, `pstrdec` and the `%!`
+Makes an encoding available by name to [`pstrenc`](#pstrenc), [`pstrdec`](#pstrenc) and the `%!`
 option of formatting functions. One of `enc` and `dec` can be `NULL` if it
 isn't supported. A registered name replaces a built-in one.
 
@@ -138,6 +161,38 @@ Encodes/decodes `src` as a URL compatible string.
 
 EINVAL, ENOMEM, EENCODE, EDECODE.
 
+<a id="pstrenc_url_safe"></a>
+
+## `pstrenc_url_safe`
+
+```c
+int pstrenc_url_safe(
+    pstring_t *dst, const pstring_t *src, const char *safe
+);
+```
+
+Encodes `src` like [`pstrenc_url`](#pstrenc_url), but only leaves ASCII letters, digits and
+the characters in `safe` as they are. [`pstrenc_url`](#pstrenc_url) escapes everything that
+could have a meaning in a URL, which is right for a single component. Use
+this function for text that contains delimiters, such as a whole path:
+
+```c
+pstrenc_url_safe(&url, &path, "/-._~!$&'()*+,;=:@");
+```
+
+Nothing else is implied, so `safe` should usually include `-._~`, which
+never need escaping. It's a set of bytes: a null character is always escaped,
+and if `safe` contains `%`, the result can't be decoded reliably. Decode with
+[`pstrdec_url`](#pstrenc_url).
+
+No memory is allocated if the result fits in the capacity of `dst`, so it
+can also be a slice of a buffer. Three times the length of `src` is always
+enough.
+
+**Errors**
+
+EINVAL, ENOMEM.
+
 <a id="pstrenc_base32"></a>
 
 ## `pstrenc_base32`
@@ -169,6 +224,23 @@ int pstrdec_base64(pstring_t *dst, const pstring_t *src);
 
 Encodes/decodes `src` as a Base64-encoded string. Padding is optional when
 decoding.
+
+**Errors**
+
+EINVAL, ENOMEM, EDECODE.
+
+<a id="pstrdec_base64_strict"></a>
+
+## `pstrdec_base64_strict`
+
+```c
+int pstrdec_base64_strict(pstring_t *dst, const pstring_t *src);
+```
+
+Decodes `src` like [`pstrdec_base64`](#pstrenc_base64), but only accepts what [`pstrenc_base64`](#pstrenc_base64)
+writes: padding is required, and the unused bits of the last character have
+to be zero. Each sequence of bytes then has exactly one encoding, so
+different strings never decode to the same bytes.
 
 **Errors**
 
@@ -270,7 +342,7 @@ Encodes codepoints from `src` as UTF-16 code units into `dst`, using
 surrogate pair (four bytes); a codepoint in the surrogate range
 (`0xD800`-`0xDFFF`) or above `0x10FFFF` is invalid UTF-16 and is
 replaced with the replacement character `U+FFFD`, matching how
-`pstrdec_utf8` already handles invalid input rather than failing.
+[`pstrdec_utf8`](#pstrenc_utf8) already handles invalid input rather than failing.
 
 **Errors**
 
@@ -347,7 +419,7 @@ int pstrdec_html(pstring_t *dst, const pstring_t *src);
 
 Encodes/decodes `src` as a HTML string into `dst`.
 
-Encoding is the same as with `pstrenc_xml`. Decoding also accepts the named
+Encoding is the same as with [`pstrenc_xml`](#pstrenc_xml). Decoding also accepts the named
 characters of HTML 4, such as `&nbsp;` and `&eacute;`. The ones added in
 HTML 5 are an error, except for `&apos;`.
 

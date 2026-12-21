@@ -1,9 +1,16 @@
-.TH "ENCODING AND DECODING FUNCTIONS FOR PSTRINGS." "3" "" "pstring 2.0" "pstring manual"
+.TH "PSTRING\-ENCODING" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-Encoding and decoding functions for pstrings. \- The pstring library supports encoding and decoding many common formats out of the box.
+pstring\-encoding \- Encoding and decoding functions for pstrings.
 .SH SYNOPSIS
 .nf
-\fB#include <encoding.h>\fR
+\fB#include <pstring/encoding.h>\fR
+.fi
+.PP
+.nf
+\fBenum pstr_utf16_endian {
+    PSTR_UTF16_LE = 0,
+    PSTR_UTF16_BE = 1,
+};\fR
 .fi
 .PP
 .nf
@@ -32,6 +39,12 @@ int pstrdec_url(pstring_t *dst, const pstring_t *src);\fR
 .fi
 .PP
 .nf
+\fBint pstrenc_url_safe(
+    pstring_t *dst, const pstring_t *src, const char *safe
+);\fR
+.fi
+.PP
+.nf
 \fBint pstrenc_base32(pstring_t *dst, const pstring_t *src);
 int pstrdec_base32(pstring_t *dst, const pstring_t *src);\fR
 .fi
@@ -39,6 +52,10 @@ int pstrdec_base32(pstring_t *dst, const pstring_t *src);\fR
 .nf
 \fBint pstrenc_base64(pstring_t *dst, const pstring_t *src);
 int pstrdec_base64(pstring_t *dst, const pstring_t *src);\fR
+.fi
+.PP
+.nf
+\fBint pstrdec_base64_strict(pstring_t *dst, const pstring_t *src);\fR
 .fi
 .PP
 .nf
@@ -150,6 +167,19 @@ Many operations on pstrings are encoding\-agnostic, while others assume
 an ASCII or UTF\-8 encoding. For those, UTF\-16 support is not explicitly
 supported and pstrings need to be converted to UTF\-8 for them to work.
 .SH REFERENCE
+.SS pstr_utf16_endian
+.PP
+Byte order of UTF\-16 text.
+.PP
+\fBValues\fR
+.TP
+\fIPSTR_UTF16_LE\fR
+Little\-endian byte order (the common case: x86/x64, and the
+default assumed by Windows' \fBwchar_t\fR/\fBUTF\-16LE\fR).
+.TP
+\fIPSTR_UTF16_BE\fR
+Big\-endian byte order ("UTF\-16BE", also the network/file\-format
+default when no BOM is present, per RFC 2781).
 .SS pstrenc_fn
 .PP
 Encoding/decoding function prototype.
@@ -201,6 +231,31 @@ Encodes/decodes \fBsrc\fR as a URL compatible string.
 \fBErrors\fR
 .PP
 EINVAL, ENOMEM, EENCODE, EDECODE.
+.SS pstrenc_url_safe
+.PP
+Encodes \fBsrc\fR like \fBpstrenc_url\fR, but only leaves ASCII letters, digits and
+the characters in \fBsafe\fR as they are. \fBpstrenc_url\fR escapes everything that
+could have a meaning in a URL, which is right for a single component. Use
+this function for text that contains delimiters, such as a whole path:
+.PP
+.RS 4
+.nf
+pstrenc_url_safe(&url, &path, "/\-._~!$&'()*+,;=:@");
+.fi
+.RE
+.PP
+Nothing else is implied, so \fBsafe\fR should usually include \fB\-._~\fR, which
+never need escaping. It's a set of bytes: a null character is always escaped,
+and if \fBsafe\fR contains \fB%\fR, the result can't be decoded reliably. Decode with
+\fBpstrdec_url\fR.
+.PP
+No memory is allocated if the result fits in the capacity of \fBdst\fR, so it
+can also be a slice of a buffer. Three times the length of \fBsrc\fR is always
+enough.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM.
 .SS pstrenc_base32
 .PP
 Encodes/decodes RFC 4648 base32 (the \fBA\-Z2\-7\fR alphabet, \fB=\fR padding).
@@ -217,6 +272,16 @@ EINVAL, ENOMEM, EENCODE, EDECODE.
 .PP
 Encodes/decodes \fBsrc\fR as a Base64\-encoded string. Padding is optional when
 decoding.
+.PP
+\fBErrors\fR
+.PP
+EINVAL, ENOMEM, EDECODE.
+.SS pstrdec_base64_strict
+.PP
+Decodes \fBsrc\fR like \fBpstrdec_base64\fR, but only accepts what \fBpstrenc_base64\fR
+writes: padding is required, and the unused bits of the last character have
+to be zero. Each sequence of bytes then has exactly one encoding, so
+different strings never decode to the same bytes.
 .PP
 \fBErrors\fR
 .PP

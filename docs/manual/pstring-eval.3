@@ -1,17 +1,19 @@
-.TH "SHELL\-LIKE ARITHMETIC EXPANSION" "3" "" "pstring 2.0" "pstring manual"
+.TH "PSTRING\-EVAL" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-Shell\-like arithmetic expansion \- pstreval parses and evaluates a single arithmetic expression using 64\-bit signed integer arithmetic throughout (matching bash's own $((...)), which has no floating point).
+pstring\-eval \- Shell\-like arithmetic expansion
 .SH SYNOPSIS
 .nf
-\fB#include <eval.h>\fR
+\fB#include <pstring/eval.h>\fR
 .fi
 .PP
 .nf
-\fBtypedef int pstreval_get_fn(long long *out, const pstring_t *name, void *user);\fR
+\fBtypedef int(pstreval_get_fn)(long long *out, const pstring_t *name, void *user);\fR
 .fi
 .PP
 .nf
-\fBtypedef int pstreval_set_fn(const pstring_t *name, long long value, void *user);\fR
+\fBtypedef int(pstreval_set_fn)(
+    const pstring_t *name, long long value, void *user
+);\fR
 .fi
 .PP
 .nf
@@ -64,7 +66,7 @@ unary \fB+ \- ! ~\fR
 .IP \(bu 2
 integer literals: decimal, \fB0x\fR/\fB0X\fR hex, \fB0\fR + octal digits
 .IP \(bu 2
-identifiers, resolved via the \fBresolve\fR/\fBassign\fR callbacks
+identifiers, resolved via the \fBget\fR/\fBset\fR callbacks
 .PP
 Division and modulo by zero are reported as \fBPSTRING_ERANGE\fR rather
 than invoking undefined behaviour.
@@ -78,14 +80,14 @@ evaluated: they don't assign variables or divide by zero.
 This module can be excluded from the library with the \fBshell\fR build option.
 In that case, \fBPSTRING_NO_SHELL\fR is defined and nothing below is available.
 .SH REFERENCE
-.SS long
+.SS pstreval_get_fn
 .PP
 Called for every bare identifier the expression references. Return
 \fBPSTRING_OK\fR and write the variable's current value to \fB*out\fR (\fB0\fR if
 unset is a reasonable default, matching shell semantics), or return an
 error to abort evaluation. May be \fBNULL\fR, in which case every
 identifier evaluates to \fB0\fR.
-.SS const
+.SS pstreval_set_fn
 .PP
 Called when the expression assigns to an identifier (\fBx = 1\fR, \fBx += 2\fR,
 a leading/trailing \fB++\fR/\fB\-\-\fR, ...). May be \fBNULL\fR, in which case

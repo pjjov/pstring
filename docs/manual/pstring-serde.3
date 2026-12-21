@@ -1,9 +1,10 @@
-.TH "SERIALIZATION OF C VALUES THROUGH CALLBACKS." "3" "" "pstring 2.0" "pstring manual"
+'\" t
+.TH "PSTRING\-SERDE" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-Serialization of C values through callbacks. \- This module is a part of the pstring\-serde library, which has to be linked in addition to pstring.
+pstring\-serde \- Serialization of C values through callbacks.
 .SH SYNOPSIS
 .nf
-\fB#include <serde.h>\fR
+\fB#include <pstring/serde.h>\fR
 .fi
 .PP
 .nf
@@ -29,7 +30,6 @@ Serialization of C values through callbacks. \- This module is a part of the pst
 .PP
 .nf
 \fBstruct pserde_t {
-
     allocator_t *allocator;
     bool allow_unknown;
     bool allow_null;
@@ -37,15 +37,12 @@ Serialization of C values through callbacks. \- This module is a part of the pst
     int max_depth;
     FILE *err;
 
-
     bool failed;
     int error;
     pstring_t message;
 
-
     pf_stream_t *stream;
     void *format_data;
-
 
     struct pserde__impl *impl;
 };\fR
@@ -267,7 +264,6 @@ int pserde_item_pstring(pserde_t *s, void *item);\fR
 .PP
 .nf
 \fBenum pserde_format_flag {
-
     PSERDE_FORMAT_TEXT = 1,
 };\fR
 .fi
@@ -285,19 +281,15 @@ int pserde_item_pstring(pserde_t *s, void *item);\fR
     const char *name;
     int flags;
 
-
     int (*open)(pserde_t *s);
     void (*close)(pserde_t *s);
-
 
     int (*begin)(pserde_t *s, int kind);
     int (*end)(pserde_t *s, int kind);
     int (*key)(pserde_t *s, const pstring_t *key);
     int (*scalar)(pserde_t *s, const pstrobj_t *value);
 
-
     int (*read)(pserde_t *s, pserde_scan_t *token);
-
 
     int (*load)(pserde_t *s, pstrobj_t **out);
     int (*save)(const pstrobj_t *obj, pf_stream_t *stream, int indent);
@@ -319,11 +311,47 @@ in addition to \fBpstring\fR. It isn't included by \fB<pstring/pstring.h>\fR.
 A \fBpserde_fn\fR describes the fields of one C struct, and the same callback
 saves, loads and releases it:
 .PP
-| Mode | The callback runs | A field function | Returns |
-| \-\-\-\- | \-\-\-\- | \-\-\-\- | \-\-\-\- |
-| save | once | writes its key and value | false |
-| load | once per key, then once more at the end | reads the value if the key is its name | true when it took the key |
-| release | once | frees what loading allocated | false |
+.TS
+allbox;
+lb lb lb lb 
+l l l l .
+T{
+Mode
+T}	T{
+The callback runs
+T}	T{
+A field function
+T}	T{
+Returns
+T}
+T{
+save
+T}	T{
+once
+T}	T{
+writes its key and value
+T}	T{
+false
+T}
+T{
+load
+T}	T{
+once per key, then once more at the end
+T}	T{
+reads the value if the key is its name
+T}	T{
+true when it took the key
+T}
+T{
+release
+T}	T{
+once
+T}	T{
+frees what loading allocated
+T}	T{
+false
+T}
+.TE
 .PP
 Because a field function returns true only when it takes the pending key,
 a callback can chain them with \fB||\fR or test each one with \fBif\fR. While
@@ -657,6 +685,12 @@ Tokens of the reader of a format.
 .SS pserde_format_flag
 .PP
 Format flags.
+.PP
+\fBValues\fR
+.TP
+\fIPSERDE_FORMAT_TEXT\fR
+Scalars are text: a string field takes any scalar as its text, and
+null is an empty string, list or object.
 .SS pserde_scan_t
 .PP
 One token from a reader. Before each \fBread\fR, \fBkey\fR and \fBscalar\fR point

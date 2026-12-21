@@ -67,7 +67,7 @@ int pstrcapitalize(pstring_t *str);
 ```
 
 Converts the first character of `str` to titlecase and the rest to
-lowercase, in place. Slices are handled like in `pstrtolower`.
+lowercase, in place. Slices are handled like in [`pstrtolower`](#pstrtolower).
 
 **Errors**
 
@@ -83,7 +83,7 @@ int pstrcasefold(pstring_t *str);
 
 Converts `str` to its case folded form, in place. Strings that differ only
 in case have the same folded form, which makes it suitable for dictionary
-keys, but not for displaying. Slices are handled like in `pstrtolower`.
+keys, but not for displaying. Slices are handled like in [`pstrtolower`](#pstrtolower).
 
 **Errors**
 

@@ -56,7 +56,7 @@ EINVAL, ENOENT, EIO, other negated POSIX error codes.
 int pstrwriteatomic(const pstring_t *str, const char *path);
 ```
 
-Writes the entire string `str` to the file at `path` like `pstrwriteall`,
+Writes the entire string `str` to the file at `path` like [`pstrwriteall`](#pstrwriteall),
 but never leaves a partially written file behind. The string is written to
 a temporary file in the same directory, which then replaces `path`. If
 anything fails, the previous file is left unchanged. If `path` is a symbolic
@@ -148,7 +148,7 @@ pstrfree(&line);
 
 Bytes are read one at a time, so nothing after the line is consumed. Streams
 from `pf_stream_from_fd` make a system call for each of them; prefer
-`pstrreader_t`, or `pf_stream_fopen` and `pf_stream_from_file`, which
+[`pstrreader_t`](#pstrreader_t), or `pf_stream_fopen` and `pf_stream_from_file`, which
 are buffered.
 
 After an error, `out` contains the part of the line that was read.
@@ -176,11 +176,11 @@ typedef struct pstrreader {
 ```
 
 Buffered line reader. It reads from its stream in blocks and hands out
-lines as slices of its buffer, so it's much faster than `pstrgetline`
+lines as slices of its buffer, so it's much faster than [`pstrgetline`](#pstrgetline)
 on unbuffered streams, but it reads ahead: the stream's position is past
 the lines that were returned.
 
-The fields are private; initialize it with `pstrreader_init`.
+The fields are private; initialize it with [`pstrreader_init`](#pstrreader_init).
 
 <a id="pstrreader_init"></a>
 
@@ -210,12 +210,12 @@ EINVAL.
 int pstrreader_getline(pstrreader_t *reader, pstring_t *line);
 ```
 
-Reads the next line, like `pstrgetline`: the line ending (`\n` or `\r\n`)
+Reads the next line, like [`pstrgetline`](#pstrgetline): the line ending (`\n` or `\r\n`)
 is not included, the last line doesn't need one, and `PSTRING_ENOENT` is
 returned after the last line.
 
 `line` is replaced with a slice of the reader's buffer, without being
-freed. It stays valid until the next call or `pstrreader_free`.
+freed. It stays valid until the next call or [`pstrreader_free`](#pstrreader_free).
 
 ```c
 pstrreader_t reader;
@@ -244,7 +244,7 @@ int pstrreader_buffered(const pstrreader_t *reader, pstring_t *out);
 Changes `out` to a slice of the data that was read from the stream but
 not returned as a line yet, for example to read a body that follows
 the header lines. The slice is valid until the next call of
-`pstrreader_getline` or `pstrreader_free`.
+[`pstrreader_getline`](#pstrreader_getline) or [`pstrreader_free`](#pstrreader_free).
 
 **Errors**
 

@@ -3,7 +3,7 @@
 This module is a part of the `pstring-serde` library, which has to be linked
 in addition to `pstring`. It isn't included by `<pstring/pstring.h>`.
 
-`pstrobj_t` represents a dynamically typed object which can be saved to and
+[`pstrobj_t`](#pstrobj_t) represents a dynamically typed object which can be saved to and
 loaded from various formats. The whole object is kept in memory.
 
 When a document fails to load, `pserde_last_error()` from
@@ -11,10 +11,11 @@ When a document fails to load, `pserde_last_error()` from
 at line 3`. The cpolyfill exception carries the same message.
 
 Loading, saving, cloning, comparing and merging walk the tree recursively
-and refuse trees nested deeper than `PSTROBJ_MAX_DEPTH` levels (ERANGE, or
-EOBJECT for a document that fails to load). `pstrobj_free` has no limit.
+and refuse trees nested deeper than [`PSTROBJ_MAX_DEPTH`](#pstrobj_max_depth) levels (ERANGE, or
+EOBJECT for a document that fails to load). [`pstrobj_free`](#pstrobj_free) has no limit.
 
 - [`PSTROBJ_MAX_DEPTH`](#pstrobj_max_depth) — Deepest nesting of lists and dicts that loading and saving accept.
+- [`pstrobj_type`](#pstrobj_type) — Types of values held by `pstrobj_t`.
 - [`pstrobj_toml_datetime_kind`](#pstrobj_toml_datetime_kind) — Kinds of `pstrobj_toml_datetime_t`, after the four TOML types.
 - [`pstrobj_toml_datetime_t`](#pstrobj_toml_datetime_t) — A TOML date, time or date-time.
 - [`PSTROBJ_TOML_DATETIME_MAX`](#pstrobj_toml_datetime_max) — Longest text of a `pstrobj_toml_datetime_t`, without the terminator.
@@ -58,7 +59,7 @@ EOBJECT for a document that fails to load). `pstrobj_free` has no limit.
 - [`pstrobj_dict_get`](#pstrobj_dict_get) — Finds an item in `dict` with specified `key`.
 - [`pstrobj_dict_insert`](#pstrobj_dict_insert) — Appends the detached `item` to `dict` with its previously set key.
 - [`pstrobj_dict_put`](#pstrobj_dict_put) — Returns the item with `key` in `dict`, appending a new null item with a copy of the key when there is none.
-- [`pstrobj_dict_remove`](#pstrobj_dict_remove-2) — Removes item with specified key in `dict` and returns it, or NULL if there is none.
+- [`pstrobj_dict_remove`](#pstrobj_dict_remove) — Removes item with specified key in `dict` and returns it, or NULL if there is none.
 - [`pstrobj_dict_free`](#pstrobj_dict_free) — Removes item with specified key in `dict` and frees it.
 
 <a id="pstrobj_max_depth"></a>
@@ -71,24 +72,53 @@ EOBJECT for a document that fails to load). `pstrobj_free` has no limit.
 
 Deepest nesting of lists and dicts that loading and saving accept.
 
+<a id="pstrobj_type"></a>
+
+## `pstrobj_type`
+
+```c
+enum pstrobj_type {
+    PSTROBJ_NULL,
+    PSTROBJ_BOOL,
+    PSTROBJ_LONG,
+    PSTROBJ_ULONG,
+    PSTROBJ_DOUBLE,
+    PSTROBJ_STRING,
+    PSTROBJ_LIST,
+    PSTROBJ_DICT,
+    PSTROBJ_POINTER,
+    PSTROBJ_TOML_DATETIME,
+};
+```
+
+Types of values held by [`pstrobj_t`](#pstrobj_t).
+
+**Values**
+
+- `PSTROBJ_ULONG` — An integer larger than `INT64_MAX`. The others are `PSTROBJ_LONG`.
+- `PSTROBJ_TOML_DATETIME` — A TOML date, time or date-time, in `as.toml_datetime`.
+
 <a id="pstrobj_toml_datetime_kind"></a>
 
 ## `pstrobj_toml_datetime_kind`
 
 ```c
 enum pstrobj_toml_datetime_kind {
-
     PSTROBJ_TOML_OFFSET_DATETIME,
-
     PSTROBJ_TOML_LOCAL_DATETIME,
-
     PSTROBJ_TOML_LOCAL_DATE,
-
     PSTROBJ_TOML_LOCAL_TIME,
 };
 ```
 
-Kinds of `pstrobj_toml_datetime_t`, after the four TOML types.
+Kinds of [`pstrobj_toml_datetime_t`](#pstrobj_toml_datetime_t), after the four TOML types.
+
+**Values**
+
+- `PSTROBJ_TOML_OFFSET_DATETIME` — `1979-05-27T07:32:00Z` or `1979-05-27T00:32:00-07:00`.
+- `PSTROBJ_TOML_LOCAL_DATETIME` — `1979-05-27T07:32:00`.
+- `PSTROBJ_TOML_LOCAL_DATE` — `1979-05-27`.
+- `PSTROBJ_TOML_LOCAL_TIME` — `07:32:00`.
 
 <a id="pstrobj_toml_datetime_t"></a>
 
@@ -96,17 +126,11 @@ Kinds of `pstrobj_toml_datetime_t`, after the four TOML types.
 
 ```c
 typedef struct pstrobj_toml_datetime_t {
-
     int16_t year;
-
     uint8_t month, day;
-
     uint8_t hour, minute, second;
-
     uint8_t kind;
-
     int16_t offset;
-
     uint32_t nanosecond;
 } pstrobj_toml_datetime_t;
 ```
@@ -114,6 +138,18 @@ typedef struct pstrobj_toml_datetime_t {
 A TOML date, time or date-time. The fields that `kind` doesn't use are
 0: a local date has no time, a local time has no date, and only an offset
 date-time has an offset.
+
+**Members**
+
+- `year` — 0 to 9999.
+- `month` — 1 to 12, and 1 to the length of the month.
+- `day` — 1 to 12, and 1 to the length of the month.
+- `hour` — 0 to 23, 0 to 59, and 0 to 60 (a leap second).
+- `minute` — 0 to 23, 0 to 59, and 0 to 60 (a leap second).
+- `second` — 0 to 23, 0 to 59, and 0 to 60 (a leap second).
+- `kind` — A [`pstrobj_toml_datetime_kind`](#pstrobj_toml_datetime_kind).
+- `offset` — Minutes east of UTC, -1439 to 1439. `Z` is 0.
+- `nanosecond` — Fraction of the second, 0 to 999999999.
 
 <a id="pstrobj_toml_datetime_max"></a>
 
@@ -123,7 +159,7 @@ date-time has an offset.
 #define PSTROBJ_TOML_DATETIME_MAX 35
 ```
 
-Longest text of a `pstrobj_toml_datetime_t`, without the terminator.
+Longest text of a [`pstrobj_toml_datetime_t`](#pstrobj_toml_datetime_t), without the terminator.
 
 <a id="pstrobj_t"></a>
 
@@ -343,7 +379,7 @@ int pstrobj_save_xml_pretty(
 ```
 
 Saves `obj` as XML inside a `<root>` element, the reverse of
-`pstrobj_load_xml`: dict items become elements named after their keys,
+[`pstrobj_load_xml`](#pstrobj_load_xml): dict items become elements named after their keys,
 list items become `<item>` elements, and null becomes an empty element.
 In a dict, a scalar under an `@name` key becomes an attribute and a
 scalar under `#text` becomes text. Keys that aren't valid XML names are
@@ -845,7 +881,7 @@ pstrobj_set_int(pstrobj_dict_puts(dict, "port", 0), 8080);
 
 EINVAL, EOBJECT, ENOMEM.
 
-<a id="pstrobj_dict_remove-2"></a>
+<a id="pstrobj_dict_remove"></a>
 
 ## `pstrobj_dict_remove`
 

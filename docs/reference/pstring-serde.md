@@ -3,7 +3,7 @@
 This module is a part of the `pstring-serde` library, which has to be linked
 in addition to `pstring`. It isn't included by `<pstring/pstring.h>`.
 
-A `pserde_fn` describes the fields of one C struct, and the same callback
+A [`pserde_fn`](#pserde_fn) describes the fields of one C struct, and the same callback
 saves, loads and releases it:
 
 | Mode | The callback runs | A field function | Returns |
@@ -18,7 +18,7 @@ saving, every field returns false, so the whole chain runs and keys are
 written in the order of the callback.
 
 Field functions never throw and never return error codes. Errors are
-recorded in the `pserde_t`, with the JSON Pointer of the value
+recorded in the [`pserde_t`](#pserde_t), with the JSON Pointer of the value
 (`/server/port: expected an integer in 1..65535`), and a run returns the
 first one. Loading continues after an invalid value or unknown key, so a
 document reports all of its mistakes at once; syntax errors, running out
@@ -62,13 +62,13 @@ pserde_release(config_fields, &cfg, NULL);
 
 Keys follow the naming of `pstrobj_load_xml`: in XML, `"@id"` is an
 attribute and `"#text"` the text of an element; in JSON both are plain
-keys. The `"obj"` backend (`pserde_save_obj`, `pserde_load_obj`) saves to
+keys. The `"obj"` backend ([`pserde_save_obj`](#pserde_save_obj), [`pserde_load_obj`](#pserde_save_obj)) saves to
 and loads from a `pstrobj_t` tree, which allows overlays: load defaults,
 apply a patch with `pstrobj_merge`, then load the struct from the result.
 
 JSON is read token by token, without building a tree. XML and TOML are
 loaded into a `pstrobj_t` first, and saved from one. TOML has no null:
-saving leaves out a null value or an unset `pserde_any`, and a TOML
+saving leaves out a null value or an unset [`pserde_any`](#pserde_any), and a TOML
 date or time loads into a string field as its text. XML is untyped, so with it a
 string field also takes a number or bool as its text, and null (an empty
 element) is an empty string, list or object.
@@ -96,7 +96,7 @@ element) is an empty string, list or object.
 - [`pserde_path`](#pserde_path) — The JSON Pointer of the current value, as used in messages.
 - [`pserde_error`](#pserde_error) — Records an error at the current path: EINVAL for `pserde_error`, `code` for `pserde_fail`.
 - [`pserde_seen`](#pserde_seen) — Loading, inside `pserde_end`: whether `name` was taken in this object.
-- [`pserde_bool`](#pserde_bool-2) — Scalars.
+- [`pserde_bool`](#pserde_bool) — Scalars.
 - [`pserde_pstring`](#pserde_pstring) — A string.
 - [`pserde_buffer`](#pserde_buffer) — A string in a fixed array of `size` bytes, always NUL-terminated.
 - [`pserde_enum`](#pserde_enum) — An int stored as one of the names in `values`.
@@ -127,7 +127,7 @@ typedef struct pstrenum_t {
 } pstrenum_t;
 ```
 
-A name for an int value, for `pserde_enum` and `pserde_flags`. A table
+A name for an int value, for [`pserde_enum`](#pserde_enum) and [`pserde_flags`](#pserde_enum). A table
 ends with a NULL name. The layout is the one of cpolyfill's
 `pf_option_enum_t`, so a table of either type can be cast to the other.
 
@@ -140,7 +140,7 @@ typedef int (*pserde_fn)(pserde_t *s, void *value);
 ```
 
 Describes the fields of an object (a struct), or a single value for
-`pserde_value`, list items and `pserde_run_value`. An object callback
+[`pserde_value`](#pserde_value), list items and [`pserde_run_value`](#pserde_run). An object callback
 runs once when saving and releasing, and once per key and then at the
 end when loading. The return value is ignored unless it is negative: an
 error code, which stops the run.
@@ -153,7 +153,7 @@ error code, which stops the run.
 typedef int (*pserde_item_fn)(pserde_t *s, size_t index, void *user);
 ```
 
-Handles item `index` of a list for `pserde_list`.
+Handles item `index` of a list for [`pserde_list`](#pserde_list).
 
 <a id="pserde_error_fn"></a>
 
@@ -174,7 +174,6 @@ and the message without the path.
 
 ```c
 struct pserde_t {
-
     allocator_t *allocator;
     bool allow_unknown;
     bool allow_null;
@@ -182,22 +181,19 @@ struct pserde_t {
     int max_depth;
     FILE *err;
 
-
     bool failed;
     int error;
     pstring_t message;
 
-
     pf_stream_t *stream;
     void *format_data;
-
 
     struct pserde__impl *impl;
 };
 ```
 
-The state of one run. Initialize it with `pserde_init`, set the options,
-run it once and free it with `pserde_free`.
+The state of one run. Initialize it with [`pserde_init`](#pserde_init), set the options,
+run it once and free it with [`pserde_free`](#pserde_free).
 
 <a id="pserde_save"></a>
 
@@ -229,7 +225,7 @@ int pserde_load(
 
 Loads `value`, described by `fn`, from a `format` document in `stream`.
 Fields that don't appear keep their values, so set the defaults first.
-On failure, `value` may be partly loaded: `pserde_release` frees what was
+On failure, `value` may be partly loaded: [`pserde_release`](#pserde_release) frees what was
 loaded.
 (syntax), ENOMEM, EIO.
 
@@ -260,7 +256,7 @@ pserde_load_buffer("json", &str, config_fields, &cfg);
 
 **Errors**
 
-the errors of `pserde_save` and `pserde_load`.
+the errors of [`pserde_save`](#pserde_save) and [`pserde_load`](#pserde_load).
 
 <a id="pserde_save_path"></a>
 
@@ -282,7 +278,7 @@ POSIX error codes.
 
 **Errors**
 
-the errors of `pserde_save` and `pserde_load`, ENOENT, other negated
+the errors of [`pserde_save`](#pserde_save) and [`pserde_load`](#pserde_load), ENOENT, other negated
 
 <a id="pserde_save_obj"></a>
 
@@ -379,11 +375,11 @@ int pserde_run_value(pserde_t *s, pserde_fn fn, void *value);
 ```
 
 Runs `fn` on the root object. `pserde_run_value` runs a value callback
-instead, for a root that is not an object. A `pserde_t` runs once.
+instead, for a root that is not an object. A [`pserde_t`](#pserde_t) runs once.
 
 **Errors**
 
-EINVAL, the errors of `pserde_save` or `pserde_load`.
+EINVAL, the errors of [`pserde_save`](#pserde_save) or [`pserde_load`](#pserde_load).
 
 <a id="pserde_set_error_fn"></a>
 
@@ -491,11 +487,11 @@ bool pserde_seen(const pserde_t *s, const char *name);
 bool pserde_require(pserde_t *s, const char *name);
 ```
 
-Loading, inside `pserde_end`: whether `name` was taken in this object.
+Loading, inside [`pserde_end`](#pserde_end): whether `name` was taken in this object.
 `pserde_require` also reports `missing key "name"` when it wasn't. Both
 return true in other modes.
 
-<a id="pserde_bool-2"></a>
+<a id="pserde_bool"></a>
 
 ## `pserde_bool`
 
@@ -676,7 +672,7 @@ int pserde_item_double(pserde_t *s, void *item);
 int pserde_item_pstring(pserde_t *s, void *item);
 ```
 
-Value callbacks for arrays of scalars, for `pserde_array`.
+Value callbacks for arrays of scalars, for [`pserde_array`](#pserde_array).
 
 <a id="pserde_any"></a>
 
@@ -723,7 +719,7 @@ bool pserde_null(pserde_t *s, const char *name);
 ```
 
 Saving: writes null under `name`. Loading: takes `name` only if its
-value is null. Together with `pserde_type`, this handles optional
+value is null. Together with [`pserde_type`](#pserde_type), this handles optional
 values.
 
 <a id="pserde_token"></a>
@@ -749,12 +745,16 @@ Tokens of the reader of a format.
 
 ```c
 enum pserde_format_flag {
-
     PSERDE_FORMAT_TEXT = 1,
 };
 ```
 
 Format flags.
+
+**Values**
+
+- `PSERDE_FORMAT_TEXT` — Scalars are text: a string field takes any scalar as its text, and
+  null is an empty string, list or object.
 
 <a id="pserde_scan_t"></a>
 
@@ -781,19 +781,15 @@ struct pserde_format_t {
     const char *name;
     int flags;
 
-
     int (*open)(pserde_t *s);
     void (*close)(pserde_t *s);
-
 
     int (*begin)(pserde_t *s, int kind);
     int (*end)(pserde_t *s, int kind);
     int (*key)(pserde_t *s, const pstring_t *key);
     int (*scalar)(pserde_t *s, const pstrobj_t *value);
 
-
     int (*read)(pserde_t *s, pserde_scan_t *token);
-
 
     int (*load)(pserde_t *s, pstrobj_t **out);
     int (*save)(const pstrobj_t *obj, pf_stream_t *stream, int indent);
@@ -807,7 +803,7 @@ NULL is saved by building a tree and calling `save`.
 
 Hooks return 0 or a negative error code, and must not throw. The
 streaming hooks find the stream, options and their own state in the
-`pserde_t`, and may report a detailed message with `pserde_fail` before
+[`pserde_t`](#pserde_t), and may report a detailed message with [`pserde_fail`](#pserde_error) before
 returning its code.
 
 <a id="pserde_register"></a>

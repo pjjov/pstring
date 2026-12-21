@@ -1,9 +1,21 @@
-.TH "CROSS\-PLATFORM FILENAME GLOBBING." "3" "" "pstring 2.0" "pstring manual"
+.TH "PSTRING\-GLOB" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-Cross\-platform filename globbing. \- pstrglob_match implements POSIX fnmatch(3) style matching of a single name against a pattern (, ?, [...], and [!...]/[^...]), with no filesystem access at all \- it's a pure string predicate and behaves identically on every platform.
+pstring\-glob \- Cross\-platform filename globbing.
 .SH SYNOPSIS
 .nf
-\fB#include <glob.h>\fR
+\fB#include <pstring/glob.h>\fR
+.fi
+.PP
+.nf
+\fBenum pstrglob_flag {
+    PSTRGLOB_PERIOD = 1,
+    PSTRGLOB_NOSORT = 2,
+    PSTRGLOB_NOCHECK = 4,
+    PSTRGLOB_NOESCAPE = 8,
+    PSTRGLOB_MARK = 16,
+    PSTRGLOB_NOCASE = 32,
+    PSTRGLOB_RECURSIVE = 64,
+};\fR
 .fi
 .PP
 .nf
@@ -41,6 +53,40 @@ POSIX shell.
 This module can be excluded from the library with the \fBshell\fR build option.
 In that case, \fBPSTRING_NO_SHELL\fR is defined and nothing below is available.
 .SH REFERENCE
+.SS pstrglob_flag
+.PP
+Flags for \fBpstrglob\fR and \fBpstrglob_match\fR.
+.PP
+\fBValues\fR
+.TP
+\fIPSTRGLOB_PERIOD\fR
+Let wildcards match a leading \fB.\fR in a filename. Without it, the
+pattern's corresponding component has to start with a literal \fB.\fR
+too \-\- the convention shells use to hide dotfiles from a bare \fB*\fR.
+.TP
+\fIPSTRGLOB_NOSORT\fR
+Skip the final \fBqsort\fR of results within each directory. Matches
+are still produced in directory\-listing order.
+.TP
+\fIPSTRGLOB_NOCHECK\fR
+If nothing matches, append the literal pattern to the result
+instead of returning \fBPSTRING_ENOENT\fR \- mirrors glibc's
+\fBGLOB_NOCHECK\fR.
+.TP
+\fIPSTRGLOB_NOESCAPE\fR
+Treat \fB\e\e\fR as an ordinary character instead of an escape. Useful
+on Windows, where \fB\e\e\fR is also the path separator.
+.TP
+\fIPSTRGLOB_MARK\fR
+Append a trailing \fB/\fR to results that are themselves directories.
+.TP
+\fIPSTRGLOB_NOCASE\fR
+Ignore the case of ASCII letters. Other letters have to match
+exactly.
+.TP
+\fIPSTRGLOB_RECURSIVE\fR
+In \fBpstrglob\fR, let a \fB**\fR component match any number of nested
+directories, including none. Without it, \fB**\fR is the same as \fB*\fR.
 .SS pstrglob_match
 .PP
 Tests whether \fBname\fR matches the shell\-style wildcard \fBpattern\fR:

@@ -3,8 +3,8 @@
 This module provides function for inserting, removing and replacing
 parts of the string.
 
-If `length` is `0`, functions ending with `s` (`pstrcats`) use `strlen` to
-calculate it. In the ones ending with `b` (`pstrcatb`), it means that `src`
+If `length` is `0`, functions ending with `s` ([`pstrcats`](#pstrcat)) use `strlen` to
+calculate it. In the ones ending with `b` ([`pstrcatb`](#pstrcat)), it means that `src`
 is empty, so it doesn't have to be null-terminated and can be `NULL`.
 
 - [`pstrcat`](#pstrcat) — Concatenates `src` onto the end of `dst`.
@@ -228,7 +228,7 @@ int pstrrstripfn(pstring_t *str, pstrcode_fn *fn);
 ```
 
 Removes leading and trailing characters from `str` whose codepoint passes
-the test `fn`, like `pstrstrip`. Bytes that are not valid UTF-8 are passed
+the test `fn`, like [`pstrstrip`](#pstrstrip). Bytes that are not valid UTF-8 are passed
 to `fn` as `U+FFFD`, one at a time.
 
 The `pstrlstripfn` variant only removes leading, while `pstrrstripfn` only

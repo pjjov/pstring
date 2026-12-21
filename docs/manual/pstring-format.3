@@ -1,9 +1,10 @@
-.TH "STRING FORMATTING FUNCTIONS" "3" "" "pstring 2.0" "pstring manual"
+'\" t
+.TH "PSTRING\-FORMAT" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-String formatting functions \- This module provides time and string formatting functions, as well as functions for reading numbers from strings.
+pstring\-format \- String formatting functions
 .SH SYNOPSIS
 .nf
-\fB#include <format.h>\fR
+\fB#include <pstring/format.h>\fR
 .fi
 .PP
 .nf
@@ -224,21 +225,81 @@ counterpart of \fBpstrftime\fR, and stores it in \fBout\fR.
 .PP
 \fBfmt\fR uses the \fBstrftime\fR specifiers that don't depend on the locale:
 .PP
-| Specifier | Reads |
-| \-\-\-\-\-\-\-\-\- | \-\-\-\-\- |
-| \fB%Y\fR | year, 1 to 4 digits |
-| \fB%y\fR | year of the century: 69\-99 are 1969\-1999, 00\-68 are 2000\-2068 |
-| \fB%m\fR, \fB%d\fR, \fB%e\fR | month (1\-12), day of the month (1\-31) |
-| \fB%j\fR | day of the year (1\-366) |
-| \fB%H\fR, \fB%I\fR, \fB%M\fR, \fB%S\fR | hour (0\-23), hour (1\-12), minute, second (0\-60) |
-| \fB%p\fR | \fBAM\fR or \fBPM\fR, for \fB%I\fR |
-| \fB%b\fR, \fB%h\fR, \fB%B\fR | month name, abbreviated or in full |
-| \fB%a\fR, \fB%A\fR | weekday name, abbreviated or in full |
-| \fB%u\fR, \fB%w\fR | weekday, 1\-7 from Monday or 0\-6 from Sunday |
-| \fB%z\fR | UTC offset: \fBZ\fR, \fB+hh\fR, \fB+hhmm\fR or \fB+hh:mm\fR |
-| \fB%F\fR, \fB%T\fR, \fB%D\fR, \fB%R\fR | \fB%Y\-%m\-%d\fR, \fB%H:%M:%S\fR, \fB%m/%d/%y\fR, \fB%H:%M\fR |
-| \fB%n\fR, \fB%t\fR, space | any amount of whitespace, also none |
-| \fB%%\fR | \fB%\fR |
+.TS
+allbox;
+lb lb 
+l l .
+T{
+Specifier
+T}	T{
+Reads
+T}
+T{
+\fB%Y\fR
+T}	T{
+year, 1 to 4 digits
+T}
+T{
+\fB%y\fR
+T}	T{
+year of the century: 69\-99 are 1969\-1999, 00\-68 are 2000\-2068
+T}
+T{
+\fB%m\fR, \fB%d\fR, \fB%e\fR
+T}	T{
+month (1\-12), day of the month (1\-31)
+T}
+T{
+\fB%j\fR
+T}	T{
+day of the year (1\-366)
+T}
+T{
+\fB%H\fR, \fB%I\fR, \fB%M\fR, \fB%S\fR
+T}	T{
+hour (0\-23), hour (1\-12), minute, second (0\-60)
+T}
+T{
+\fB%p\fR
+T}	T{
+\fBAM\fR or \fBPM\fR, for \fB%I\fR
+T}
+T{
+\fB%b\fR, \fB%h\fR, \fB%B\fR
+T}	T{
+month name, abbreviated or in full
+T}
+T{
+\fB%a\fR, \fB%A\fR
+T}	T{
+weekday name, abbreviated or in full
+T}
+T{
+\fB%u\fR, \fB%w\fR
+T}	T{
+weekday, 1\-7 from Monday or 0\-6 from Sunday
+T}
+T{
+\fB%z\fR
+T}	T{
+UTC offset: \fBZ\fR, \fB+hh\fR, \fB+hhmm\fR or \fB+hh:mm\fR
+T}
+T{
+\fB%F\fR, \fB%T\fR, \fB%D\fR, \fB%R\fR
+T}	T{
+\fB%Y\-%m\-%d\fR, \fB%H:%M:%S\fR, \fB%m/%d/%y\fR, \fB%H:%M\fR
+T}
+T{
+\fB%n\fR, \fB%t\fR, space
+T}	T{
+any amount of whitespace, also none
+T}
+T{
+\fB%%\fR
+T}	T{
+\fB%\fR
+T}
+.TE
 .PP
 Names are English and matched without regard to case. Numbers may be
 preceded by spaces, like the output of \fB%e\fR. Any other character has to

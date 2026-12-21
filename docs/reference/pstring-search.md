@@ -29,7 +29,7 @@ returning it's address if found and `NULL` otherwise.
 
 The `pstrrchr` variant searches from the end instead.
 
-`ch` is a single byte. Use `pstrstr` to search for UTF-8 characters.
+`ch` is a single byte. Use [`pstrstr`](#pstrstr) to search for UTF-8 characters.
 
 <a id="pstrpbrk"></a>
 
@@ -82,7 +82,7 @@ The `pstrrspn` and `pstrrcspn` variants count from the end instead.
 `pstrcspn` and `pstrrcspn` variants count the characters that aren't found
 in `set`, from start and end respectively.
 
-`set` is a string of UTF-8 characters, like in `pstrpbrk`, so the result
+`set` is a string of UTF-8 characters, like in [`pstrpbrk`](#pstrpbrk), so the result
 never ends inside of a character.
 
 <a id="pstrstr"></a>
@@ -137,7 +137,7 @@ function with `NULL` passed for `set` or set it to `{ 0 }`.
 The next token is started at the first character not found in `set` and
 ends in the first character that is found in `set`, or the end of `src`.
 
-`set` is a string of UTF-8 characters, like in `pstrpbrk`. Use `pstrsplit`
+`set` is a string of UTF-8 characters, like in [`pstrpbrk`](#pstrpbrk). Use [`pstrsplit`](#pstrsplit)
 for separators that are longer than one character.
 
 **Errors**
@@ -171,7 +171,7 @@ while (pstrsplits(&field, &line, ",", 0) == PSTRING_OK)
 ```
 
 Empty tokens are kept, so there is always one token more than there are
-separators, and an empty `src` contains a single empty token. Use `pstrtok`
+separators, and an empty `src` contains a single empty token. Use [`pstrtok`](#pstrtok)
 to skip them.
 
 If `sep` comes right after the end of `dst`, it is skipped before searching

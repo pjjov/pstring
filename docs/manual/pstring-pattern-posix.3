@@ -1,9 +1,9 @@
-.TH "POSIX" "3" "" "pstring 2.0" "pstring manual"
+.TH "PSTRING\-PATTERN\-POSIX" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-posix \- API reference
+pstring\-pattern\-posix \- POSIX regex engine for pattern matching
 .SH SYNOPSIS
 .nf
-\fB#include <posix.h>\fR
+\fB#include <pstring/pattern/posix.h>\fR
 .fi
 .PP
 .nf
@@ -13,6 +13,42 @@ posix \- API reference
 .nf
 \fBPSTR_INLINE int pstrexpr_register_posix(const char *prefix);\fR
 .fi
+.SH DESCRIPTION
+.PP
+Adapter for \fB<pstring/pattern.h>\fR, using extended regular expressions from
+\fB<regex.h>\fR. It needs no third\-party library on POSIX systems.
+.PP
+.RS 4
+.nf
+#include <pstring/pattern/posix.h>
+
+pstrexpr_register_posix(NULL);   // "posix/.../", and "re/.../"
+.fi
+.RE
+.PP
+Flags:
+.PP
+.RS 4
+.nf
+i  case\-insensitive
+n  newline\-sensitive (`.` and `[^x]` don't match newline,
+   `^` and `$` match at lines)
+b  basic regular expressions (the default is extended)
+.fi
+.RE
+.PP
+The search uses \fBREG_STARTEND\fR when the C library provides it. Without it
+the subject is copied before each search and is cut at the first NUL.
+Look\-behinds, \fB\eb\fR and friends cannot see the text before the start offset
+of a continued search (\fBiter\fR, \fBsplit\fR and \fBrepl\fR) on such systems.
+.RS 4
+.PP
+Don't combine this adapter with Oniguruma (\fBonig.h\fR): libonig exports its
+own \fBregcomp\fR and \fBregexec\fR, which then replace the C library's.
+.RE
+.PP
+Back\-references and named groups are not part of POSIX, so replacements
+cannot use \fB${name}\fR.
 .SH REFERENCE
 .SS pstrexpr_posix_vt
 .PP

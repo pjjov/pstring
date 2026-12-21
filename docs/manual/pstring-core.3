@@ -1,15 +1,15 @@
-.TH "CORE FUNCTIONS FOR INTERACTING WITH PSTRINGS" "3" "" "pstring 2.0" "pstring manual"
+.TH "PSTRING\-CORE" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-Core functions for interacting with pstrings \- The pstring_t structure describes strings using 4 variables: \- string's character buffer (pstrbuf), \- the number of bytes inside the buffer (pstrlen), \- buffer's size/capacity (pstrcap), \- allocator which owns the buffer's memory (pstrallocator).
+pstring\-core \- Core functions for interacting with pstrings
 .SH SYNOPSIS
 .nf
-\fB#include <core.h>\fR
+\fB#include <pstring/core.h>\fR
 .fi
 .PP
 .nf
 \fB#define PSTRING_VERSION_MAJOR 2
-#define PSTRING_VERSION_MINOR 0
-#define PSTRING_VERSION_PATCH 1
+#define PSTRING_VERSION_MINOR 1
+#define PSTRING_VERSION_PATCH 0
 #define PSTRING_VERSION_NUMBER (PSTRING_VERSION_MAJOR * 10000 + PSTRING_VERSION_MINOR * 100 + PSTRING_VERSION_PATCH)\fR
 .fi
 .PP
@@ -278,6 +278,16 @@ int pstrequalb(
 .PP
 .nf
 \fBint pstrequals(
+    const pstring_t *left, const char *right, size_t length
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrcaseequal_ascii(const pstring_t *left, const pstring_t *right);
+int pstrcaseequals_ascii(
+    const pstring_t *left, const char *right, size_t length
+);
+int pstrcaseequalb_ascii(
     const pstring_t *left, const char *right, size_t length
 );\fR
 .fi
@@ -733,6 +743,23 @@ Checks if \fBleft\fR and \fBright\fR pstring are equal.
 .PP
 Checks if \fBleft\fR pstring and \fBright\fR string are equal.
 If \fBlength\fR is zero, \fBright\fR is treated as a null\-terminated string.
+.SS pstrcaseequal_ascii
+.PP
+Checks if \fBleft\fR and \fBright\fR are equal, ignoring the case of ASCII letters.
+All other bytes have to be the same, so the strings can hold any data.
+.PP
+Use these for names that are ASCII by definition, such as protocol headers,
+schemes and keywords. \fBpstrcaseequal\fR follows Unicode, where the Kelvin sign
+(\fBU+212A\fR) is equal to \fBk\fR, so names that others see as different would match:
+.PP
+.RS 4
+.nf
+pstrcaseequals_ascii(&name, "Content\-Type", 0);
+.fi
+.RE
+.PP
+If \fBlength\fR is zero, \fBpstrcaseequals_ascii\fR uses \fBstrlen\fR to calculate it,
+while \fBpstrcaseequalb_ascii\fR treats \fBright\fR as empty.
 .SS pstrcmp
 .PP
 Compares \fBleft\fR and \fBright\fR lexicographically, returning:

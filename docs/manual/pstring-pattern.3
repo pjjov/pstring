@@ -1,9 +1,9 @@
-.TH "PATTERN MATCHING WITH PLUGGABLE ENGINES." "3" "" "pstring 2.0" "pstring manual"
+.TH "PSTRING\-PATTERN" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-Pattern matching with pluggable engines. \- This module doesn't implement any pattern matching algorithm itself.
+pstring\-pattern \- Pattern matching with pluggable engines.
 .SH SYNOPSIS
 .nf
-\fB#include <pattern.h>\fR
+\fB#include <pstring/pattern.h>\fR
 .fi
 .PP
 .nf
@@ -16,14 +16,12 @@ Pattern matching with pluggable engines. \- This module doesn't implement any pa
 .PP
 .nf
 \fBenum pstrexpr_flag {
-
     PSTREXPR_REGEX = 1,
 };\fR
 .fi
 .PP
 .nf
 \fBenum pstrexpr_prop {
-
     PSTREXPR_UTF8 = 1,
 };\fR
 .fi
@@ -41,22 +39,16 @@ Pattern matching with pluggable engines. \- This module doesn't implement any pa
 .PP
 .nf
 \fBstruct pstrexpr_info {
-
     size_t groups;
-
     unsigned props;
-
     char message[PSTREXPR_MESSAGE_SIZE];
-
     size_t offset;
 };\fR
 .fi
 .PP
 .nf
 \fBtypedef struct pstrexpr_error {
-
     char message[PSTREXPR_MESSAGE_SIZE];
-
     size_t offset;
 } pstrexpr_error_t;\fR
 .fi
@@ -73,15 +65,11 @@ Pattern matching with pluggable engines. \- This module doesn't implement any pa
 .PP
 .nf
 \fBstruct pstrexpr_vt {
-
     const char *name;
-
 
     unsigned flags;
 
-
     int escape;
-
 
     int (*compile)(
         void **prog,
@@ -92,9 +80,7 @@ Pattern matching with pluggable engines. \- This module doesn't implement any pa
         void *user
     );
 
-
     void (*destroy)(void *prog, allocator_t *alloc, void *user);
-
 
     int (*exec)(
         void *prog,
@@ -106,9 +92,7 @@ Pattern matching with pluggable engines. \- This module doesn't implement any pa
         void *user
     );
 
-
     int (*group)(void *prog, const pstring_t *name, void *user);
-
 
     int (*quote)(pstring_t *out, const pstring_t *text, void *user);
 };\fR
@@ -342,9 +326,21 @@ Value of \fBstart\fR and \fBend\fR of an unset (non\-participating) group.
 .SS pstrexpr_flag
 .PP
 Engine properties, set in \fBpstrexpr_vt.flags\fR.
+.PP
+\fBValues\fR
+.TP
+\fIPSTREXPR_REGEX\fR
+The engine is a regular expression flavour. The first one registered
+becomes the target of the generic prefix "re".
 .SS pstrexpr_prop
 .PP
 Properties of a compiled pattern, set by \fBpstrexpr_vt.compile\fR.
+.PP
+\fBValues\fR
+.TP
+\fIPSTREXPR_UTF8\fR
+The pattern operates on UTF\-8 code points, not bytes, so empty matches
+are skipped by whole characters.
 .SS pstrexpr_span_t
 .PP
 Byte range \fB[start, end)\fR inside the searched string.
@@ -355,9 +351,35 @@ Size of the message buffers of \fBstruct pstrexpr_info\fR and
 .SS pstrexpr_info
 .PP
 Information about a pattern, reported by \fBpstrexpr_vt.compile\fR.
+.PP
+\fBMembers\fR
+.TP
+\fIgroups\fR
+Number of capture groups, not counting the whole match (group 0).
+.TP
+\fIprops\fR
+Bitmask of \fBenum pstrexpr_prop\fR.
+.TP
+\fImessage\fR
+On failure, a null\-terminated description of the error, without the
+engine name. Starts empty.
+.TP
+\fIoffset\fR
+On failure, the byte offset of the error in the pattern body, or
+\fBPSTREXPR_NOSPAN\fR (the initial value) if it's unknown. A bad flag
+number \fBi\fR is at \fBpstrlen(pattern) + 1 + i\fR, past the delimiter.
 .SS pstrexpr_error_t
 .PP
 Why a pattern failed to compile, reported by \fBpstrexpr_compile_error\fR.
+.PP
+\fBMembers\fR
+.TP
+\fImessage\fR
+Null\-terminated description, empty if there is none.
+.TP
+\fIoffset\fR
+Byte offset of the error in the whole pattern string (prefix and
+delimiters included), or \fBPSTREXPR_NOSPAN\fR if it's unknown.
 .SS pstriterp_fn
 .PP
 Callback for \fBpstriterp\fR and \fBpstrexpr_iter\fR. \fBgroups\fR holds the captures
@@ -385,6 +407,58 @@ The vtable and \fBuser\fR must outlive every pattern compiled with them
 (static storage is the usual choice). Strings handed to the callbacks
 are not null\-terminated; use \fBpstrterm\fR if you need that.
 All callbacks should return \fBPSTRING_*\fR error codes.
+.PP
+\fBMembers\fR
+.TP
+\fIname\fR
+Human\-readable name, optional.
+.TP
+\fIflags\fR
+Bitmask of \fBenum pstrexpr_flag\fR.
+.TP
+\fIescape\fR
+Character used to escape the delimiter inside patterns, \fB\e\fR if zero.
+This must be a printable ASCII character that isn't alphanumeric.
+.TP
+\fIcompile\fR
+Compiles \fBpattern\fR using \fBflags\fR and stores the engine's handle in
+\fBprog\fR. The number of capture groups and the pattern's properties
+must be stored in \fBinfo\fR. If possible, memory should be taken from
+\fBalloc\fR, which is never \fBNULL\fR.
+.IP
+For a malformed pattern or flags, describe the error in
+\fBinfo\->message\fR and \fBinfo\->offset\fR and return \fBPSTRING_EINVAL\fR
+without throwing: the library throws it, unless the caller asked
+for the error with \fBpstrexpr_compile_error\fR.
+.IP
+Returns \fBPSTRING_OK\fR, \fBPSTRING_EINVAL\fR or \fBPSTRING_ENOMEM\fR.
+.TP
+\fIdestroy\fR
+Releases a handle created by \fBcompile\fR.
+.TP
+\fIexec\fR
+Searches \fBsubject\fR for the first match starting at or after byte
+\fBstart\fR. Anchors and look\-behinds must still see the whole subject.
+.IP
+On a match, exactly \fBnspans\fR (the number of groups plus one) elements
+of \fBspans\fR must be filled, using \fBPSTREXPR_NOSPAN\fR for unset groups.
+.IP
+Returns \fBPSTRING_TRUE\fR, \fBPSTRING_FALSE\fR if there is no match or
+a negative error (e.g. a match limit was hit).
+Must be callable concurrently for the same \fBprog\fR.
+.TP
+\fIgroup\fR
+Optional. Resolves the name of a capture group (as used in \fB${name}\fR
+replacement references) to its index.
+.IP
+Returns the index or \fBPSTRING_ENOENT\fR.
+.TP
+\fIquote\fR
+Optional. Appends \fBtext\fR to \fBout\fR, escaped so that the engine
+matches it literally, escaping only what is necessary (for engines
+where escaping a harmless character changes its meaning, such as
+\fB\e<\fR in GNU regex). A generic escape that precedes every punctuation
+character with \fBescape\fR is used if this is \fBNULL\fR.
 .SS pstrexpr_register
 .PP
 Registers an engine under the name \fBprefix\fR. If the engine is marked

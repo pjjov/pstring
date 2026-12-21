@@ -1,9 +1,9 @@
-.TH "DYNAMIC OBJECT HANDLING AND SERIALIZATION." "3" "" "pstring 2.0" "pstring manual"
+.TH "PSTRING\-OBJECT" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-Dynamic object handling and serialization. \- This module is a part of the pstring\-serde library, which has to be linked in addition to pstring.
+pstring\-object \- Dynamic object handling and serialization.
 .SH SYNOPSIS
 .nf
-\fB#include <object.h>\fR
+\fB#include <pstring/object.h>\fR
 .fi
 .PP
 .nf
@@ -11,31 +11,36 @@ Dynamic object handling and serialization. \- This module is a part of the pstri
 .fi
 .PP
 .nf
+\fBenum pstrobj_type {
+    PSTROBJ_NULL,
+    PSTROBJ_BOOL,
+    PSTROBJ_LONG,
+    PSTROBJ_ULONG,
+    PSTROBJ_DOUBLE,
+    PSTROBJ_STRING,
+    PSTROBJ_LIST,
+    PSTROBJ_DICT,
+    PSTROBJ_POINTER,
+    PSTROBJ_TOML_DATETIME,
+};\fR
+.fi
+.PP
+.nf
 \fBenum pstrobj_toml_datetime_kind {
-
     PSTROBJ_TOML_OFFSET_DATETIME,
-
     PSTROBJ_TOML_LOCAL_DATETIME,
-
     PSTROBJ_TOML_LOCAL_DATE,
-
     PSTROBJ_TOML_LOCAL_TIME,
 };\fR
 .fi
 .PP
 .nf
 \fBtypedef struct pstrobj_toml_datetime_t {
-
     int16_t year;
-
     uint8_t month, day;
-
     uint8_t hour, minute, second;
-
     uint8_t kind;
-
     int16_t offset;
-
     uint32_t nanosecond;
 } pstrobj_toml_datetime_t;\fR
 .fi
@@ -346,14 +351,68 @@ EOBJECT for a document that fails to load). \fBpstrobj_free\fR has no limit.
 .SS PSTROBJ_MAX_DEPTH
 .PP
 Deepest nesting of lists and dicts that loading and saving accept.
+.SS pstrobj_type
+.PP
+Types of values held by \fBpstrobj_t\fR.
+.PP
+\fBValues\fR
+.TP
+\fIPSTROBJ_ULONG\fR
+An integer larger than \fBINT64_MAX\fR. The others are \fBPSTROBJ_LONG\fR.
+.TP
+\fIPSTROBJ_TOML_DATETIME\fR
+A TOML date, time or date\-time, in \fBas.toml_datetime\fR.
 .SS pstrobj_toml_datetime_kind
 .PP
 Kinds of \fBpstrobj_toml_datetime_t\fR, after the four TOML types.
+.PP
+\fBValues\fR
+.TP
+\fIPSTROBJ_TOML_OFFSET_DATETIME\fR
+\fB1979\-05\-27T07:32:00Z\fR or \fB1979\-05\-27T00:32:00\-07:00\fR.
+.TP
+\fIPSTROBJ_TOML_LOCAL_DATETIME\fR
+\fB1979\-05\-27T07:32:00\fR.
+.TP
+\fIPSTROBJ_TOML_LOCAL_DATE\fR
+\fB1979\-05\-27\fR.
+.TP
+\fIPSTROBJ_TOML_LOCAL_TIME\fR
+\fB07:32:00\fR.
 .SS pstrobj_toml_datetime_t
 .PP
 A TOML date, time or date\-time. The fields that \fBkind\fR doesn't use are
 0: a local date has no time, a local time has no date, and only an offset
 date\-time has an offset.
+.PP
+\fBMembers\fR
+.TP
+\fIyear\fR
+0 to 9999.
+.TP
+\fImonth\fR
+1 to 12, and 1 to the length of the month.
+.TP
+\fIday\fR
+1 to 12, and 1 to the length of the month.
+.TP
+\fIhour\fR
+0 to 23, 0 to 59, and 0 to 60 (a leap second).
+.TP
+\fIminute\fR
+0 to 23, 0 to 59, and 0 to 60 (a leap second).
+.TP
+\fIsecond\fR
+0 to 23, 0 to 59, and 0 to 60 (a leap second).
+.TP
+\fIkind\fR
+A \fBpstrobj_toml_datetime_kind\fR.
+.TP
+\fIoffset\fR
+Minutes east of UTC, \-1439 to 1439. \fBZ\fR is 0.
+.TP
+\fInanosecond\fR
+Fraction of the second, 0 to 999999999.
 .SS PSTROBJ_TOML_DATETIME_MAX
 .PP
 Longest text of a \fBpstrobj_toml_datetime_t\fR, without the terminator.

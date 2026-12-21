@@ -21,7 +21,7 @@ additional encoding support:
 - `%Ip`, `%Up` - prints `intptr_t` and `uintptr_t` respectively.
 - `%IP`, `%Us` - prints `ptrdiff_t` and `size_t` respectively.
 
-More of them can be added with `pstrfmt_register`.
+More of them can be added with [`pstrfmt_register`](#pstrfmt_register).
 
 ```c
     pstring_t *str, *other;
@@ -151,7 +151,7 @@ Prints a formatted string to standard output.
 
 **Errors**
 
-the errors of `pstrfmt`, stream error codes.
+the errors of [`pstrfmt`](#pstrfmt), stream error codes.
 
 <a id="pstrerrorf"></a>
 
@@ -168,7 +168,7 @@ Prints a formatted string to standard error output.
 
 **Errors**
 
-the errors of `pstrfmt`, stream error codes.
+the errors of [`pstrfmt`](#pstrfmt), stream error codes.
 
 <a id="pstrfprintf"></a>
 
@@ -185,7 +185,7 @@ Prints a formatted string to given character stream.
 
 **Errors**
 
-the errors of `pstrfmt`, stream error codes.
+the errors of [`pstrfmt`](#pstrfmt), stream error codes.
 
 <a id="pstrftime"></a>
 
@@ -216,7 +216,7 @@ int pstrptime(
 ```
 
 Reads a date and time from `str` in the layout given by `fmt`, the
-counterpart of `pstrftime`, and stores it in `out`.
+counterpart of [`pstrftime`](#pstrftime), and stores it in `out`.
 
 `fmt` uses the `strftime` specifiers that don't depend on the locale:
 
@@ -311,7 +311,7 @@ int pstrtodouble(double *out, const pstring_t *str, size_t *length);
 ```
 
 Reads a decimal number from `str` and stores it in `out`, like
-`pstrtoint64`. The fraction and exponent are optional. `inf`, `infinity` and
+[`pstrtoint64`](#pstrtoint64). The fraction and exponent are optional. `inf`, `infinity` and
 `nan` are also accepted, ignoring case.
 
 The decimal point is always `.`, whatever the current locale is. A number

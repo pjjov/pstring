@@ -1,6 +1,6 @@
 # Shell-like arithmetic expansion
 
-`pstreval` parses and evaluates a single arithmetic expression using
+[`pstreval`](#pstreval) parses and evaluates a single arithmetic expression using
 64-bit signed integer arithmetic throughout (matching `bash`'s own
 `$((...))`, which has no floating point). Supported grammar, from
 lowest to highest precedence:
@@ -22,7 +22,7 @@ lowest to highest precedence:
 - `++ --` (before or after an identifier)
 - `( expr )`
 - integer literals: decimal, `0x`/`0X` hex, `0` + octal digits
-- identifiers, resolved via the `resolve`/`assign` callbacks
+- identifiers, resolved via the `get`/`set` callbacks
 
 Division and modulo by zero are reported as `PSTRING_ERANGE` rather
 than invoking undefined behaviour.
@@ -36,16 +36,16 @@ evaluated: they don't assign variables or divide by zero.
 This module can be excluded from the library with the `shell` build option.
 In that case, `PSTRING_NO_SHELL` is defined and nothing below is available.
 
-- [`long`](#long) — Called for every bare identifier the expression references.
-- [`const`](#const) — Called when the expression assigns to an identifier (`x = 1`, `x += 2`, a leading/trailing `++`/`--`, ...).
+- [`pstreval_get_fn`](#pstreval_get_fn) — Called for every bare identifier the expression references.
+- [`pstreval_set_fn`](#pstreval_set_fn) — Called when the expression assigns to an identifier (`x = 1`, `x += 2`, a leading/trailing `++`/`--`, ...).
 - [`pstreval`](#pstreval) — Evaluates `expr` and writes the result to `*out`.
 
-<a id="long"></a>
+<a id="pstreval_get_fn"></a>
 
-## `long`
+## `pstreval_get_fn`
 
 ```c
-typedef int pstreval_get_fn(long long *out, const pstring_t *name, void *user);
+typedef int(pstreval_get_fn)(long long *out, const pstring_t *name, void *user);
 ```
 
 Called for every bare identifier the expression references. Return
@@ -54,12 +54,14 @@ unset is a reasonable default, matching shell semantics), or return an
 error to abort evaluation. May be `NULL`, in which case every
 identifier evaluates to `0`.
 
-<a id="const"></a>
+<a id="pstreval_set_fn"></a>
 
-## `const`
+## `pstreval_set_fn`
 
 ```c
-typedef int pstreval_set_fn(const pstring_t *name, long long value, void *user);
+typedef int(pstreval_set_fn)(
+    const pstring_t *name, long long value, void *user
+);
 ```
 
 Called when the expression assigns to an identifier (`x = 1`, `x += 2`,

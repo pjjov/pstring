@@ -1,13 +1,32 @@
-.TH "UNICODE TEXT PROCESSING" "3" "" "pstring 2.0" "pstring manual"
+.TH "PSTRING\-UNICODE" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-Unicode text processing \- The length and indices of a pstring are always in bytes.
+pstring\-unicode \- Unicode text processing
 .SH SYNOPSIS
 .nf
-\fB#include <unicode.h>\fR
+\fB#include <pstring/unicode.h>\fR
 .fi
 .PP
 .nf
 \fBint pstrisutf8(const pstring_t *str);\fR
+.fi
+.PP
+.nf
+\fBtypedef struct pstrutf8_t {
+    unsigned char need;
+    unsigned char min;
+    unsigned char max;
+} pstrutf8_t;\fR
+.fi
+.PP
+.nf
+\fBint pstrutf8_feed(pstrutf8_t *state, const pstring_t *chunk);
+int pstrutf8_feedb(
+    pstrutf8_t *state, const char *chunk, size_t length
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrutf8_done(const pstrutf8_t *state);\fR
 .fi
 .PP
 .nf
@@ -70,9 +89,7 @@ int pstrcode_ispunct(uint32_t code);\fR
 .PP
 .nf
 \fBenum pstr_normal_form {
-
     PSTR_NFC,
-
     PSTR_NFD,
 };\fR
 .fi
@@ -122,6 +139,37 @@ For letter case, see \fB<pstring/casing.h>\fR.
 .SS pstrisutf8
 .PP
 Checks if \fBstr\fR is valid UTF\-8. An empty string is valid.
+.SS pstrutf8_t
+.PP
+State of a UTF\-8 check that gets the text in chunks. Initialize it with
+\fB{ 0 }\fR, also to start again. The members are private.
+.SS pstrutf8_feed
+.PP
+Checks the next chunk of a text, for text that arrives in pieces. Chunks can
+split a character anywhere.
+.PP
+Returns \fBPSTRING_FALSE\fR as soon as a chunk contains a byte that can't be a
+part of valid UTF\-8, even if its character is not complete, and for all
+chunks after that. The \fBpstrutf8_feedb\fR variant takes a buffer, which is
+empty if \fBlength\fR is \fB0\fR.
+.PP
+A text can also end in the middle of a character, so check
+\fBpstrutf8_done\fR after the last chunk:
+.PP
+.RS 4
+.nf
+pstrutf8_t state = { 0 };
+while (read_chunk(&chunk))
+    if (!pstrutf8_feed(&state, &chunk))
+        return PSTRING_EDECODE;
+if (!pstrutf8_done(&state))
+    return PSTRING_EDECODE;
+.fi
+.RE
+.SS pstrutf8_done
+.PP
+Checks if the chunks given to \fBpstrutf8_feed\fR so far are valid UTF\-8 when
+joined, without an incomplete character at the end.
 .SS pstrfixutf8
 .PP
 Replaces everything in \fBstr\fR that is not valid UTF\-8 with \fBU+FFFD\fR.
@@ -299,6 +347,14 @@ For ASCII, the results are the same as those of the functions from
 .SS pstr_normal_form
 .PP
 Normalization forms, for \fBpstrnormalize\fR and \fBpstrisnormalized\fR.
+.PP
+\fBValues\fR
+.TP
+\fIPSTR_NFC\fR
+Canonical composition: precomposed characters where possible.
+.TP
+\fIPSTR_NFD\fR
+Canonical decomposition: base characters followed by their marks.
 .SS pstrnormalize
 .PP
 Converts \fBstr\fR to the normalization form \fBform\fR, \fBPSTR_NFC\fR or \fBPSTR_NFD\fR,

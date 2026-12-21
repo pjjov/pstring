@@ -1,9 +1,9 @@
-.TH "ONIG" "3" "" "pstring 2.0" "pstring manual"
+.TH "PSTRING\-PATTERN\-ONIG" "3" "" "pstring 2.1" "pstring manual"
 .SH NAME
-onig \- API reference
+pstring\-pattern\-onig \- Oniguruma engine for pattern matching
 .SH SYNOPSIS
 .nf
-\fB#include <onig.h>\fR
+\fB#include <pstring/pattern/onig.h>\fR
 .fi
 .PP
 .nf
@@ -13,6 +13,35 @@ onig \- API reference
 .nf
 \fBPSTR_INLINE int pstrexpr_register_onig(const char *prefix);\fR
 .fi
+.SH DESCRIPTION
+.PP
+Adapter for \fB<pstring/pattern.h>\fR, using UTF\-8 and Perl syntax with named
+groups.
+.PP
+.RS 4
+.nf
+#include <pstring/pattern/onig.h>
+
+pstrexpr_register_onig(NULL);   // "onig/.../", and "re/.../"
+.fi
+.RE
+.PP
+Flags:
+.PP
+.RS 4
+.nf
+i  case\-insensitive      s  dot matches newline
+m  `^` and `$` match at lines (Perl semantics)
+x  extended (ignore whitespace)
+R  use Ruby syntax instead of Perl
+.fi
+.RE
+.PP
+Plain and named groups are both captured, like in PCRE (Oniguruma's own
+default is to ignore plain groups in patterns that have named ones).
+Patterns operate on UTF\-8 code points. Named groups are available in
+replacements: \fB${name}\fR. If a name is shared by several groups, the last
+one is used.
 .SH REFERENCE
 .SS pstrexpr_onig_vt
 .PP

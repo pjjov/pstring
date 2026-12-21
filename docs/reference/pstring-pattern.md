@@ -42,7 +42,7 @@ Patterns are strings with the following layout, inspired by PCRE/PHP:
   `s`, `x`, `u`, ...). Unknown flags should be rejected by the engine.
 
 The generic prefix "re" is bound to the first registered engine that is
-marked as `PSTREXPR_REGEX`. It can be rebound using `pstrexpr_alias`.
+marked as `PSTREXPR_REGEX`. It can be rebound using [`pstrexpr_alias`](#pstrexpr_alias).
 
 ### CAPTURES
 
@@ -53,7 +53,7 @@ valid while that string is alive and unmoved (watch out for SSO strings).
 The array itself may be freed with `pstrarray_free`.
 
 A group that didn't take part in the match is a zeroed `pstring_t`, which
-can be told apart from an empty match using `pstrexpr_isset`.
+can be told apart from an empty match using [`pstrexpr_isset`](#pstrexpr_isset).
 
 The array may be a zeroed `pstrarray_t` (it is allocated on demand, using
 its allocator or the standard one), or an array with a user supplied
@@ -139,12 +139,16 @@ Value of `start` and `end` of an unset (non-participating) group.
 
 ```c
 enum pstrexpr_flag {
-
     PSTREXPR_REGEX = 1,
 };
 ```
 
 Engine properties, set in `pstrexpr_vt.flags`.
+
+**Values**
+
+- `PSTREXPR_REGEX` — The engine is a regular expression flavour. The first one registered
+  becomes the target of the generic prefix "re".
 
 <a id="pstrexpr_prop"></a>
 
@@ -152,12 +156,16 @@ Engine properties, set in `pstrexpr_vt.flags`.
 
 ```c
 enum pstrexpr_prop {
-
     PSTREXPR_UTF8 = 1,
 };
 ```
 
 Properties of a compiled pattern, set by `pstrexpr_vt.compile`.
+
+**Values**
+
+- `PSTREXPR_UTF8` — The pattern operates on UTF-8 code points, not bytes, so empty matches
+  are skipped by whole characters.
 
 <a id="pstrexpr_span_t"></a>
 
@@ -181,7 +189,7 @@ Byte range `[start, end)` inside the searched string.
 ```
 
 Size of the message buffers of `struct pstrexpr_info` and
-`pstrexpr_error_t`, terminating null included.
+[`pstrexpr_error_t`](#pstrexpr_error_t), terminating null included.
 
 <a id="pstrexpr_info"></a>
 
@@ -189,18 +197,24 @@ Size of the message buffers of `struct pstrexpr_info` and
 
 ```c
 struct pstrexpr_info {
-
     size_t groups;
-
     unsigned props;
-
     char message[PSTREXPR_MESSAGE_SIZE];
-
     size_t offset;
 };
 ```
 
 Information about a pattern, reported by `pstrexpr_vt.compile`.
+
+**Members**
+
+- `groups` — Number of capture groups, not counting the whole match (group 0).
+- `props` — Bitmask of `enum pstrexpr_prop`.
+- `message` — On failure, a null-terminated description of the error, without the
+  engine name. Starts empty.
+- `offset` — On failure, the byte offset of the error in the pattern body, or
+  [`PSTREXPR_NOSPAN`](#pstrexpr_nospan) (the initial value) if it's unknown. A bad flag
+  number `i` is at `pstrlen(pattern) + 1 + i`, past the delimiter.
 
 <a id="pstrexpr_error_t"></a>
 
@@ -208,14 +222,18 @@ Information about a pattern, reported by `pstrexpr_vt.compile`.
 
 ```c
 typedef struct pstrexpr_error {
-
     char message[PSTREXPR_MESSAGE_SIZE];
-
     size_t offset;
 } pstrexpr_error_t;
 ```
 
-Why a pattern failed to compile, reported by `pstrexpr_compile_error`.
+Why a pattern failed to compile, reported by [`pstrexpr_compile_error`](#pstrexpr_compile_error).
+
+**Members**
+
+- `message` — Null-terminated description, empty if there is none.
+- `offset` — Byte offset of the error in the whole pattern string (prefix and
+  delimiters included), or [`PSTREXPR_NOSPAN`](#pstrexpr_nospan) if it's unknown.
 
 <a id="pstriterp_fn"></a>
 
@@ -225,7 +243,7 @@ Why a pattern failed to compile, reported by `pstrexpr_compile_error`.
 typedef int(pstriterp_fn)(const pstrarray_t *groups, size_t index, void *user);
 ```
 
-Callback for `pstriterp` and `pstrexpr_iter`. `groups` holds the captures
+Callback for [`pstriterp`](#pstriterp) and [`pstrexpr_iter`](#pstrexpr_match_at). `groups` holds the captures
 of the match number `index` (see CAPTURES). The array and its items are
 only valid during the call.
 
@@ -242,7 +260,7 @@ typedef int(pstrreplp_fn)(
 );
 ```
 
-Callback for `pstrreplp_with` and `pstrexpr_repl_with`. It appends the
+Callback for [`pstrreplp_with`](#pstrreplp_with) and [`pstrexpr_repl_with`](#pstrexpr_match_at). It appends the
 replacement of the match number `index` to `out`, which holds the result
 so far and must not be changed otherwise. `groups` holds the captures
 (see CAPTURES); they are slices of the original string, valid during the
@@ -258,15 +276,11 @@ abort with that error, leaving the string untouched.
 
 ```c
 struct pstrexpr_vt {
-
     const char *name;
-
 
     unsigned flags;
 
-
     int escape;
-
 
     int (*compile)(
         void **prog,
@@ -277,9 +291,7 @@ struct pstrexpr_vt {
         void *user
     );
 
-
     void (*destroy)(void *prog, allocator_t *alloc, void *user);
-
 
     int (*exec)(
         void *prog,
@@ -291,9 +303,7 @@ struct pstrexpr_vt {
         void *user
     );
 
-
     int (*group)(void *prog, const pstring_t *name, void *user);
-
 
     int (*quote)(pstring_t *out, const pstring_t *text, void *user);
 };
@@ -305,6 +315,43 @@ The vtable and `user` must outlive every pattern compiled with them
 (static storage is the usual choice). Strings handed to the callbacks
 are not null-terminated; use `pstrterm` if you need that.
 All callbacks should return `PSTRING_*` error codes.
+
+**Members**
+
+- `name` — Human-readable name, optional.
+- `flags` — Bitmask of `enum pstrexpr_flag`.
+- `escape` — Character used to escape the delimiter inside patterns, `\` if zero.
+  This must be a printable ASCII character that isn't alphanumeric.
+- `compile` — Compiles `pattern` using `flags` and stores the engine's handle in
+  `prog`. The number of capture groups and the pattern's properties
+  must be stored in `info`. If possible, memory should be taken from
+  `alloc`, which is never `NULL`.
+
+  For a malformed pattern or flags, describe the error in
+  `info->message` and `info->offset` and return `PSTRING_EINVAL`
+  without throwing: the library throws it, unless the caller asked
+  for the error with [`pstrexpr_compile_error`](#pstrexpr_compile_error).
+
+  Returns `PSTRING_OK`, `PSTRING_EINVAL` or `PSTRING_ENOMEM`.
+- `destroy` — Releases a handle created by `compile`.
+- `exec` — Searches `subject` for the first match starting at or after byte
+  `start`. Anchors and look-behinds must still see the whole subject.
+
+  On a match, exactly `nspans` (the number of groups plus one) elements
+  of `spans` must be filled, using [`PSTREXPR_NOSPAN`](#pstrexpr_nospan) for unset groups.
+
+  Returns `PSTRING_TRUE`, `PSTRING_FALSE` if there is no match or
+  a negative error (e.g. a match limit was hit).
+  Must be callable concurrently for the same `prog`.
+- `group` — Optional. Resolves the name of a capture group (as used in `${name}`
+  replacement references) to its index.
+
+  Returns the index or `PSTRING_ENOENT`.
+- `quote` — Optional. Appends `text` to `out`, escaped so that the engine
+  matches it literally, escaping only what is necessary (for engines
+  where escaping a harmless character changes its meaning, such as
+  `\<` in GNU regex). A generic escape that precedes every punctuation
+  character with `escape` is used if this is `NULL`.
 
 <a id="pstrexpr_register"></a>
 
@@ -353,7 +400,7 @@ EINVAL, ENOENT, EEXIST (`alias` is a real engine), ERANGE (no room
 void pstrexpr_cache_clear(void);
 ```
 
-Drops all patterns held by the cache of `pstrmatch` and friends.
+Drops all patterns held by the cache of [`pstrmatch`](#pstrmatch) and friends.
 
 <a id="pstrexpr_isset"></a>
 
@@ -437,8 +484,8 @@ int pstrreplp_with(
 );
 ```
 
-Like `pstrreplp`, but `fn` appends the replacement of each match, so it
-can be computed (see `pstrreplp_fn`). At most `max` matches are replaced
+Like [`pstrreplp`](#pstrreplp), but `fn` appends the replacement of each match, so it
+can be computed (see [`pstrreplp_fn`](#pstrreplp_fn)). At most `max` matches are replaced
 (`0` means all of them). The string must be owned (not a slice) and is
 left untouched on failure.
 
@@ -480,7 +527,7 @@ int pstrexpr_compile(
 ```
 
 Compiles `pattern` and stores it in `out`, which must be released with
-`pstrexpr_free`. If `alloc` is `NULL`, the standard allocator is used.
+[`pstrexpr_free`](#pstrexpr_free). If `alloc` is `NULL`, the standard allocator is used.
 The exception thrown for a malformed pattern carries the engine's
 message and the offset of the error.
 
@@ -501,7 +548,7 @@ int pstrexpr_compile_error(
 );
 ```
 
-Like `pstrexpr_compile`, but it never throws: on failure the error is
+Like [`pstrexpr_compile`](#pstrexpr_compile), but it never throws: on failure the error is
 described in `error` (optional) instead, which is meant for reporting
 mistakes in patterns that come from users or configuration files.
 
@@ -525,7 +572,7 @@ EINVAL (malformed pattern), ENOENT (unknown engine), ENOMEM, and
 void pstrexpr_free(pstrexpr_t *expr);
 ```
 
-Releases a pattern created by `pstrexpr_compile`.
+Releases a pattern created by [`pstrexpr_compile`](#pstrexpr_compile).
 
 <a id="pstrexpr_groups"></a>
 
@@ -571,8 +618,8 @@ int pstrexpr_match(
 );
 ```
 
-Variants of `pstrmatch`, `pstrsplitp`, `pstrreplp`, `pstrreplp_with` and
-`pstriterp` which take a precompiled pattern.
+Variants of [`pstrmatch`](#pstrmatch), [`pstrsplitp`](#pstrsplitp), [`pstrreplp`](#pstrreplp), [`pstrreplp_with`](#pstrreplp_with) and
+[`pstriterp`](#pstriterp) which take a precompiled pattern.
 
 <a id="pstrexpr_match_at"></a>
 
@@ -606,7 +653,7 @@ int pstrexpr_iter(
 );
 ```
 
-Like `pstrexpr_match`, but the search begins at byte `start` of `src`.
+Like [`pstrexpr_match`](#pstrexpr_match), but the search begins at byte `start` of `src`.
 The text before it is still visible to anchors and look-behinds, so
 `^` doesn't match at `start` unless it's also the beginning of `src` (or
 of a line, in multiline mode). For patterns that operate on UTF-8, `start`
@@ -634,7 +681,7 @@ Unless the engine has its own `quote` callback, every ASCII punctuation or
 whitespace character is preceded by the engine's escape character, which
 also protects the delimiter whatever it is. Engines with their own
 callback only escape what they must, so the body is only safe inside a
-delimiter that doesn't occur in it. Prefer `pstrexpr_quote` for building
+delimiter that doesn't occur in it. Prefer [`pstrexpr_quote`](#pstrexpr_quote) for building
 patterns from untrusted text.
 
 **Errors**
