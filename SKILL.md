@@ -27,7 +27,7 @@ cc main.c $(pkg-config --cflags --libs pstring)
 
 `#include <pstring/pstring.h>` brings in every module of this library, or
 include only what you use: `core`, `search`, `transform`, `casing`, `unicode`,
-`format`, `encoding`, `io`, `eval`, `glob`, `wordexp`, `pattern`.
+`format`, `encoding`, `io`, `pack`, `eval`, `glob`, `wordexp`, `pattern`.
 
 The `object` and `serde` modules are in a second library, `pstring-serde`. To
 use them, include `<pstring/object.h>` or `<pstring/serde.h>` and link
@@ -211,6 +211,19 @@ pstrfree(&s);
   - `pstrdec_base64_strict` only accepts the canonical encoding, with padding.
   - Quote arguments of shell commands with `shell`:
     `pstrfmt(&cmd, "rm -- %!shell%P", &path)`.
+- **Pack binary records** (`<pstring/pack.h>`, like Python's `struct`):
+  - `pstrpack(&dst, ">BH4xI/s", type, id, &body)` appends and
+    `pstrunpack(&src, NULL, ">BH4xI/s", &type, &id, &body)` reads. With `NULL`
+    all of `src` must match; pass a `size_t *` to get the bytes read instead.
+    `PSTRING_ENODATA` means that more data is needed.
+  - The byte order (`<`, `>`, `!` or `=`) is required, and nothing is aligned.
+    Items: `x` padding, `bBhHiIqQ` integers of 1, 2, 4 and 8 bytes, `?`, `f`,
+    `d`, `16s` fixed field, `H/s` string after its length, `*s` the rest.
+  - Unlike Python, `4I` takes one pointer to an array, also when packing, and
+    a string that is too long is `ERANGE`. Strings are `pstring_t *`, and
+    unpacked ones are slices of `src`.
+  - Arguments must have the exact type: cast to `(uint64_t)` for `Q`, and
+    unpack `H` into a `uint16_t`, not an `int`.
 - **Files:** `pstrreadall(&s, path)` appends a file's content;
   `pstrwriteall(&s, path)` writes one, and `pstrwriteatomic` replaces it only
   if everything was written. `pstrgetline(&line, &stream)` reads lines until
