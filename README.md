@@ -133,6 +133,7 @@ for example `man 3 pstring-core`):
 - [Letter casing](./docs/reference/pstring-casing.md)
 - [Unicode text](./docs/reference/pstring-unicode.md)
 - [Formatting](./docs/reference/pstring-format.md)
+- [Packing binary data](./docs/reference/pstring-pack.md)
 - [Encoding and decoding](./docs/reference/pstring-encoding.md)
 - [Streams and file I/O](./docs/reference/pstring-io.md)
 - [Dynamic objects](./docs/reference/pstring-object.md)

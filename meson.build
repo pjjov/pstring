@@ -61,6 +61,7 @@ install_man(
     'docs/manual/pstring-format.3',
     'docs/manual/pstring-glob.3',
     'docs/manual/pstring-io.3',
+    'docs/manual/pstring-pack.3',
     'docs/manual/pstring-pattern-onig.3',
     'docs/manual/pstring-pattern-pcre2.3',
     'docs/manual/pstring-pattern-posix.3',

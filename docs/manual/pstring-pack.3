@@ -1,0 +1,256 @@
+'\" t
+.TH "PSTRING\-PACK" "3" "" "pstring 2.1" "pstring manual"
+.SH NAME
+pstring\-pack \- Packing values into binary data
+.SH SYNOPSIS
+.nf
+\fB#include <pstring/pack.h>\fR
+.fi
+.PP
+.nf
+\fBint pstrpack(pstring_t *dst, const char *fmt, ...);
+int pstrpackv(pstring_t *dst, const char *fmt, va_list args);\fR
+.fi
+.PP
+.nf
+\fBint pstrunpack(
+    const pstring_t *src, size_t *length, const char *fmt, ...
+);
+int pstrunpackv(
+    const pstring_t *src, size_t *length, const char *fmt, va_list args
+);\fR
+.fi
+.PP
+.nf
+\fBint pstrpacksize(size_t *out, const char *fmt);\fR
+.fi
+.SH DESCRIPTION
+.PP
+This module writes and reads binary records, such as file headers and
+network packets. The layout is described by a format string, similar to the
+one of Python's \fBstruct\fR module:
+.PP
+.RS 4
+.nf
+    pstring_t out = { 0 };
+    pstrpack(&out, ">BBHHBx", 1, type, id, length, padding);
+
+    uint32_t crc;
+    pstring_t name, body;
+    pstrunpack(&in, NULL, "<4xIH/s*s", &crc, &name, &body);
+.fi
+.RE
+.PP
+The first character is the byte order, which is required:
+.PP
+.TS
+allbox;
+lb lb 
+l l .
+T{
+Character
+T}	T{
+Byte order
+T}
+T{
+\fB<\fR
+T}	T{
+little\-endian
+T}
+T{
+\fB>\fR, \fB!\fR
+T}	T{
+big\-endian (network)
+T}
+T{
+\fB=\fR
+T}	T{
+the one of this machine
+T}
+.TE
+.PP
+It's followed by any number of items, optionally separated by whitespace.
+Nothing is aligned, so use \fBx\fR for padding.
+.PP
+.TS
+allbox;
+lb lb lb lb 
+l l l l .
+T{
+Item
+T}	T{
+Bytes
+T}	T{
+Packing takes
+T}	T{
+Unpacking takes
+T}
+T{
+\fBx\fR
+T}	T{
+1
+T}	T{
+nothing, writes a zero
+T}	T{
+nothing, skips any byte
+T}
+T{
+\fBb\fR, \fBB\fR
+T}	T{
+1
+T}	T{
+\fBint\fR
+T}	T{
+\fBint8_t *\fR, \fBuint8_t *\fR
+T}
+T{
+\fBh\fR, \fBH\fR
+T}	T{
+2
+T}	T{
+\fBint\fR
+T}	T{
+\fBint16_t *\fR, \fBuint16_t *\fR
+T}
+T{
+\fBi\fR, \fBI\fR
+T}	T{
+4
+T}	T{
+\fBint32_t\fR, \fBuint32_t\fR
+T}	T{
+\fBint32_t *\fR, \fBuint32_t *\fR
+T}
+T{
+\fBq\fR, \fBQ\fR
+T}	T{
+8
+T}	T{
+\fBint64_t\fR, \fBuint64_t\fR
+T}	T{
+\fBint64_t *\fR, \fBuint64_t *\fR
+T}
+T{
+\fB?\fR
+T}	T{
+1
+T}	T{
+\fBint\fR, writes 0 or 1
+T}	T{
+\fBbool *\fR, false only for 0
+T}
+T{
+\fBf\fR
+T}	T{
+4
+T}	T{
+\fBdouble\fR
+T}	T{
+\fBfloat *\fR
+T}
+T{
+\fBd\fR
+T}	T{
+8
+T}	T{
+\fBdouble\fR
+T}	T{
+\fBdouble *\fR
+T}
+T{
+\fBs\fR
+T}	T{
+1
+T}	T{
+\fBconst pstring_t *\fR
+T}	T{
+\fBpstring_t *\fR
+T}
+.TE
+.PP
+A decimal number before an item is its count:
+.IP \(bu 2
+\fB4x\fR is four bytes of padding.
+.IP \(bu 2
+\fB16s\fR is one string in a field of 16 bytes. A shorter string is padded
+with zeros, which are not removed when unpacking.
+.IP \(bu 2
+\fB4I\fR is an array of four numbers. It takes one pointer to the first
+element when packing too, here a \fBconst uint32_t *\fR. This also holds for
+\fB1I\fR.
+.PP
+Strings can also have a variable length:
+.IP \(bu 2
+\fBH/s\fR is a string after its length in bytes, stored as \fBH\fR. The length can
+be any of \fBB\fR, \fBH\fR, \fBI\fR and \fBQ\fR.
+.IP \(bu 2
+\fB*s\fR is a string without a length, which takes the rest of the data when
+unpacking. It has to be the last item.
+.RS 4
+.PP
+Arguments can't be checked by the compiler. Cast integers that may have
+another type, for example \fB(uint64_t)size\fR for \fBQ\fR, since a wrong type is
+undefined behavior.
+.RE
+.SH REFERENCE
+.SS pstrpack
+.PP
+Concatenates values packed according to \fBfmt\fR.
+.PP
+.RS 4
+.nf
+const uint16_t ports[2] = { 80, 443 };
+pstrpack(&dst, "<B2HB/s", 7, ports, PSTR("host"));
+.fi
+.RE
+.PP
+On error, \fBdst\fR is left unchanged.
+that doesn't fit its item, or a size in \fBfmt\fR that is too large).
+.PP
+\fBErrors\fR
+.PP
+EINVAL (also for an invalid \fBfmt\fR), ENOMEM, ERANGE (a value or string
+.SS pstrunpack
+.PP
+Reads values packed according to \fBfmt\fR from the start of \fBsrc\fR.
+.PP
+If \fBlength\fR is \fBNULL\fR, all of \fBsrc\fR has to match. Otherwise \fBsrc\fR can
+continue with other data, and the number of bytes read is stored in
+\fBlength\fR. \fBENODATA\fR means that \fBsrc\fR is too short, so when reading from a
+stream, try again with more data:
+.PP
+.RS 4
+.nf
+uint8_t type;
+pstring_t body;
+size_t length;
+
+int rc = pstrunpack(&buffer, &length, ">BI/s", &type, &body);
+if (rc == PSTRING_ENODATA)
+    return read_more(&buffer);
+.fi
+.RE
+.PP
+A length inside of untrusted data can be as large as its type allows, so
+limit how much you read before giving up.
+.PP
+Strings are slices of \fBsrc\fR: nothing is allocated, and they are valid as long
+as its buffer is. Their previous values are not freed. If \fBsrc\fR is a slice,
+it can also be one of the outputs, for example to keep the rest of it.
+.PP
+On error, \fBlength\fR and all outputs are left unchanged.
+is left), ENODATA, ERANGE (a size in \fBfmt\fR that is too large).
+.PP
+\fBErrors\fR
+.PP
+EINVAL (also for an invalid \fBfmt\fR, or if \fBlength\fR is \fBNULL\fR and data
+.SS pstrpacksize
+.PP
+Stores the number of bytes that \fBfmt\fR takes in \fBout\fR.
+.PP
+On error, \fBout\fR is left unchanged.
+don't have a fixed size), ERANGE (a size that is too large).
+.PP
+\fBErrors\fR
+.PP
+EINVAL (also for an invalid \fBfmt\fR, or one with \fB/s\fR or \fB*s\fR, which
