@@ -17,6 +17,7 @@ extern const pf_test_t suite_eval[];
 extern const pf_test_t suite_format[];
 extern const pf_test_t suite_glob[];
 extern const pf_test_t suite_object[];
+extern const pf_test_t suite_pack[];
 extern const pf_test_t suite_pattern[];
 extern const pf_test_t suite_serde[];
 extern const pf_test_t suite_toml[];
@@ -31,6 +32,7 @@ int main(int argc, char *argv[]) {
         { "encoding", 1, suite_encoding },
         { "io", 1, suite_io },
         { "format", 1, suite_format },
+        { "pack", 1, suite_pack },
         { "unicode", 1, suite_unicode },
 #ifndef PSTRING_NO_SHELL
         { "eval", 1, suite_eval },

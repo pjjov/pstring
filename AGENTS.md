@@ -12,7 +12,7 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 
 | Path | Contents |
 | ---- | -------- |
-| `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `casing`, `unicode`, `format`, `encoding`, `io`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all, except for `object` and `serde`. |
+| `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `casing`, `unicode`, `format`, `encoding`, `io`, `pack`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all, except for `object` and `serde`. |
 | `include/pstring/pattern/*.h` | Header-only regex adapters (`posix`, `pcre2`, `onig`). The library never links these engines. |
 | `src/*.c` | One file per module, plus `global.c` (exceptions), `simd.c` (SSE2/SSSE3/AVX2/NEON paths) and `charset.c` (sets of UTF-8 characters, for the `spn`, `pbrk`, `tok` and `strip` functions). |
 | `src/format/` | The `format` module: `format.c`, `datetime.c` and `number.c` (number parsing, declared in `format.h`). |

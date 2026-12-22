@@ -18,6 +18,7 @@ headers = files(
     'include/pstring/format.h',
     'include/pstring/glob.h',
     'include/pstring/io.h',
+    'include/pstring/pack.h',
     'include/pstring/pattern.h',
     'include/pstring/pstring.h',
     'include/pstring/search.h',

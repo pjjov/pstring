@@ -38,6 +38,7 @@ src = encoding_src + format_src + unicode_src + files(
     'core.c',
     'global.c',
     'io.c',
+    'pack.c',
     'search.c',
     'simd.c',
     'transform.c',

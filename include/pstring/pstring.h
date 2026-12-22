@@ -15,6 +15,7 @@
 #include <pstring/format.h>
 #include <pstring/glob.h>
 #include <pstring/io.h>
+#include <pstring/pack.h>
 #include <pstring/pattern.h>
 #include <pstring/search.h>
 #include <pstring/transform.h>

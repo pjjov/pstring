@@ -44,6 +44,7 @@ test_src = files(
     'format.c',
     'io.c',
     'main.c',
+    'pack.c',
     'pstring.c',
     'unicode.c',
 )
