@@ -29,6 +29,13 @@ option(
 )
 
 option(
+    'template',
+    type: 'boolean',
+    value: true,
+    description: 'Build the pstring-template library: text templates (needs serde)'
+)
+
+option(
     'pattern',
     type: 'boolean',
     value: true,

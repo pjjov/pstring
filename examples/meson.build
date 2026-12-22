@@ -39,6 +39,15 @@ if get_option('serde')
     }
 endif
 
+if get_option('serde') and get_option('template')
+    examples += {
+        'render': [
+            [pstring_template_dep],
+            [data / 'page.html', data / 'config.toml'],
+        ],
+    }
+endif
+
 foreach name, example : examples
     exe = executable(
         name,

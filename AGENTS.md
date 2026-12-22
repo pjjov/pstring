@@ -12,12 +12,13 @@ built with Meson. To *use* pstring from other code, see [SKILL.md](SKILL.md).
 
 | Path | Contents |
 | ---- | -------- |
-| `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `casing`, `unicode`, `format`, `encoding`, `io`, `pack`, `object`, `serde`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all, except for `object` and `serde`. |
+| `include/pstring/*.h` | Public headers, one per module (`core`, `search`, `transform`, `casing`, `unicode`, `format`, `encoding`, `io`, `pack`, `object`, `serde`, `template`, `eval`, `glob`, `wordexp`, `pattern`); `pstring.h` includes them all, except for `object`, `serde` and `template`. |
 | `include/pstring/pattern/*.h` | Header-only regex adapters (`posix`, `pcre2`, `onig`). The library never links these engines. |
 | `src/*.c` | One file per module, plus `global.c` (exceptions), `simd.c` (SSE2/SSSE3/AVX2/NEON paths) and `charset.c` (sets of UTF-8 characters, for the `spn`, `pbrk`, `tok` and `strip` functions). |
 | `src/format/` | The `format` module: `format.c`, `datetime.c` and `number.c` (number parsing, declared in `format.h`). |
 | `src/wordexp/` | The `eval`, `glob` and `wordexp` modules. `handler.c` has `pstrexpand_default_cb`, and `words.h` the word list they share. |
 | `src/serde/` | The `pstring-serde` library, with its own `meson.build`. It can use `pstring`, but not the other way around. |
+| `src/template/` | The `pstring-template` library, with its own `meson.build`. It can use `pstring` and `pstring-serde`, but not the other way around. |
 | `src/encoding/`, `src/serde/format/` | The `encoding` module with its encoders and decoders, and the JSON/XML/TOML formats (`backend.h` declares them for `serde.c` and `object.c`). |
 | `src/stream.h` | Private stream helpers, never installed (see "cpolyfill" below). |
 | `src/utf8.h` | Private helpers that split text into UTF-8 characters without the Unicode tables: a byte that is not part of a valid sequence is a character of its own. |
@@ -63,6 +64,7 @@ meson test -C build                       # all suites, TAP
   `PSTRING_NO_PATTERN`. Other modules must not depend on them either.
 - `-Dserde=false` leaves out the `pstring-serde` library. The private functions
   of `pstring` that it uses (`pstr__read_*`) have to be marked with `PSTR_API`.
+  It also leaves out `pstring-template`, as does `-Dtemplate=false` alone.
 - `-Dsso_extend=N` changes the layout of `pstring_t`. Check it (40, for
   example) when you touch `core.h` or code that depends on the size of inline
   strings.
@@ -107,7 +109,7 @@ A change is done when the default build compiles without new warnings and
     `pstrcats`, `pstrcatc`, `pstrcatb`, `pstrsplitp`. In `pstrprefixp` and
     `pstrsuffixp`, `p` is a `pstring_t *`, as the plain names take C strings.
   - Module prefixes are `pstrenc_`/`pstrdec_`, `pstrobj_`, `pserde_`,
-    `pstrexpr_` and `pstrglob_`.
+    `pstrtmpl_`, `pstrexpr_` and `pstrglob_`.
   - Internal symbols use a double underscore (`pstr__setlen`,
     `pstr__read_int64`). File-local helpers are `static`.
 - **Declarations** in public headers use `PSTR_API`, or `PSTR_INLINE` for
@@ -147,10 +149,11 @@ and tell the user which pages need regenerating.
 
 - **Source file:** add it to the `files(...)` list in `src/meson.build`, or
   to the `meson.build` of its subdirectory (`src/encoding/`, `src/format/`,
-  `src/unicode/`, `src/wordexp/`, `src/serde/` or `src/serde/format/`).
+  `src/unicode/`, `src/wordexp/`, `src/serde/`, `src/serde/format/` or
+  `src/template/`).
 - **Public header:** add it to `headers` in the root `meson.build`,
   include it from `include/pstring/pstring.h` (unless it belongs to
-  `pstring-serde`), and add its man page to
+  `pstring-serde` or `pstring-template`), and add its man page to
   `install_man`. Also link its reference page from `README.md`.
 - **Test:**
   - Write `int test_<module>_<name>(int seed, int rep)`, returning 0. Check

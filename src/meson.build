@@ -129,4 +129,8 @@ pkg.generate(
 # pstring, which must not use any of its functions.
 if get_option('serde')
     subdir('serde')
+
+    if get_option('template')
+        subdir('template')
+    endif
 endif

@@ -14,6 +14,10 @@
     #include <pstring/serde.h>
 #endif
 
+#ifdef PSTRING_TEST_TEMPLATE
+    #include <pstring/template.h>
+#endif
+
 #ifdef PSTRING_TEST_PCRE2
     #include <pstring/pattern/pcre2.h>
 #endif

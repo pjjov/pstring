@@ -19,6 +19,11 @@ if get_option('serde')
     fuzz_deps += pstring_serde_dep
 endif
 
+if get_option('serde') and get_option('template')
+    fuzz_targets += 'template'
+    fuzz_deps += pstring_template_dep
+endif
+
 foreach name : fuzz_targets
     executable(
         'fuzz-' + name,

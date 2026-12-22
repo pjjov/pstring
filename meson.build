@@ -39,6 +39,10 @@ if get_option('serde')
     )
 endif
 
+if get_option('serde') and get_option('template')
+    headers += files('include/pstring/template.h')
+endif
+
 install_headers(
     headers,
     subdir: 'pstring',

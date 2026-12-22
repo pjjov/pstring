@@ -20,6 +20,7 @@ extern const pf_test_t suite_object[];
 extern const pf_test_t suite_pack[];
 extern const pf_test_t suite_pattern[];
 extern const pf_test_t suite_serde[];
+extern const pf_test_t suite_template[];
 extern const pf_test_t suite_toml[];
 extern const pf_test_t suite_unicode[];
 extern const pf_test_t suite_wordexp[];
@@ -46,6 +47,9 @@ int main(int argc, char *argv[]) {
         { "object", 1, suite_object },
         { "serde", 1, suite_serde },
         { "toml", 1, suite_toml },
+#endif
+#ifdef PSTRING_TEST_TEMPLATE
+        { "template", 1, suite_template },
 #endif
 #ifndef PSTRING_NO_UNICODE_TABLES
         { "casing", 1, suite_casing },

@@ -19,6 +19,11 @@ if get_option('serde')
     test_deps += pstring_serde_dep
 endif
 
+if get_option('serde') and get_option('template')
+    test_args += '-DPSTRING_TEST_TEMPLATE'
+    test_deps += pstring_template_dep
+endif
+
 pcre2_dep = dependency(
     'libpcre2-8',
     required: false,
@@ -71,6 +76,10 @@ if get_option('serde')
         'serde.c',
         'toml.c',
     )
+endif
+
+if get_option('serde') and get_option('template')
+    test_src += files('template.c')
 endif
 
 tests = executable(

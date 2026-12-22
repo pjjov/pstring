@@ -1,0 +1,10 @@
+{{! SPDX-FileCopyrightText: 2026 Предраг Јовановић }}
+{{! SPDX-License-Identifier: CC0-1.0 }}
+<!doctype html>
+<title>{{name}}</title>
+<p>Admins: {{#admins}}<a href="/user?name={{.|url}}">{{.}}</a>{{^-last}}, {{/-last}}{{/admins}}
+<ul>
+{{#listeners}}
+  {{>listener.html}}
+{{/listeners}}
+</ul>
