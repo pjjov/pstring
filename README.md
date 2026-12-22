@@ -58,6 +58,9 @@ int main(void) {
   objects loaded from JSON, XML and TOML and queried with JSON Pointers, and
   C structs saved and loaded through callbacks. Error messages say which
   value was wrong (`/server/port: expected an integer in 1..65535`).
+- **Templates** (separate `pstring-template` library): Mustache templates,
+  compiled once and rendered with the values of a dynamic object. Values are
+  encoded as HTML by default, or with any other encoding (`{{name|url}}`).
 
 ## Examples
 
@@ -74,6 +77,7 @@ run with its tests:
 | [`expand.c`](./examples/expand.c) | Expands lines as a shell would, with its own variables | Word expansion callbacks, `${...}` operators, arithmetic |
 | [`config.c`](./examples/config.c) | Loads, validates and converts a configuration | Struct serialization, enums, arrays, error reports |
 | [`query.c`](./examples/query.c) | Prints or converts a JSON, TOML or XML document | Dynamic objects, JSON Pointers, walking a tree |
+| [`render.c`](./examples/render.c) | Renders a Mustache template with the values of a document | Templates, loading and keeping partials, error messages |
 
 ```sh
 meson setup build && meson compile -C build
@@ -180,7 +184,8 @@ pstring_dep = dependency('pstring')
 `<pstring/pstring.h>` includes every module of the main library. Dynamic
 objects and serialization (`<pstring/object.h>`, `<pstring/serde.h>`) are in
 a second library, `pstring-serde`, which you link instead of `pstring`
-(it links `pstring` too).
+(it links `pstring` too). Templates (`<pstring/template.h>`) are in a third
+one, `pstring-template`, which links both of them.
 
 ### Build options
 
@@ -189,7 +194,8 @@ a second library, `pstring-serde`, which you link instead of `pstring`
 | `-Dunicode_tables=false` | `true` | Leaves out letter casing, normalization, graphemes, width and character classes, which need large Unicode tables |
 | `-Dshell=false` | `true` | Leaves out arithmetic evaluation, globbing and word expansion |
 | `-Dpattern=false` | `true` | Leaves out pattern matching |
-| `-Dserde=false` | `true` | Doesn't build `pstring-serde` |
+| `-Dserde=false` | `true` | Doesn't build `pstring-serde` and `pstring-template` |
+| `-Dtemplate=false` | `true` | Doesn't build `pstring-template` |
 | `-Dsso_extend=N` | `0` | Adds `N` bytes to every `pstring_t`, so longer strings fit inline |
 | `-Dexamples=false` | `true` | Doesn't build the examples |
 

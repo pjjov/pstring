@@ -31,7 +31,9 @@ include only what you use: `core`, `search`, `transform`, `casing`, `unicode`,
 
 The `object` and `serde` modules are in a second library, `pstring-serde`. To
 use them, include `<pstring/object.h>` or `<pstring/serde.h>` and link
-`pstring-serde` in the same way, which also links `pstring`.
+`pstring-serde` in the same way, which also links `pstring`. The `template`
+module (`<pstring/template.h>`) is in a third one, `pstring-template`, which links
+both.
 
 The headers also work in C++11. There, `PSTR(x)` is only valid until the end of
 the full expression, so use it for arguments and `PSTRWRAP(x)` for variables.
@@ -282,6 +284,26 @@ pf_stream_close(&st);                    /* required: frees the stream, not s */
 - Arrays loaded by `pserde_array` must start NULL or come from the
   allocator; never point them at a static array.
 
+### Templates (`<pstring/template.h>`)
+
+```c
+pstrtmpl_t *t = pstrtmpl_compile(&src, NULL);     /* NULL on a syntax error */
+int rc = pstrtmpl_render_buffer(t, data, NULL, &out);   /* data: pstrobj_t * */
+if (rc) fprintf(stderr, "%s\n", pstrtmpl_last_error());
+pstrtmpl_free(t);
+```
+
+- The syntax is Mustache without lambdas and inheritance, plus
+  `{{name|encoding}}` and `{{-first}}`, `{{-last}}`, `{{-index}}` (from 0) in
+  lists. There are no expressions: compute values before rendering.
+- `{{name}}` is encoded as HTML. For other output set `encoding` in
+  `pstrtmpl_options_t`, to `""` for plain text. `{{name|json}}` replaces the
+  HTML encoding; in an attribute use `{{name|json|html}}`.
+- Compile once and reuse: a compiled template can be shared by threads.
+- `{{>name}}` calls the `partial` callback on every use, so keep the compiled
+  partials. They stay owned by the callback.
+- Missing values write nothing, unless `strict` is set.
+
 ### Pattern matching (`<pstring/pattern.h>`)
 
 The library ships no regex engine. Include an adapter and register it once
@@ -350,7 +372,8 @@ The Meson options `-Dshell=false` (`eval`, `glob` and `wordexp`) and
 `-Dpattern=false` leave out whole modules in the same way, and define
 `PSTRING_NO_SHELL` and `PSTRING_NO_PATTERN`.
 
-The Meson option `-Dserde=false` leaves out the `pstring-serde` library.
+The Meson option `-Dserde=false` leaves out the `pstring-serde` and
+`pstring-template` libraries, and `-Dtemplate=false` only the second one.
 
 The Meson option `-Dsso_extend=N` adds `N` bytes to every `pstring_t`, to store
 longer strings inline. Never define `PSTRING_SSO_EXTEND` by hand: it changes the
