@@ -41,6 +41,8 @@ endif
 
 if get_option('serde') and get_option('template')
     headers += files('include/pstring/template.h')
+
+    install_man('docs/manual/pstring-template.3')
 endif
 
 install_headers(

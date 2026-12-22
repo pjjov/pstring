@@ -142,6 +142,7 @@ for example `man 3 pstring-core`):
 - [Streams and file I/O](./docs/reference/pstring-io.md)
 - [Dynamic objects](./docs/reference/pstring-object.md)
 - [Serialization of C values](./docs/reference/pstring-serde.md)
+- [Templates](./docs/reference/pstring-template.md)
 - [Arithmetic expansion](./docs/reference/pstring-eval.md)
 - [Filename globbing](./docs/reference/pstring-glob.md)
 - [Word expansion](./docs/reference/pstring-wordexp.md)
