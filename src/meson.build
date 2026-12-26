@@ -11,9 +11,14 @@ cc = meson.get_compiler('c')
 allocator_dep = dependency(
     'allocator_t',
     required: not cc.has_header('allocator.h'),
+    version: '>= 1.4.0',
 )
 
-cpolyfill_dep = dependency('cpolyfill', version: '>=2.1.0')
+cpolyfill_dep = dependency(
+    'cpolyfill',
+    version: '>= 2.4.0'
+)
+
 xxhash_dep = dependency(
     'xxhash',
     'libxxhash',
