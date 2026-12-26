@@ -138,9 +138,6 @@ def table(version, props, data, pairs):
         ("NORMAL_OFFSET_SHIFT", OFFSET_SHIFT),
     ]
     body = "".join(f"    {key} = {value},\n" for key, value in bits)
-    escaped = "".join(f"\\{byte:03o}" for byte in data)
-    lines = [escaped[at : at + 72] for at in range(0, len(escaped), 72)]
-    strings = "".join(f'    "{line}"\n' for line in lines)
     out = [
         HEADER.format(tool="normal.py", version=version),
         "#ifndef PSTRING_NORMAL_TABLE_H\n#define PSTRING_NORMAL_TABLE_H\n",
@@ -155,7 +152,7 @@ def table(version, props, data, pairs):
         array(f"uint{8 * wide}_t", "normal_stage2", stage2),
         array("uint16_t", "normal_stage3", stage3),
         "/* Full canonical decompositions, in UTF-8. */",
-        f"static const char normal_data[{len(data) + 1}] =\n{strings};\n",
+        array("uint8_t", "normal_data", data),
         "/* Primary composites, as first << 42 | second << 21 | composite. */",
         array("uint64_t", "normal_pairs", composites),
         "/* clang-format on */\n\n#endif /* PSTRING_NORMAL_TABLE_H */\n",

@@ -55,7 +55,7 @@ int pstrenc_base64table(
 
 static char base2num(const pstring_t *table, char chr) {
     char *match = pstrchr(table, chr);
-    return match ? match - pstrbuf(table) : pstrlen(table);
+    return (char)(match ? (size_t)(match - pstrbuf(table)) : pstrlen(table));
 }
 
 static int decode_base64(
@@ -137,13 +137,16 @@ int pstrdec_base64table(
     return decode_base64(dst, src, table, PSTRING_FALSE);
 }
 
-static const pstring_t base64_table = PSTRWRAP(
+/* Unlike `PSTRWRAP`, a constant expression in strict C11. */
+#define TABLE(str) { .buffer = (str), .base.length = 64, .base.capacity = 64 }
+
+static const pstring_t base64_table = TABLE(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     "abcdefghijklmnopqrstuvwxyz"
     "0123456789+/"
 );
 
-static const pstring_t base64url_table = PSTRWRAP(
+static const pstring_t base64url_table = TABLE(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     "abcdefghijklmnopqrstuvwxyz"
     "0123456789-_"

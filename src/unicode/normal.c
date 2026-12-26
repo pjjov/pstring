@@ -112,7 +112,7 @@ static int decompose(codes_t *c, uint32_t code) {
     if (length == 0)
         return codes_push(c, code);
 
-    const char *chr = normal_data + (word >> NORMAL_OFFSET_SHIFT);
+    const char *chr = (const char *)normal_data + (word >> NORMAL_OFFSET_SHIFT);
     const char *end = chr + length;
     while (chr < end) {
         uint32_t part;

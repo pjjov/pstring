@@ -12,6 +12,7 @@
 
 #include "../guard.h"
 #include "../stream.h"
+#include <cpolyfill/attribute.h>
 #include <cpolyfill/io.h>
 #include <wchar.h>
 
@@ -88,11 +89,13 @@ static int format_parse(const char **esc, char *buffer) {
     case 'l':
         if (curr[1] == curr[0])
             curr++;
+        PF_FALLTHROUGH;
     case 'L':
     case 'z':
     case 'j':
     case 't':
         curr++;
+        break;
     default:
         break;
     }
